@@ -1,5 +1,5 @@
 ---
-version: 11
+version: 12
 ---
 # Development Workflow
 
@@ -76,7 +76,7 @@ Must pass before completing:
 ### 8. Done (`/flow-done`)
 
 - **Gate**: topic must be `pr:created` — blocks if not met
-- Moves **all** artifacts to `docs/_local/done/<topic>/` — no deletions: spec.md, spec-review-*.md, plan-review-*.md, implementation-plan.md, review-report-*.md
+- Moves **all** artifacts to `docs/_local/done/<topic>/` — no deletions: spec.md, spec-review-*.md, spec-decisions.md, plan-review-*.md, implementation-plan.md, review-report-*.md
 - Removes topic from `dev-context.json` via `remove-topic`
 - Switches `current_topic` to next active topic (or null if none remain)
 - Reference document generation is handled by `/flow-docs` — `/flow-done` does not regenerate or modify `docs/specs/`

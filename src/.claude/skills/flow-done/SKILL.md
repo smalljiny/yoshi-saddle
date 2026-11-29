@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 name: flow-done
 description: Archive planning artifacts and remove the topic from dev-context.json. Run after /flow-pr (pr:created state). Reference document generation is handled by /flow-docs.
 origin: harness
@@ -61,6 +61,7 @@ Move all planning artifacts to `done/` — **no files are deleted**:
 5. Move these files if they exist (skip silently if absent — re-entrant safe):
    - `active/<topic>/spec.md` → `done/<topic>/spec.md`
    - `active/<topic>/spec-review-*.md` → `done/<topic>/` (all matching files)
+   - `active/<topic>/spec-decisions.md` → `done/<topic>/spec-decisions.md`
    - `active/<topic>/plan-review-*.md` → `done/<topic>/` (all matching files)
    - `active/<topic>/review-report-*.md` → `done/<topic>/` (all matching files)
    - `active/<topic>/implementation-plan.md` → `done/<topic>/implementation-plan.md`
@@ -88,7 +89,7 @@ If no active topics remain, output {{msg:ALL_DONE}}.
 - **current_topic only** — `/flow-done` always operates on `current_topic`. Use `/flow-topic switch` to change.
 - **Gate: pr:created** — `/flow-done` only proceeds when `phase=pr && status=created`; stop entirely on mismatch.
 - **Gate validation is /flow-done's responsibility** — `remove-topic` has no state validation; `/flow-done` pre-validates before calling it.
-- **No deletions** — all planning artifacts (spec.md, spec-review-*.md, plan-review-*.md, review-report-*.md, implementation-plan.md) are moved to `done/`, never deleted.
+- **No deletions** — all planning artifacts (spec.md, spec-review-*.md, spec-decisions.md, plan-review-*.md, review-report-*.md, implementation-plan.md) are moved to `done/`, never deleted.
 - **Paths come from dev-context.json** — active directory is derived from `topics[<topic>]`, not hardcoded.
 - **Reference document is NOT generated here** — that is `/flow-docs`'s responsibility. `/flow-done` only archives planning artifacts.
 - **`done/` is git-ignored** — local archive only; `docs/specs/` (written by `/flow-docs`) is the tracked record.
