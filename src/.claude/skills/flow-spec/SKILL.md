@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 name: flow-spec
 description: Write a spec for a new topic. Registers the topic in dev-context.json, writes a spec draft using the brainstorming skill, runs the Codex review loop, and confirms the spec before planning.
 origin: harness
@@ -147,7 +147,7 @@ When brainstorming announces completion, save the presented spec to `docs/_local
 Immediately after saving, count the spec lines with this command. It is the only line-count method for the first draft, the current spec, and every Reset (contract `.harness/contracts/spec-decisions.md` > Line Counting); do not use `wc -l`:
 
 ```bash
-node -e 'const s=require("fs").readFileSync(process.argv[1],"utf8");const p=s.split("\n");if(p[p.length-1]==="")p.pop();console.log(p.length)' docs/_local/backlog/<topic>/spec.md
+node -e 'const s=require("fs").readFileSync(process.argv[1],"utf8");const p=s.split("\n");if(p[p.length-1]==="")p.pop();console.log(p.length)' "docs/_local/backlog/<topic>/spec.md"
 ```
 
 Write `docs/_local/backlog/<topic>/spec-decisions.md` with this header, `<N>` being the printed count. When the file already exists (an earlier run stopped before registration), overwrite it with the header for the new draft:

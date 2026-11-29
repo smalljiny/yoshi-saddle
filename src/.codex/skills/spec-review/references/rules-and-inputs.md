@@ -84,7 +84,7 @@ A new topic gets a header-only decision record when its draft is saved, so the f
 
 Use the previous report only to read the original text of Required Fixes item `<k>` in the report named by a decision row's Round heading. Judge every check against the current spec; do not carry over the previous Decision or previous findings.
 
-Read the previous report's decision only from its header: from the first line up to the first `## ` heading, the trimmed value of the first line matching `^- Decision: (.*)$`. The same text elsewhere in the file (Checklist, Notes, Required Fixes, code blocks) is not the decision. Its Required Fixes position `<k>` (counted from 1, one `- ` line per item) is the `<k>` in the decision ID `R<n>-<k>` when that report is the one named in a Round heading.
+Read the previous report's decision only from its header: from the first line up to the first `## ` heading, the trimmed value of the first line matching `^- Decision: (.*)$`. The same text elsewhere in the file (Checklist, Notes, Required Fixes, code blocks) is not the decision. Its Required Fixes position `<k>` (counted from 1 over the `^- ` lines outside code blocks, as in `.harness/contracts/spec-decisions.md` > Report Counting) is the `<k>` in the decision ID `R<n>-<k>` when that report is the one named in a Round heading.
 
 ### Reading Rounds, tables, and Anchors
 
