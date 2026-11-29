@@ -1,7 +1,7 @@
 # Contract: Spec Review Report
 
 - **Producer**: Codex `spec-review` skill (`.codex/skills/spec-review/SKILL.md`)
-- **Consumers**: Claude `/flow-spec` (reads Decision to confirm spec), Claude `/flow-plan` (gate check)
+- **Consumers**: Claude `/flow-spec` (reads Decision to confirm spec; classifies each Required Fix by its position `<k>` into the decision record; counts NOT READY reports for early warning from the header `- Decision:` field), Claude `/flow-plan` (gate check)
 
 ## File Naming
 
@@ -33,10 +33,10 @@ The review report written to disk must use this exact structure:
 - [PASS|FAIL|NOTE] 8. Scope Appropriate - <evidence>
 
 ## Notes
-- <only include when Decision is READY WITH NOTE>
+- <non-blocking observations; may appear with any Decision>
 
 ## Required Fixes
-- <only include when Decision is NOT READY>
+- [B<n>] <fix>
 ```
 
 ## Decision Rules
@@ -48,6 +48,27 @@ The review report written to disk must use this exact structure:
 | Any check FAIL | **NOT READY** |
 
 Use `[NOTE]` for non-blocking observations.
+
+## Blocking Criteria
+
+A check is FAIL only when a finding meets one of these closed criteria:
+
+| Code | Criterion |
+|---|---|
+| B1 | Two passages instruct different behavior or different output for the same situation |
+| B2 | The implementer has to make a decision the spec does not contain in order to implement it or break it into tasks, and that decision is not in Open Questions either |
+| B3 | The spec relies on a file, API, or external system that does not exist, and it is not listed as a prerequisite either |
+| B4 | A required section or required content is missing, empty, duplicated, or unusable for judgment |
+| B5 | The spec bundles several independently deployable units in a way that blocks planning |
+
+A finding that meets none of B1–B5 is NOTE, not FAIL, and goes to Notes.
+
+## Required Fixes Item Format
+
+- New finding: `- [B<n>] <fix>`
+- Re-raised finding (a rejected decision whose Anchor line no longer exists in the spec): `- [B<n>] (reopens R<k>-<m>) <fix>`
+
+Include Required Fixes items only when Decision is NOT READY. Each Required Fixes item is one line starting with `- `. Every FAIL check has at least one Required Fixes item whose B code is mapped to that check's FAIL condition (the check-to-code mapping is defined in the spec-review skill checklist, `.codex/skills/spec-review/references/checklist-template.md`). In `R<k>-<m>`, `<k>` is the Round number and `<m>` the Required Fixes position — the same ID written as `R<n>-<k>` in `spec-decisions.md` (see `.harness/contracts/spec-decisions.md`).
 
 ## State Transition Responsibility
 
