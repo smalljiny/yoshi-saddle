@@ -183,3 +183,126 @@ Codex를 사용할 수 없어 수동으로 진행하세요:
 ```text
 다음: /flow-plan 또는 /flow-plan {topic} 으로 구현 계획을 수립하세요.
 ```
+
+## EARLY_WARNING_TITLE
+
+```text
+조기 경보: 스펙 리뷰 루프가 수렴하지 않고 있습니다.
+```
+
+## EARLY_WARNING_COUNT
+
+```text
+- NOT READY 리뷰: {count}개 (3개 초과)
+```
+
+## EARLY_WARNING_LINES
+
+```text
+- 스펙 줄 수: {current}줄 (기준 {baseline}줄의 1.5배 초과)
+```
+
+## EARLY_WARNING_Q
+
+```text
+이번 NOT READY 리뷰를 어떻게 처리할까요?
+```
+
+## EARLY_WARNING_HEADER
+
+```text
+조기 경보
+```
+
+## EARLY_WARNING_REWORK_LABEL
+
+```text
+스펙 재작성
+```
+
+## EARLY_WARNING_REWORK_DESC
+
+```text
+수정을 반영하지 않고 멈춘 뒤, 작성 방식을 점검해 스펙을 다시 씁니다 (상태가 spec:drafting이 됨)
+```
+
+## EARLY_WARNING_CONTINUE_LABEL
+
+```text
+계속 진행
+```
+
+## EARLY_WARNING_CONTINUE_DESC
+
+```text
+이번 리뷰의 Required Fixes를 평소대로 분류·기록·반영합니다
+```
+
+## EARLY_WARNING_STOP_LABEL
+
+```text
+중단
+```
+
+## EARLY_WARNING_STOP_DESC
+
+```text
+수정을 반영하지 않고 멈춥니다. 상태는 spec:reviewing으로 유지되고 다음 실행에서 다시 묻습니다
+```
+
+## REJECT_FIX_Q
+
+```text
+Required Fix {fix_id}를 기각할까요?
+  지적: {fix}
+  근거: {reason}
+```
+
+## REJECT_FIX_HEADER
+
+```text
+기각 승인
+```
+
+## REJECT_FIX_REJECT_LABEL
+
+```text
+기각
+```
+
+## REJECT_FIX_REJECT_DESC
+
+```text
+근거와 함께 기각으로 기록하고 지적이 겨냥한 스펙 줄은 그대로 둡니다
+```
+
+## REJECT_FIX_ACCEPT_LABEL
+
+```text
+수용
+```
+
+## REJECT_FIX_ACCEPT_DESC
+
+```text
+수용으로 기록하고 스펙에 반영합니다
+```
+
+## REWORK_STOPPED
+
+```text
+리뷰를 반영하지 않고 멈췄습니다. 스펙을 다시 쓴 뒤 /flow-spec을 다시 실행하세요. 다음 리뷰 요청 전에 Reset이 기록됩니다.
+```
+
+## REVIEW_STOPPED
+
+```text
+{topic}의 리뷰를 반영하지 않고 멈췄습니다. 상태는 spec:reviewing으로 유지됩니다. /flow-spec을 다시 실행하면 조기 경보에 다시 답할 수 있습니다.
+```
+
+## DECISIONS_INCOMPLETE
+
+```text
+{topic}의 결정 기록이 불완전합니다. 누락: {missing}
+토픽 폴더의 spec-decisions.md를 직접 고친 뒤(빠진 결정 행이나 Anchor 블록 추가) /flow-spec을 다시 실행하세요.
+```
