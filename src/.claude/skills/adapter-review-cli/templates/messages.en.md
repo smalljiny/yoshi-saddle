@@ -1,24 +1,7 @@
-## STATE_NOT_SUPPORTED
+## ENTRY_INVALID
 
 ```text
-adapter-review-cli cannot run in the current state ({phase}:{status}).
-spec-review: switch to spec:reviewing in /flow-spec, then run it.
-plan-review: switch to plan:reviewing in /flow-plan, then run it.
-```
-
-## CODEX_UNAVAILABLE
-
-```text
-Codex not available or not authenticated — adapter-review-cli cannot proceed.
-```
-
-## MANUAL_FALLBACK
-
-```text
-# Interactive Codex session (manual review, not automated)
-codex "run the spec-review skill on {spec_path}"
-# or
-codex "run the plan-review skill"
+adapter-review-cli was called without "Run Review" or "Manual Command" and a topic and kind (spec or plan). No review command was run.
 ```
 
 ## ENGINE_INVALID
@@ -26,13 +9,6 @@ codex "run the plan-review skill"
 ```text
 config.review.engine has an unsupported value: {value}
 Allowed values: codex, antigravity, claude (empty means codex). The review did not run.
-```
-
-## COMMAND_FAILED
-
-```text
-Command failed: {command}
-{error}
 ```
 
 ## REVIEW_PATH_INVALID

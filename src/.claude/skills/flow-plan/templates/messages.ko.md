@@ -35,7 +35,7 @@
 플랜을 수립할 수 없습니다.
 현재 상태: {phase}:{status}
 spec:confirmed 상태여야 합니다.
-먼저 /flow-spec {topic}을 실행하여 Codex 리뷰를 통과하세요.
+먼저 /flow-spec {topic}을 실행하여 스펙 리뷰를 통과하세요.
 ```
 
 ## SWITCH_CONFIRM
@@ -59,10 +59,16 @@ plan-review는 current_topic 기준으로 spec을 해석합니다.
 ```text
 구현 계획이 작성되었습니다: docs/_local/active/{topic}/implementation-plan.md
 
-Codex plan-review를 실행하세요:
-  codex "plan-review 스킬을 실행해줘"
+plan-review를 실행하세요:
+  {manual_command}
 
 리뷰 완료 후 plan-review-*.md 파일이 생성되면 다시 /flow-plan을 실행하세요.
+```
+
+## PLAN_WRITTEN_NO_COMMAND
+
+```text
+구현 계획이 작성되었습니다: docs/_local/active/{topic}/implementation-plan.md
 ```
 
 ## AUTO_REVIEW_MAX
@@ -70,29 +76,20 @@ Codex plan-review를 실행하세요:
 ```text
 Auto-review Stopped at attempt 3. Maximum attempts reached.
 수동으로 진행하세요:
-  codex "plan-review 스킬을 실행해줘"
+  {manual_command}
 ```
 
-## MANUAL_FALLBACK
+## AUTO_REVIEW_MAX_NO_COMMAND
 
 ```text
-Codex를 사용할 수 없어 수동으로 진행하세요:
-  codex "plan-review 스킬을 실행해줘"
-
-리뷰 완료 후 plan-review-*.md 파일이 생성되면 다시 /flow-plan을 실행하세요.
+Auto-review Stopped at attempt 3. Maximum attempts reached.
+새 리뷰 회차가 열려 있습니다. 다시 /flow-plan을 실행하면 이 회차를 리뷰합니다.
 ```
 
 ## PLAN_CONFIRMED_READY
 
 ```text
 `/flow-impl`을 시작할 수 있습니다.
-```
-
-## COMMAND_FAILED
-
-```text
-명령이 실패했습니다: {command}
-{error}
 ```
 
 ## PLAN_REENTRY_MISMATCH

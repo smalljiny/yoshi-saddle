@@ -35,7 +35,7 @@ Choose the number of the topic to plan:
 Cannot create the plan.
 Current state: {phase}:{status}
 The topic must be in spec:confirmed.
-Run /flow-spec {topic} first and pass the Codex review.
+Run /flow-spec {topic} first and pass the spec review.
 ```
 
 ## SWITCH_CONFIRM
@@ -59,10 +59,16 @@ Then run /flow-plan again.
 ```text
 The implementation plan has been written: docs/_local/active/{topic}/implementation-plan.md
 
-Run the Codex plan-review:
-  codex "run the plan-review skill"
+Run the plan-review:
+  {manual_command}
 
 When the review is done and a plan-review-*.md file exists, run /flow-plan again.
+```
+
+## PLAN_WRITTEN_NO_COMMAND
+
+```text
+The implementation plan has been written: docs/_local/active/{topic}/implementation-plan.md
 ```
 
 ## AUTO_REVIEW_MAX
@@ -70,29 +76,20 @@ When the review is done and a plan-review-*.md file exists, run /flow-plan again
 ```text
 Auto-review Stopped at attempt 3. Maximum attempts reached.
 Continue manually:
-  codex "run the plan-review skill"
+  {manual_command}
 ```
 
-## MANUAL_FALLBACK
+## AUTO_REVIEW_MAX_NO_COMMAND
 
 ```text
-Codex is not available, so continue manually:
-  codex "run the plan-review skill"
-
-When the review is done and a plan-review-*.md file exists, run /flow-plan again.
+Auto-review Stopped at attempt 3. Maximum attempts reached.
+A new review round is open. Run /flow-plan again to review it.
 ```
 
 ## PLAN_CONFIRMED_READY
 
 ```text
 You can start `/flow-impl`.
-```
-
-## COMMAND_FAILED
-
-```text
-Command failed: {command}
-{error}
 ```
 
 ## PLAN_REENTRY_MISMATCH

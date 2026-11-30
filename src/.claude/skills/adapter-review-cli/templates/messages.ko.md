@@ -1,24 +1,7 @@
-## STATE_NOT_SUPPORTED
+## ENTRY_INVALID
 
 ```text
-현재 상태 ({phase}:{status})에서 adapter-review-cli를 실행할 수 없습니다.
-spec-review: /flow-spec에서 spec:reviewing 상태로 전환 후 실행하세요.
-plan-review: /flow-plan에서 plan:reviewing 상태로 전환 후 실행하세요.
-```
-
-## CODEX_UNAVAILABLE
-
-```text
-Codex를 쓸 수 없거나 인증되지 않았습니다 — adapter-review-cli를 진행할 수 없습니다.
-```
-
-## MANUAL_FALLBACK
-
-```text
-# Interactive Codex session (manual review, not automated)
-codex "spec-review 스킬로 {spec_path}를 리뷰해줘"
-# or
-codex "plan-review 스킬을 실행해줘"
+adapter-review-cli가 "Run Review" 또는 "Manual Command"와 토픽·종류(spec 또는 plan) 없이 호출되었습니다. 리뷰 명령을 실행하지 않았습니다.
 ```
 
 ## ENGINE_INVALID
@@ -26,13 +9,6 @@ codex "plan-review 스킬을 실행해줘"
 ```text
 config.review.engine 값을 지원하지 않습니다: {value}
 허용 값: codex, antigravity, claude (빈 값은 codex). 리뷰를 실행하지 않았습니다.
-```
-
-## COMMAND_FAILED
-
-```text
-명령이 실패했습니다: {command}
-{error}
 ```
 
 ## REVIEW_PATH_INVALID
