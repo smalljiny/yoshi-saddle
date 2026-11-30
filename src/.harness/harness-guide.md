@@ -1,5 +1,5 @@
 ---
-version: 17
+version: 18
 ---
 
 # 하네스 가이드
@@ -39,7 +39,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 │   ├── wf-tdd/             TDD 사이클 단위 로직
 │   ├── wf-verification/    검증 게이트 체크리스트
 │   ├── wf-*/               그 외 wf-* 단위 로직 (총 8개)
-│   ├── adapter-codex-review/      Codex spec/plan 리뷰 어댑터
+│   ├── adapter-review-cli/      Codex spec/plan 리뷰 어댑터
 │   ├── adapter-deep-research/     다중 검색 어댑터 조합 워크플로우
 │   ├── adapter-dependency-analysis/  JS/TS 의존성 분석 어댑터
 │   ├── adapter-exa/        Exa REST 검색 어댑터
@@ -215,8 +215,8 @@ codex "plan-review 스킬을 실행해줘"
 
 | 키 | 기본값 | 동작 |
 |----|--------|------|
-| `config.spec.auto_review` | `false` | `/flow-spec` Step 4에서 `adapter-codex-review` 스킬을 자동 실행 (최대 3회 루프, READY/READY WITH NOTE 시 종료). `false` 또는 빈 출력이면 기존 수동 안내를 출력하고 정지. |
-| `config.plan.auto_review` | `false` | `/flow-plan` Step 7에서 `adapter-codex-review` 스킬을 자동 실행 (최대 3회 루프, READY/READY WITH NOTE 시 종료). `false` 또는 빈 출력이면 기존 수동 안내를 출력하고 정지. |
+| `config.spec.auto_review` | `false` | `/flow-spec` Step 4에서 `adapter-review-cli` 스킬을 자동 실행 (최대 3회 루프, READY/READY WITH NOTE 시 종료). `false` 또는 빈 출력이면 기존 수동 안내를 출력하고 정지. |
+| `config.plan.auto_review` | `false` | `/flow-plan` Step 7에서 `adapter-review-cli` 스킬을 자동 실행 (최대 3회 루프, READY/READY WITH NOTE 시 종료). `false` 또는 빈 출력이면 기존 수동 안내를 출력하고 정지. |
 | `config.graphify.targets` | `[]` (빈 배열) | graphify 분석 대상 디렉토리 배열. 미설정·빈 배열이면 풀 빌드를 거부하고 사용자에게 명시 설정을 요구(hard error). 본 하네스 권장값 `["./src", "./docs/specs", "scripts"]`. |
 
 **관례**: 빈 출력(`""`)은 `false`로 처리한다. `true` 문자열과 정확히 일치할 때만 자동 루프가 실행된다.

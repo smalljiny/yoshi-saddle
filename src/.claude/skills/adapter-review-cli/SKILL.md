@@ -1,17 +1,17 @@
 ---
-version: 17
-name: adapter-codex-review
+version: 18
+name: adapter-review-cli
 description: Run a single Codex spec-review or plan-review via `codex exec` and return the parsed Decision. Phase auto-detected from `dev-context.json`. Loop control is owned by the calling command, not this skill.
 origin: harness
 ---
 
-# adapter-codex-review
+# adapter-review-cli
 
 ## Language and messages
 
 Before the first user-facing message, run `node .harness/scripts/lang.js resolve --kind=conversation` once.
 If it exits non-zero or its stdout is not exactly `ko` or `en`, use `en`.
-In the same step, Read the catalogs this file references: `.claude/skills/adapter-codex-review/templates/messages.<lang>.md` for the chosen language and `.claude/skills/adapter-codex-review/templates/messages.en.md`.
+In the same step, Read the catalogs this file references: `.claude/skills/adapter-review-cli/templates/messages.<lang>.md` for the chosen language and `.claude/skills/adapter-review-cli/templates/messages.en.md`.
 Resolve each reference token with the chosen language. If any catalog file or ID is missing, Read `.claude/rules/common/component-boundaries.md` (Message Catalogs > Failure Policy) and follow it.
 
 Before printing each message, look its ID up in the catalog text you read. When the ID is absent from both the chosen-language file and the `en` file, the output for that token is exactly `[missing message: <ID>]` (or `[missing catalog: <path>]` when the `en` file is missing): do not compose replacement wording, do not paraphrase the step's intent, and do not ask a question of your own in its place. For a message that does not take an answer, print that diagnostic in the message's position and continue. For an answer-required ID, follow the answer-required check below.

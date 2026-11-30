@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 name: flow-spec
 description: Write a spec for a new topic. Registers the topic in dev-context.json, writes a spec draft using the brainstorming skill, runs the Codex review loop, and confirms the spec before planning.
 origin: harness
@@ -204,7 +204,7 @@ Then run the auto-review loop (`attempt=1`, `max_attempts=3`):
 
 1. **Availability Gate**: read `config.codex.available` and `config.codex.authenticated` from `dev-context.json`. If either is not `true`: show **Manual Fallback** (below) and stop.
 
-2. Load `.claude/skills/adapter-codex-review/SKILL.md` and follow its Availability Gate → Path Validation → Invocation Pattern (spec-review) → Parsing the Decision sections. The skill reads the current phase/status from `dev-context.json` and invokes `codex exec -s workspace-write "spec-review 스킬로 <canon-path>를 리뷰해줘"`.
+2. Load `.claude/skills/adapter-review-cli/SKILL.md` and follow its Availability Gate → Path Validation → Invocation Pattern (spec-review) → Parsing the Decision sections. The skill reads the current phase/status from `dev-context.json` and invokes `codex exec -s workspace-write "spec-review 스킬로 <canon-path>를 리뷰해줘"`.
 
    **If the skill exits without producing a new `spec-review-*.md`** (internal Availability Gate failure, `codex exec` non-zero exit, or sandbox-blocked write): show **Manual Fallback** (below) and stop.
 
@@ -285,7 +285,7 @@ Answer-required IDs: `SPLIT_RECOMMENDATION_LINE`, the `{recommendation}` value m
 - **Brainstorming owns content, /flow-spec owns persistence** — the brainstorming skill presents the spec inline and announces completion; `/flow-spec` is responsible for saving to file and registering the topic.
 - **Review loop runs until READY** — do not confirm the spec on a NOT READY result
 - **Required Fixes are classified, not applied wholesale; rejection needs user approval; decisions are recorded in `spec-decisions.md` before `spec.md` is edited** — Step 4 and Step 5 share `references/review-reflection.md`
-- **Codex handoff is manual by default** — When `config.spec.auto_review=false` (default), the user runs the `codex` command. When set to `true`, Claude invokes `codex exec` automatically via `adapter-codex-review`.
+- **Codex handoff is manual by default** — When `config.spec.auto_review=false` (default), the user runs the `codex` command. When set to `true`, Claude invokes `codex exec` automatically via `adapter-review-cli`.
 - **`specReview` is owned by Codex** — `/flow-spec` does not write `specReview`; the Codex spec-review skill updates it via `set-field`
 - **Format injection** — spec document format is defined in `.harness/contracts/spec.md` and injected by `/flow-spec` when loading brainstorming; the brainstorming skill itself is format-agnostic
 - **Research is optional and additive** — Step 2.5 never blocks the brainstorming flow; failures fall back to context-free brainstorming

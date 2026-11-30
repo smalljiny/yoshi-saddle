@@ -1,5 +1,5 @@
 ---
-version: 8
+version: 9
 ---
 # Component Boundaries: 5-tier Skill System
 
@@ -52,7 +52,7 @@ Load <rule-path> and follow its process.
 
 Reference cases:
 - `flow-spec/SKILL.md` → `wf-brainstorming/SKILL.md`
-- `flow-plan/SKILL.md` → `adapter-codex-review/SKILL.md`
+- `flow-plan/SKILL.md` → `adapter-review-cli/SKILL.md`
 - `meta-skill-creator/SKILL.md`, `agents/planner.md`, `agents/prompt-engineer.md` → `.claude/rules/common/prompt-authoring.md`
 
 ## Violation Criteria
