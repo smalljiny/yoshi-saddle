@@ -1,5 +1,5 @@
 ---
-version: 11
+version: 12
 name: plan-review
 description: >-
   Review an implementation plan against an 8-point quality gate. Resolves plan
@@ -184,7 +184,7 @@ This check produces warnings; it does not add a 9th checklist item — Checklist
 | READY / READY WITH NOTE | `node .harness/scripts/dev-context.js update-state --topic=<name> --phase=plan --status=confirmed` | `set-field --field=planReview --value=<path>` |
 | NOT READY | `node .harness/scripts/dev-context.js update-state --topic=<name> --phase=plan --status=ready` | `set-field --field=planReview --value=<path>` |
 
-In manual mode, always write `planReview` regardless of decision.
+In manual mode, always write `planReview` regardless of decision. Run the field update first and the state transition second: `node .harness/scripts/dev-context.js set-field --topic=<name> --field=planReview --value=<path>`, then the row's `update-state`. When the `set-field` exits non-zero, do not run `update-state`; the state stays `plan:reviewing`.
 
 ## Output Format
 

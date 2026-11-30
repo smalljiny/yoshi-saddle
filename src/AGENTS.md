@@ -60,7 +60,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 │   ├── wf-tdd/             TDD 사이클 단위 로직
 │   ├── wf-verification/    검증 게이트 체크리스트
 │   ├── wf-*/               그 외 wf-* 단위 로직 (총 8개)
-│   ├── adapter-review-cli/      Codex spec/plan 리뷰 어댑터
+│   ├── adapter-review-cli/      선택 엔진(codex·antigravity·claude) spec/plan 리뷰 어댑터
 │   ├── adapter-deep-research/     다중 검색 어댑터 조합 워크플로우
 │   ├── adapter-dependency-analysis/  JS/TS 의존성 분석 어댑터
 │   ├── adapter-exa/        Exa REST 검색 어댑터
@@ -93,7 +93,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 
 | 스킬 | 역할 |
 |------|------|
-| `/flow-spec <name>` | 스펙 초안 작성 (brainstorming 스킬) → `backlog/`에 저장, Codex 리뷰 루프 실행 |
+| `/flow-spec <name>` | 스펙 초안 작성 (brainstorming 스킬) → `backlog/`에 저장, 선택 엔진 리뷰 루프 실행 |
 | `/flow-plan [<name>]` | backlog에서 선택 또는 토픽 지정 → `active/`로 이동, dev-context.json 등록, planner 에이전트 → implementation-plan.md 생성 (`**Commit**` 필드 포함) |
 | `/flow-impl` | Story 하나 실행 (tdd-specialist + code-reviewer 자동 호출). 각 Story 완료 후 플랜의 `**Commit**` 필드로 커밋. |
 | `/flow-review` | 최종 전체 리뷰 (code-reviewer + security-reviewer 병렬). 리뷰 수정은 별도 커밋. |

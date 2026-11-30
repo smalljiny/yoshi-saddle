@@ -1,5 +1,5 @@
 ---
-version: 20
+version: 21
 ---
 
 # 하네스 가이드
@@ -39,7 +39,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 │   ├── wf-tdd/             TDD 사이클 단위 로직
 │   ├── wf-verification/    검증 게이트 체크리스트
 │   ├── wf-*/               그 외 wf-* 단위 로직 (총 8개)
-│   ├── adapter-review-cli/      Codex spec/plan 리뷰 어댑터
+│   ├── adapter-review-cli/      선택 엔진(codex·antigravity·claude) spec/plan 리뷰 어댑터
 │   ├── adapter-deep-research/     다중 검색 어댑터 조합 워크플로우
 │   ├── adapter-dependency-analysis/  JS/TS 의존성 분석 어댑터
 │   ├── adapter-exa/        Exa REST 검색 어댑터
@@ -72,7 +72,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 
 | 스킬 | 역할 |
 |------|------|
-| `/flow-spec <name>` | 스펙 초안 작성 (brainstorming 스킬) → `backlog/`에 저장, Codex 리뷰 루프 실행 |
+| `/flow-spec <name>` | 스펙 초안 작성 (brainstorming 스킬) → `backlog/`에 저장, 선택 엔진 리뷰 루프 실행 |
 | `/flow-plan [<name>]` | backlog에서 선택 또는 토픽 지정 → `active/`로 이동, dev-context.json 등록, planner 에이전트 → implementation-plan.md 생성 (`**Commit**` 필드 포함) |
 | `/flow-impl` | Story 하나 실행 (tdd-specialist + code-reviewer 자동 호출). 각 Story 완료 후 플랜의 `**Commit**` 필드로 커밋. |
 | `/flow-review` | 최종 전체 리뷰 (code-reviewer + security-reviewer 병렬). 리뷰 수정은 별도 커밋. |
@@ -182,6 +182,9 @@ codex "plan-review 스킬을 실행해줘"
 - **세션 설정과 전역 allow**: agy 세션 `--settings`의 `permissions`는 사용자 전역 allow 규칙을 대체한다(전역 `command(cmux)`가 세션에서 자동 거부됨).
 - **명령 실행 규칙**: 리뷰 스킬은 스킬이 지정한 셸 명령만 하나씩 실행한다(`&&`·`;`·`|` 연결 금지, 파일 목록·읽기는 파일 도구 또는 스킬의 `grep` 형식). 이 규칙을 넣기 전에는 agy spec-review가 2회 모두 자동 거부로 끝났다(연산자로 이은 명령은 `agy_tool_safety` 모니터가, 단독 `ls`는 allowlist 밖으로 거부). 규칙을 넣은 뒤 3회 모두 발행까지 끝났다.
 - **잔여 위험**: 리뷰어가 `DEV_CONTEXT_PATH`를 무시하고 실제 `dev-context.json`에 `plan:confirmed`를 직접 쓴 뒤 어댑터가 검증 전에 중단되면, 검증되지 않은 승인이 남고 `/flow-impl` 게이트가 진입을 허용한다(stub 리뷰어로 재현). 어댑터가 검증까지 마치면 `plan:reviewing`으로 복구된다(stub 재현).
+- **잔여 위험 (검증 뒤 쓰기, 미측정)**: 엔진 프로세스가 끝난 뒤에도 리뷰어가 띄운 백그라운드 프로세스가 남아 있으면, 검증·발행이 끝난 뒤에 실제 `dev-context.json`에 쓸 수 있다(예: 발행 뒤 `plan:confirmed` 기록). 검증은 실행 시점의 상태만 보고, 이 경우를 막는 장치는 없다. 엔진의 샌드박스 쓰기 경계(위 쓰기 경계)가 1차 방어선이다. 근본 대책(발행만 쓰는 승인 원장과 `/flow-impl` 게이트의 원장 확인)은 후속 과제다.
+- **대상 토픽 밖 변경**: 검증은 다른 토픽·`config`의 변경을 성공 판정에 쓰지 않는다(다른 세션의 정상 쓰기와 구분할 수 없음). 대신 어댑터는 발행에 성공한 회차에도 바뀐 경로를 출력하니, 사용자가 확인한다.
+- **git 메타데이터**: snapshot은 리뷰어 실행 전에 git 위치(`.git` 포인터, `commondir`·`gitdir`·`HEAD`, 공용 `config`·`info/`·`hooks/`, `config.worktree`, 저장소 설정의 include 파일과 include가 가리키는 경로)의 상태를 기록한다. 검증은 git을 실행하기 전과 후에 이를 다시 비교하고, 실행 전에 바뀌었으면 git을 실행하지 않고 변조 의심으로 끝낸다. snapshot 이후의 git 호출은 기록된 위치(`GIT_DIR`·`GIT_COMMON_DIR`·`GIT_WORK_TREE`)로 고정하고 외부 diff·textconv·fsmonitor·전역 attributes를 끈다. HEAD 커밋이 바뀌어도 변조 의심이다. git 호출은 서브모듈 안으로 들어가지 않고(`--ignore-submodules=all`, `submodule.recurse=false`) 인덱스 갱신 쓰기도 하지 않으며(`GIT_OPTIONAL_LOCKS=0`), 인덱스의 gitlink 항목(경로·커밋)이 추가·변경되면 변조 의심이다. 서브모듈 작업 트리 안의 변경은 검사하지 않는다(gitlink 변경이나 추적되지 않는 새 중첩 저장소는 잡힌다). 실행 전부터 있던 사용자 설정(전역 `~/.gitconfig`에 정의된 필터 등)은 신뢰하며, 워크스페이스의 `.gitattributes`가 그런 필터를 발동시킬 수 있다.
 - **agy 질문 분기**: 호출자 기록 모드 프롬프트에 대상 경로가 빠지고 `dev-context.js`로도 경로를 해결하지 못하면 리뷰 스킬은 질문하지 않고 멈춘다(plan-review 1회 실측). 보고서 발행과 상태 변경은 없다(헤드리스 빈 답 버그가 발현될 질문 호출 자체가 일어나지 않음).
 - **시간 제한**: agy는 `--print-timeout 120s`다. 60KB 스펙의 spec-review가 113.6s(벽시계 120s)로 여유가 작다. 넘으면 변조 신호가 없는 한 전환 가능한 실패로 분류되어 그 회차만 Claude 전환을 묻는다(발행 없음, 설계 동작이며 미측정).
 - **agy 할당량 초과 문구**: 미확인. 확인 전까지 "그 밖의 비-0 종료"로 처리한다.

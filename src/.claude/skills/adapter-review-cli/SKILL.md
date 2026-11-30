@@ -1,5 +1,5 @@
 ---
-version: 23
+version: 25
 name: adapter-review-cli
 description: Run one spec-review or plan-review round with the engine selected by `config.review.engine` (codex, antigravity, or claude), verify the result with `review-guard.js`, and publish only a verified report ("Run Review"); or build the engine's manual review command ("Manual Command"). Callers name one of these two sections with a topic and a kind. Loop control is owned by the calling command, not this skill.
 origin: harness
@@ -146,8 +146,8 @@ Header placeholder values: `{engine}` is the engine of this round; `{stage}` is 
 
 | Exit | JSON | Action |
 |---|---|---|
-| 0 | `ok:true` | Output {{msg:REVIEW_PUBLISHED}}, then the leftover lines (below). Return `published` with `report`, `decision`, `engine` from the JSON. |
-| 2 | `ok:false`, `published:true`, `stage:4` | Do not run `reject`; the report and pointer stay. Output {{msg:PUBLISH_STATE_PENDING}}, then the leftover lines, and stop. |
+| 0 | `ok:true` | Output {{msg:REVIEW_PUBLISHED}}, then the leftover lines and the outside lines (below). Return `published` with `report`, `decision`, `engine` from the JSON. |
+| 2 | `ok:false`, `published:true`, `stage:4` | Do not run `reject`; the report and pointer stay. Output {{msg:PUBLISH_STATE_PENDING}}, then the leftover lines and the outside lines, and stop. |
 | 1 | `stage:3`, `class:"tamper"` | Collision report (step R10, publish collision) and stop. |
 | 1 | `stage` 0–3, `class:"other"` | Publish failure report (step R10) and stop. |
 | 1 | no `stage` field | Output {{msg:common:COMMAND_FAILED}} and stop. |
@@ -155,6 +155,8 @@ Header placeholder values: `{engine}` is the engine of this round; `{stage}` is 
 Placeholder values: `{report}`, `{decision}`, `{engine}` are the JSON `report`, `decision`, `engine`; `{topic}` is the topic; `{command}` is the publish command line; `{error}` is the JSON `error`.
 
 Leftover lines: {{msg:REVIEW_LEFTOVER_RENAMED}} once per entry of the SNAPSHOT `renamed` list, the files from an earlier interrupted run that snapshot set aside (`{from}`, `{to}`: the entry's `from` and `to`). Print nothing when the list is empty. R10 prints the same lines.
+
+Outside lines: when this round ran `verify` (R8), {{msg:REVIEW_FAILED_OUTSIDE}} once per path in the verify JSON `changedOutsideTopic` (`{path}`: one path). Print nothing when the list is empty or the round had no `verify` (engine `claude`). A published round still shows these paths: verify does not judge changes outside the target topic, so the user checks them.
 
 ### R1–R2
 
@@ -179,7 +181,7 @@ For claude, continue at C1.
 Run this command and keep its stdout verbatim as CODE_HASHES:
 
 ```bash
-shasum -a 256 .harness/scripts/review-guard.js .harness/scripts/review-guard-lib.js .harness/scripts/dev-context.js .harness/scripts/validate-path.js .harness/review/antigravity-settings.json
+shasum -a 256 .harness/scripts/review-guard.js .harness/scripts/review-guard-lib.js .harness/scripts/review-guard-git.js .harness/scripts/dev-context.js .harness/scripts/validate-path.js .harness/review/antigravity-settings.json
 ```
 
 When it exits non-zero, run the reject command (R9) and go to R10 as class `other` with the reason set to its stderr.
@@ -244,7 +246,7 @@ Add `--timed-out` when R6 timed out (`<exit>` is 124 when the Bash call returned
 
 | Exit / JSON | Next |
 |---|---|
-| 0, `ok:true` | R9 publish |
+| 0, `ok:true` | R9 publish; keep `changedOutsideTopic` for the outside lines |
 | 0, `ok:false` | R9 reject; the failure class is the JSON `class`; reasons are `reasons`; changed paths outside the topic are `changedOutsideTopic` |
 | non-zero | R9 reject; class `other`, reason = the JSON `error` |
 
