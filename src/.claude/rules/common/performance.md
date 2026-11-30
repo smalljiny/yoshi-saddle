@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 ---
 
 # Performance Optimization
@@ -27,6 +27,7 @@ Choose the model by task complexity, not habit. Default to the cheapest model th
 | doc-updater | sonnet | Documentation writing does not require deep reasoning |
 | refactor-cleaner | sonnet | Mechanical cleanup; Sonnet is sufficient |
 | harness-optimizer | sonnet | File-existence checks and configuration proposals |
+| doc-reviewer | opus | Judging a spec or plan against the review checklist needs the same depth as code review |
 
 ## Context Window Management
 
