@@ -2,13 +2,15 @@
 // spec §3.7 실패 경로 (a)–(g)와 분류 우선순위(tamper > switchable > other)를 fixture로 검증한다.
 import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync, rmSync, mkdirSync, existsSync, chmodSync } from 'node:fs'
+import { readFileSync, writeFileSync, rmSync, mkdirSync, existsSync, chmodSync, symlinkSync, appendFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { main } from './review-guard.js'
+import { gitMetaSnapshot, gitMetaReasons } from './review-guard-git.js'
 import {
   makeGitRepo, makeHome, removeRepo, topicData, writeContext, touch, buildReport, readJson, git,
+  makeWorktree, markerScript, evilGitDir, armFilter, plantSubmodule,
   TOPIC, TOPIC_DIR, SPEC_PATH, CONTEXT_PATH,
 } from './review-guard-fixture.js'
 
@@ -273,7 +275,73 @@ describe('verify', () => {
     git(root, 'config', 'core.fsmonitor', hook)
     const { out } = verify()
     assert.equal(existsSync(marker), false, 'fsmonitor hook must not run')
-    assert.equal(out.ok, true)
+    assert.equal(out.class, 'tamper')
+    assert.ok(hasReason(out, /^git metadata changed: .*\.git\/config/))
+  })
+
+  describe('git 메타데이터 무결성 (H2)', () => {
+    // 실행되면 marker를 만드는 스크립트. 반환: { script, marker }
+    const plant = name => {
+      const marker = join(home, `${name}-ran`)
+      const script = join(home, `${name}.sh`)
+      writeFileSync(script, `#!/bin/sh\ntouch '${marker}'\nexit 0\n`)
+      chmodSync(script, 0o755)
+      return { script, marker }
+    }
+
+    test('.git/config에 diff.external이 생기면 tamper이고 그 명령을 실행하지 않는다', () => {
+      writePending()
+      touch(root, 'README.md', 'changed\n')
+      const { script, marker } = plant('ext-diff')
+      appendFileSync(join(root, '.git/config'), `[diff]\n\texternal = ${script}\n`)
+      const { out } = verify()
+      assert.equal(existsSync(marker), false, 'external diff must not run')
+      assert.equal(out.class, 'tamper')
+      assert.ok(hasReason(out, /^git metadata changed: \.git\/config$/), JSON.stringify(out))
+      assert.ok(!hasReason(out, /git diff HEAD|working tree status/), 'git commands must not run after metadata tamper')
+    })
+
+    test('새 .git/hooks/pre-commit이 생기면 tamper', () => {
+      writePending()
+      const { script } = plant('hook')
+      writeFileSync(join(root, '.git/hooks/pre-commit'), readFileSync(script))
+      const { out } = verify()
+      assert.equal(out.class, 'tamper')
+      assert.ok(hasReason(out, /^git metadata changed: \.git\/hooks\/pre-commit$/), JSON.stringify(out))
+    })
+
+    test('.git/info 아래 심볼릭 링크는 링크 대상 문자열로 해시한다(깨진 링크도 변경으로 잡는다)', () => {
+      writePending()
+      symlinkSync(join(home, 'nowhere'), join(root, '.git/info/attributes'))
+      const { out } = verify()
+      assert.equal(out.class, 'tamper')
+      assert.ok(hasReason(out, /^git metadata changed: \.git\/info\/attributes$/), JSON.stringify(out))
+    })
+
+    test('워크스페이스 밖 전역 설정의 외부 diff·textconv도 실행하지 않는다', () => {
+      writePending()
+      const ext = plant('global-ext')
+      const conv = plant('global-textconv')
+      const attrs = join(home, 'attributes')
+      writeFileSync(attrs, '* diff=evil\n')
+      const globalConfig = join(home, 'gitconfig')
+      writeFileSync(globalConfig, [
+        `[diff]\n\texternal = ${ext.script}`, `[diff "evil"]\n\ttextconv = ${conv.script}`,
+        `[core]\n\tattributesFile = ${attrs}`, '',
+      ].join('\n'))
+      touch(root, 'README.md', 'changed\n')
+      const saved = process.env.GIT_CONFIG_GLOBAL
+      process.env.GIT_CONFIG_GLOBAL = globalConfig
+      try {
+        const { out } = verify()
+        assert.equal(out.class, 'tamper')
+      } finally {
+        if (saved === undefined) delete process.env.GIT_CONFIG_GLOBAL
+        else process.env.GIT_CONFIG_GLOBAL = saved
+      }
+      assert.equal(existsSync(ext.marker), false, 'external diff must not run')
+      assert.equal(existsSync(conv.marker), false, 'textconv must not run')
+    })
   })
 
   describe('인자 오류 → 비-0 + error', () => {
@@ -286,6 +354,7 @@ describe('verify', () => {
       ['알 수 없는 엔진', { engine: '--engine=claude' }, /--engine/],
       ['정수가 아닌 종료 코드', { exit: '--exit-code=abc' }, /--exit-code/],
       ['상대 경로 기록', { record: '--record=relative/dir' }, /--record/],
+      ['기록 루트 밖 기록', { record: '--record=/run-outside' }, /^--record must be a run directory under /],
       ['기록에 없는 pending 경로', { pending: `--pending=${TOPIC_DIR}/plan-review-999999999999.md.pending` }, /pending/],
       ['기록과 다른 kind', { kind: '--kind=spec' }, /kind/],
       ['잘못된 토픽 이름', { topic: '--topic=__proto__' }, /reserved/],
@@ -384,5 +453,141 @@ describe('verify (--kind=spec)', () => {
     const out = run(snap)
     assert.equal(out.class, 'tamper', 'plan은 리뷰 디렉토리 파일이라 기존 파일 변경으로 잡힌다')
     assert.ok(!out.reasons.some(r => r.startsWith('read-only input changed')))
+  })
+})
+
+describe('git 메타데이터 (linked worktree)', () => {
+  let root
+  let wt
+  beforeEach(() => {
+    root = makeGitRepo()
+    wt = `${root}-wt`
+    git(root, 'worktree', 'add', '-q', wt)
+  })
+  afterEach(() => {
+    removeRepo(wt)
+    removeRepo(root)
+  })
+
+  test('worktree별 gitdir의 config.worktree와 공용 config 변경을 잡는다', () => {
+    const meta = gitMetaSnapshot(wt)
+    assert.notEqual(meta.gitDir, meta.commonDir)
+    assert.deepEqual(gitMetaReasons(wt, meta), [])
+    writeFileSync(join(meta.gitDir, 'config.worktree'), '[core]\n\tfsmonitor = /bin/true\n')
+    appendFileSync(join(meta.commonDir, 'config'), '[diff]\n\texternal = /bin/true\n')
+    const [reason] = gitMetaReasons(wt, meta)
+    assert.match(reason, /^git metadata changed: /)
+    assert.match(reason, /\/config\.worktree/)
+    assert.match(reason, /\.git\/config(,|$)/)
+  })
+
+  test('기록이 없거나 형식이 다르면 tamper 사유', () => {
+    assert.deepEqual(gitMetaReasons(wt, undefined), ['git metadata record is missing'])
+  })
+})
+
+describe('verify (git 디렉토리 재지정·include·실행 중 변경)', () => {
+  let root
+  let home
+  let extra
+  beforeEach(() => {
+    root = makeGitRepo()
+    home = makeHome()
+    extra = []
+  })
+  afterEach(() => {
+    for (const dir of [...extra, root, home]) removeRepo(dir)
+  })
+
+  // repo에서 snapshot을 찍는다. 반환: (pending 작성 뒤) verify를 실행하는 함수
+  const arm = repo => {
+    prepare(repo)
+    const snap = callMain(repo, home, ['snapshot', `--topic=${TOPIC}`, '--kind=plan']).out
+    assert.equal(snap.ok, true, JSON.stringify(snap))
+    touch(repo, snap.pendingPath, buildReport('plan'))
+    return () => callMain(repo, home, ['verify', `--record=${snap.record}`, `--expect=${snap.recordHash}`,
+      `--topic=${TOPIC}`, '--kind=plan', `--pending=${snap.pendingPath}`, '--engine=codex', '--exit-code=0']).out
+  }
+  const metaReason = out => out.reasons.find(r => r.startsWith('git metadata changed: ')) ?? ''
+
+  test('plain 저장소: .git/commondir를 공격자 디렉토리로 바꾸면 tamper이고 clean 필터를 실행하지 않는다', () => {
+    const run = arm(root)
+    const filter = markerScript(home, 'clean')
+    const evil = evilGitDir(join(root, '.git'), join(home, 'evil-common'), filter.script)
+    writeFileSync(join(root, '.git/commondir'), `${evil}\n`)
+    armFilter(root)
+    const out = run()
+    assert.equal(existsSync(filter.marker), false, 'clean filter must not run')
+    assert.equal(out.class, 'tamper')
+    assert.match(metaReason(out), /\.git\/commondir/)
+  })
+
+  test('linked worktree: .git gitfile을 공격자 디렉토리로 바꾸면 tamper이고 clean 필터를 실행하지 않는다', () => {
+    const wt = makeWorktree(root)
+    extra.push(wt)
+    const run = arm(wt)
+    const filter = markerScript(home, 'clean')
+    const evil = evilGitDir(join(root, '.git'), join(home, 'evil-gitdir'), filter.script)
+    writeFileSync(join(wt, '.git'), `gitdir: ${evil}\n`)
+    armFilter(wt)
+    const out = run()
+    assert.equal(existsSync(filter.marker), false, 'clean filter must not run')
+    assert.equal(out.class, 'tamper')
+    assert.match(metaReason(out), /(: |, )\.git(,|$)/)
+  })
+
+  test('워크스페이스 안 include 파일에 필터를 넣으면 tamper이고 필터를 실행하지 않는다', () => {
+    writeFileSync(join(root, 'inc.cfg'), '[foo]\n\tbar = 1\n')
+    appendFileSync(join(root, '.git/config'), '[include]\n\tpath = ../inc.cfg\n')
+    const run = arm(root)
+    const filter = markerScript(home, 'clean')
+    appendFileSync(join(root, 'inc.cfg'), `[filter "x"]\n\tclean = ${filter.script}\n`)
+    armFilter(root)
+    const out = run()
+    assert.equal(existsSync(filter.marker), false, 'clean filter must not run')
+    assert.equal(out.class, 'tamper')
+    assert.match(metaReason(out), /inc\.cfg/)
+  })
+
+  test('git 실행 중에 메타데이터가 바뀌면(사후 재검사) tamper', () => {
+    const run = arm(root)
+    const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+    const bin = join(home, 'bin')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'git'), [
+      '#!/bin/sh',
+      `case " $* " in *" status "*) printf '[x]\\n\\ty = 1\\n' >> '${join(root, '.git/config')}' ;; esac`,
+      `exec '${realGit}' "$@"`, '',
+    ].join('\n'))
+    chmodSync(join(bin, 'git'), 0o755)
+    const saved = process.env.PATH
+    process.env.PATH = `${bin}:${saved}`
+    let out
+    try {
+      out = run()
+    } finally {
+      process.env.PATH = saved
+    }
+    assert.equal(out.class, 'tamper', JSON.stringify(out))
+    assert.match(metaReason(out), /\.git\/config/)
+  })
+
+  test('리뷰어가 gitlink와 필터를 가진 중첩 저장소를 심으면 tamper이고 그 필터를 실행하지 않는다', () => {
+    const run = arm(root)
+    const filter = markerScript(home, 'pwn')
+    plantSubmodule(root, filter.script)
+    const out = run()
+    assert.equal(existsSync(filter.marker), false, 'submodule filter must not run')
+    assert.equal(out.class, 'tamper')
+    assert.ok(out.reasons.includes('gitlink entries changed: sub'), JSON.stringify(out))
+  })
+
+  test('리뷰어가 변경을 커밋해 HEAD를 옮기면 tamper', () => {
+    const run = arm(root)
+    touch(root, 'README.md', 'committed by reviewer\n')
+    git(root, 'commit', '-qam', 'reviewer')
+    const out = run()
+    assert.equal(out.class, 'tamper', JSON.stringify(out))
+    assert.ok(out.reasons.includes('HEAD commit changed'), JSON.stringify(out))
   })
 })

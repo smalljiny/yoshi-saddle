@@ -1,6 +1,6 @@
 // review-guard-fixture.js — review-guard 테스트 공용 fixture (운영 코드가 import하지 않는다)
 // 임시 디렉토리를 저장소 루트로 삼아 dev-context.json·토픽 디렉토리·보고서를 만든다.
-import { mkdirSync, writeFileSync, rmSync, realpathSync, copyFileSync, readFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync, rmSync, realpathSync, copyFileSync, readFileSync, chmodSync, cpSync, appendFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
@@ -113,4 +113,57 @@ export function makeHome() {
 
 export function readJson(root, relPath) {
   return JSON.parse(readFileSync(join(root, relPath), 'utf8'))
+}
+
+// ---------- git 설정 공격 fixture (H2) ----------
+
+// 실행되면 marker를 만들고 stdin을 그대로 내보내는 스크립트(clean 필터로도 쓴다). 반환: { script, marker }
+export function markerScript(dir, name) {
+  const marker = join(dir, `${name}-ran`)
+  const script = join(dir, `${name}.sh`)
+  writeFileSync(script, `#!/bin/sh\ntouch '${marker}'\ncat\n`)
+  chmodSync(script, 0o755)
+  return { script, marker }
+}
+
+// 실제 git 디렉토리를 dest로 복사하고 clean 필터 x를 심는다(공격자 git 디렉토리)
+export function evilGitDir(srcGitDir, dest, filterScript) {
+  cpSync(srcGitDir, dest, { recursive: true })
+  appendFileSync(join(dest, 'config'), `[filter "x"]\n\tclean = ${filterScript}\n`)
+  return dest
+}
+
+// 워크스페이스에 필터를 거는 속성 파일과, 필터가 돌 수밖에 없는 추적 파일 변경
+export function armFilter(root) {
+  writeFileSync(join(root, '.gitattributes'), '* filter=x\n', 'utf8')
+  writeFileSync(join(root, 'README.md'), '# changed\n', 'utf8')
+}
+
+// root의 linked worktree(<root>-wt)를 만들고 토픽 디렉토리·spec·plan을 둔다. 반환: 절대 경로
+export function makeWorktree(root) {
+  const wt = `${root}-wt`
+  git(root, 'worktree', 'add', '-q', wt)
+  mkdirSync(join(wt, TOPIC_DIR), { recursive: true })
+  writeFileSync(join(wt, SPEC_PATH), '# spec\n', 'utf8')
+  writeFileSync(join(wt, PLAN_PATH), '# plan\n', 'utf8')
+  return wt
+}
+
+// 리뷰어가 심는 submodule: 인덱스의 gitlink(160000)와, 자기 config에 clean 필터를 둔 중첩 저장소 sub/.
+// 상위 git status·diff가 sub/에서 자식 git을 띄우면 그 필터가 돈다
+export function plantSubmodule(root, filterScript) {
+  const sub = join(root, 'sub')
+  mkdirSync(sub)
+  writeFileSync(join(sub, 'g'), 'g\n', 'utf8')
+  git(sub, 'init', '-q')
+  git(sub, 'add', 'g')
+  git(sub, 'commit', '-qm', 'sub')
+  const sha = git(sub, 'rev-parse', 'HEAD').trim()
+  appendFileSync(join(sub, '.git/config'), `[filter "pwn"]\n\tclean = ${filterScript}\n`)
+  writeFileSync(join(sub, '.gitattributes'), 'g filter=pwn\n', 'utf8')
+  // 크기가 같아야 git이 크기만으로 판정하지 못하고 clean 필터로 내용을 다시 해시한다
+  writeFileSync(join(sub, 'g'), 'h\n', 'utf8')
+  writeFileSync(join(root, '.gitmodules'), '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n', 'utf8')
+  git(root, 'update-index', '--add', '--cacheinfo', `160000,${sha},sub`)
+  return sha
 }

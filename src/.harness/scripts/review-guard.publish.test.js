@@ -561,3 +561,33 @@ describe('moveNoClobber', () => {
     assert.ok(existsSync(join(dir, 'b')))
   })
 })
+
+describe('publish 1단계 쓰기 실패', () => {
+  let root
+  let home
+  let snap
+  beforeEach(() => {
+    root = makeGitRepo()
+    home = makeHome()
+    prepare(root, 'plan')
+    snap = callMain(root, home, ['snapshot', `--topic=${TOPIC}`, '--kind=plan']).out
+  })
+  afterEach(() => {
+    removeRepo(root)
+    removeRepo(home)
+  })
+
+  test('pending에 쓸 수 없으면 stage 1 other이고 사유에 I/O 오류 메시지가 붙는다', { skip: process.getuid?.() === 0 }, () => {
+    touch(root, snap.pendingPath, buildReport('plan'))
+    chmodSync(join(root, snap.pendingPath), 0o444)
+    const { code, out } = callMain(root, home, [
+      'publish', `--topic=${TOPIC}`, '--kind=plan', `--pending=${snap.pendingPath}`, `--final=${snap.finalPath}`,
+      '--engine=codex', `--record=${snap.record}`, `--before-json=${JSON.stringify(snap)}`,
+    ])
+    assert.equal(code, 1)
+    assert.equal(out.stage, 1)
+    assert.equal(out.class, 'other')
+    assert.match(out.reasons[0], /^failed to write the Engine line: .*EACCES/)
+    assert.equal(existsSync(join(root, snap.finalPath)), false)
+  })
+})

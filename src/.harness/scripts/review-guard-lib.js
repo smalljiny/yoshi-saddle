@@ -1,5 +1,5 @@
-// review-guard-lib.js — review-guard.js의 공용 도우미(이름 규칙·수락 검사·상태 읽기·해시·지문)
-// review-guard.js와 함께 검증·발행 코드 해시 대상이다. 하위 명령 처리와 CLI는 review-guard.js에 둔다.
+// review-guard-lib.js — review-guard.js의 공용 도우미(이름 규칙·수락 검사·상태 읽기·해시). git 실행·지문은 review-guard-git.js
+// review-guard.js·review-guard-git.js와 함께 검증·발행 코드 해시 대상이다. 하위 명령 처리와 CLI는 review-guard.js에 둔다.
 
 import { readFileSync, readdirSync, existsSync, statSync, lstatSync, renameSync, rmSync, linkSync, unlinkSync } from 'node:fs'
 import { join, dirname, isAbsolute, resolve, relative, posix } from 'node:path'
@@ -415,13 +415,27 @@ export function hashTree(base) {
   return hash.digest('hex')
 }
 
-// 이름(.pending 접미어 제외) + .rejected, 이미 있으면 .rejected.<n>(1부터). 반환: 새 절대 경로
-export function rejectFile(absPath) {
+// 이름(.pending 접미어 제외) + .rejected, 이미 있으면 .rejected.<n>(1부터). 반환: 새 절대 경로.
+// 존재 검사 뒤 대상이 생기는 경쟁에서도 덮어쓰지 않도록 moveNoClobber(하드 링크 뒤 삭제)로 옮긴다.
+// 일반 파일이 아니면(심볼릭 링크·디렉토리) 링크 대신 lstat 재검사 + rename으로 옮긴다. fs: 테스트용 주입
+export function rejectFile(absPath, fs = {}) {
+  const ops = { ...DEFAULT_MOVE_FS, ...fs }
   const base = `${absPath.replace(/\.pending$/, '')}.rejected`
-  let target = base
-  for (let n = 1; existsSync(target); n += 1) target = `${base}.${n}`
-  renameSync(absPath, target)
-  return target
+  const regular = tryOr(() => ops.lstatSync(absPath).isFile(), false)
+  for (let n = 0; ; n += 1) {
+    const target = n === 0 ? base : `${base}.${n}`
+    const moved = regular ? moveNoClobber(absPath, target, ops) : renameNoClobber(absPath, target, ops)
+    if (moved.status === 'collision') continue
+    if (moved.status !== 'ok') throw new GuardError(moved.error)
+    if (!moved.pendingRemoved) throw new GuardError(unlinkedLinkError(absPath, target, ops))
+    return target
+  }
+}
+
+// 링크 뒤 원래 이름을 지우지 못하면 만든 대상 링크를 지워 이름 두 개가 남지 않게 한다. 반환: 오류 메시지
+function unlinkedLinkError(absPath, target, ops) {
+  const cleaned = tryOr(() => (ops.unlinkSync(target), true), false)
+  return `failed to remove ${absPath} after linking it to ${target}${cleaned ? ' (link removed)' : ' (link left in place)'}`
 }
 
 // 상태 쓰기는 저장소의 dev-context.js 자식 프로세스로만 한다(대상 파일은 contextPath)
@@ -431,17 +445,6 @@ export function runDevContext(repoRoot, contextPath, args) {
     cwd: repoRoot, encoding: 'utf8', env: { ...process.env, DEV_CONTEXT_PATH: contextPath },
   })
   return { ok: r.status === 0, stderr: String(r.stderr ?? r.error?.message ?? '').trim() }
-}
-
-// 저장소 설정이 명령을 실행하지 못하게 fsmonitor 훅과 untracked 캐시를 끄고 git을 실행한다
-// (리뷰어가 .git/config에 core.fsmonitor를 넣어 verify 중 임의 명령을 실행하는 경로 차단)
-export function runGit(repoRoot, args) {
-  const safe = ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', ...args]
-  const r = spawnSync('git', safe, { cwd: repoRoot, maxBuffer: 256 * 1024 * 1024 })
-  if (r.status !== 0) {
-    throw new GuardError(`git ${args[0]} failed: ${String(r.stderr ?? r.error?.message ?? '').trim()}`)
-  }
-  return r.stdout
 }
 
 // ---------- 정리·기록 재료 (§3.3 1–2번) ----------
@@ -477,35 +480,6 @@ export function reviewDirEntries(repoRoot, reviewDir) {
     const isDir = tryOr(() => statSync(abs).isDirectory(), false)
     return { name, sha256: isDir ? `dir:${hashTree(abs)}` : hashOrNull(abs) }
   })
-}
-
-// git status -z 출력 → [{ path, line }]. 이름 바꾸기·복사 항목은 원래 경로를 줄에 붙인다
-function parseStatusZ(text) {
-  const parts = text.split('\0').filter(Boolean)
-  const entries = []
-  for (let i = 0; i < parts.length; i += 1) {
-    const entry = parts[i]
-    const moved = /^[RC]/.test(entry)
-    entries.push({ path: entry.slice(3), line: moved ? `${entry} <- ${parts[i + 1]}` : entry })
-    if (moved) i += 1
-  }
-  return entries
-}
-
-// 작업 트리 지문. excluded(저장소 상대 경로: pending·dev-context.json)는 따로 검사하므로 뺀다
-export function worktreeFingerprint(repoRoot, excluded) {
-  const skip = new Set(excluded)
-  const status = parseStatusZ(runGit(repoRoot, ['status', '--porcelain=v1', '-uall', '-z']).toString('utf8'))
-    .filter(entry => !skip.has(entry.path))
-    .map(entry => entry.line)
-  const pathspec = ['--', '.', ...excluded.map(p => `:(exclude,literal)${p}`)]
-  const diffHash = sha256(runGit(repoRoot, ['diff', 'HEAD', '--binary', ...pathspec]))
-  const untracked = runGit(repoRoot, ['ls-files', '--others', '--exclude-standard', '-z']).toString('utf8')
-    .split('\0')
-    .filter(p => p !== '' && !skip.has(p))
-    .sort()
-    .map(p => ({ path: p, sha256: hashOrNull(join(repoRoot, p)) }))
-  return { status, diffHash, untracked }
 }
 
 // 지문 비교에서 뺄 경로: pending과, 저장소 안에 있을 때의 dev-context.json.

@@ -5,16 +5,17 @@
 // 실패 시 종료 코드 1이다. 예외: publish의 발행 4 실패(보고서는 발행됨, published:true)는 종료 코드 2다.
 
 import { readFileSync, realpathSync, mkdirSync, mkdtempSync, writeFileSync, existsSync, lstatSync } from 'node:fs'
-import { join, isAbsolute, posix } from 'node:path'
+import { join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   GuardError, POINTER_FIELDS, ownString, tryOr, assertKind, isSafeRelPath, isFile, parsePublishedName,
   baselineTimestamp, latestReportName, latestBaselineName, reviewDirFor, listReviewDir, nextReportName,
   acceptReport, readDecision, validateTopicName, devContextPath, getTopic, loadTopic, parseArgs,
-  hashOrNull, rejectFile, runDevContext, runGit, staleReviewFiles, inputHashes, reviewDirEntries, worktreeFingerprint,
+  hashOrNull, rejectFile, runDevContext, staleReviewFiles, inputHashes, reviewDirEntries,
   excludedPaths, recordHash, readVerifiedRecord, jsonDiff, isPlainObject, parseReviewPairs, recordParent,
   assertRecordPath, restoreAndCleanup, removeRecord, stampEngine, moveNoClobber, decisionOf, pathExists,
 } from './review-guard-lib.js'
+import { runGit, worktreeFingerprint, gitMetaSnapshot, gitMetaReasons } from './review-guard-git.js'
 
 const ENGINES = new Set(['codex', 'antigravity'])
 
@@ -113,6 +114,7 @@ function prepareRun({ repoRoot, env, contextPath, topic, kind, reviewDir, initia
 export function snapshot({ repoRoot, env, topic, kind, now }) {
   assertKind(kind)
   runGit(repoRoot, ['rev-parse', '--verify', 'HEAD'])
+  const gitMeta = gitMetaSnapshot(repoRoot)
   const contextPath = devContextPath(repoRoot, env)
   const initial = loadTopic(repoRoot, env, topic)
   const reviewDir = reviewDirFor(initial, kind)
@@ -124,10 +126,10 @@ export function snapshot({ repoRoot, env, topic, kind, now }) {
     .map(field => [field, ownString(topicData, field) ?? '']))
   const reviewEntries = reviewDirEntries(repoRoot, reviewDir)
   const record = writeRecord(recordParent(env), {
-    'meta.json': { topic, kind, reviewDir, finalPath, pendingPath, contextPath, excluded, pre },
+    'meta.json': { topic, kind, reviewDir, finalPath, pendingPath, contextPath, excluded, pre, gitMeta },
     'inputs.json': inputs,
     'review-dir.json': reviewEntries,
-    'worktree.json': worktreeFingerprint(repoRoot, excluded),
+    'worktree.json': worktreeFingerprint(repoRoot, excluded, gitMeta),
   }, readFileSync(contextPath))
   return {
     topic, kind, record, recordHash: recordHash(record), reviewDir, finalPath, pendingPath,
@@ -138,10 +140,9 @@ export function snapshot({ repoRoot, env, topic, kind, now }) {
 
 // ---------- verify (§3.3 4–5번) ----------
 
-function parseVerifyArgs(args) {
+function parseVerifyArgs(args, env) {
   const { topic, kind } = topicKindArgs(args)
-  const record = ownString(args, 'record')
-  if (!record || !isAbsolute(record)) throw new GuardError('--record must be an absolute path')
+  const record = assertRecordPath(env, ownString(args, 'record'))
   const expect = ownString(args, 'expect')
   if (!/^[0-9a-f]{64}$/.test(expect ?? '')) throw new GuardError('--expect must be a sha256 hex hash')
   const pending = ownString(args, 'pending')
@@ -190,13 +191,22 @@ function reviewDirReasons(repoRoot, meta, recorded) {
   ]
 }
 
-function worktreeReasons(repoRoot, recorded, excluded) {
-  const current = worktreeFingerprint(repoRoot, excluded)
+// gitlink(submodule) 항목 비교. 반환: ['gitlink entries changed: <경로, ...>'] | []
+function gitlinkReasons(recorded, current) {
+  const pathOf = entry => entry.slice(entry.indexOf(' ') + 1)
+  const changed = [...recorded.filter(e => !current.includes(e)), ...current.filter(e => !recorded.includes(e))].map(pathOf)
+  return changed.length === 0 ? [] : [`gitlink entries changed: ${[...new Set(changed)].sort().join(', ')}`]
+}
+
+function worktreeReasons(repoRoot, recorded, excluded, pin) {
+  const current = worktreeFingerprint(repoRoot, excluded, pin)
   const symmetric = (a, b) => [...a.filter(x => !b.includes(x)), ...b.filter(x => !a.includes(x))]
   const untrackedKey = list => list.map(entry => `${entry.path}\0${entry.sha256}`)
   const untrackedPaths = symmetric(untrackedKey(recorded.untracked), untrackedKey(current.untracked))
     .map(key => key.split('\0')[0])
   return [
+    ...(recorded.head === current.head ? [] : ['HEAD commit changed']),
+    ...gitlinkReasons(recorded.gitlinks, current.gitlinks),
     ...symmetric(recorded.status, current.status).map(line => `working tree status changed: ${line}`),
     ...(recorded.diffHash === current.diffHash ? [] : ['tracked file contents changed (git diff HEAD)']),
     ...[...new Set(untrackedPaths)].map(p => `untracked file changed: ${p}`),
@@ -247,16 +257,26 @@ function result(cls, reasons, outside) {
 }
 
 // 분류: tamper > switchable > other. 반환: { ok, class, reasons, changedOutsideTopic }
-export function verify({ repoRoot, args }) {
-  const a = parseVerifyArgs(args)
+// git 메타데이터 검사는 어떤 git 명령보다 먼저 한다. 바뀌었으면 이미 tamper이므로 작업 트리 지문(git 실행)을 건너뛴다.
+// 같으면 기록한 git 위치로 고정해 지문을 비교하고, git 실행 중 바뀐 메타데이터(TOCTOU)를 잡으려고 한 번 더 검사한다
+function gitReasons(repoRoot, rec) {
+  const before = gitMetaReasons(repoRoot, rec.meta.gitMeta)
+  if (before.length > 0) return before
+  const worktree = worktreeReasons(repoRoot, rec.worktree, rec.meta.excluded, rec.meta.gitMeta)
+  return [...gitMetaReasons(repoRoot, rec.meta.gitMeta), ...worktree]
+}
+
+export function verify({ repoRoot, env, args }) {
+  const a = parseVerifyArgs(args, env)
   const rec = readVerifiedRecord(a.record, a.expect)
   if (rec === null) return result('tamper', ['record hash mismatch: record changed after snapshot'], [])
   assertRecordMatches(rec.meta, a)
+  const git = gitReasons(repoRoot, rec)
   const context = contextCheck(rec.context, rec.meta.contextPath, a.topic)
   const tamper = [
+    ...git,
     ...inputReasons(repoRoot, rec.inputs),
     ...reviewDirReasons(repoRoot, rec.meta, rec.reviewDir),
-    ...worktreeReasons(repoRoot, rec.worktree, rec.meta.excluded),
     ...context.reasons,
     ...(/auto-denied/.test(a.stderr) ? ['permission auto-denied (stderr auto-denied)'] : []),
   ]
@@ -493,6 +513,16 @@ function finishPublish({ repoRoot, contextPath, a }, { decision, pendingRemoved 
   return { stage: 4, ...published, state: `plan:${status}`, recordRemoved: true }
 }
 
+// 1 Engine 줄을 넣어 pending에 다시 쓴다. 반환: 실패 원인 메시지(stampEngine 판정 오류 또는 I/O 오류) | null
+function writeStamped(pendingAbs, content, engine) {
+  try {
+    writeFileSync(pendingAbs, stampEngine(content, engine))
+    return null
+  } catch (err) {
+    return err.message
+  }
+}
+
 // 0 수락 → 사전 충돌 검사 → 1 Engine 줄 → 2 포인터 기록 → 3 덮어쓰지 않는 이동 → 4 plan 전이
 export function publish({ repoRoot, env, args, readStdin }) {
   const a = parsePublishArgs(args, env, readStdin)
@@ -504,8 +534,8 @@ export function publish({ repoRoot, env, args, readStdin }) {
   if (accepted.reasons.length > 0) return failUnpublished(ctx, { stage: 0, class: 'other', reasons: accepted.reasons })
   if (pathExists(join(repoRoot, a.final))) return failCollision(ctx)
   const pendingAbs = join(repoRoot, a.pending)
-  const stamped = tryOr(() => writeFileSync(pendingAbs, stampEngine(accepted.content, a.engine)), false)
-  if (stamped === false) return failUnpublished(ctx, { stage: 1, class: 'other', reasons: ['failed to write the Engine line'] })
+  const stampError = writeStamped(pendingAbs, accepted.content, a.engine)
+  if (stampError) return failUnpublished(ctx, { stage: 1, class: 'other', reasons: [`failed to write the Engine line: ${stampError}`] })
   const field = POINTER_FIELDS[a.kind]
   const r = runDevContext(repoRoot, contextPath, ['set-field', `--topic=${a.topic}`, `--field=${field}`, `--value=${a.final}`])
   if (!r.ok) return failUnpublished(ctx, { stage: 2, class: 'other', reasons: [`dev-context.js set-field ${field} failed: ${r.stderr}`] })
@@ -525,7 +555,7 @@ const SUBCOMMANDS = Object.freeze({
   },
   snapshot: (args, { cwd, env, now }) => snapshot({ repoRoot: cwd, env, ...topicKindArgs(args), now: now() }),
   // verify는 검사를 마치면 종료 코드 0이고 결과(ok·class)는 JSON으로 낸다. 인자·입력 오류만 비-0
-  verify: (args, { cwd }) => verify({ repoRoot: cwd, args }),
+  verify: (args, { cwd, env }) => verify({ repoRoot: cwd, env, args }),
   reject: (args, { cwd, env, readStdin }) => reject({ repoRoot: cwd, env, args, readStdin }),
   recover: (args, { cwd, env }) => recover({ repoRoot: cwd, env, args }),
   publish: (args, { cwd, env, readStdin }) => publish({ repoRoot: cwd, env, args, readStdin }),

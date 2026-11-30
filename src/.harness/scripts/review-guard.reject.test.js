@@ -2,12 +2,13 @@
 // 대상 토픽과 실행 전 값은 메인 세션이 가진 값(--topic, snapshot stdout)만 쓰는지를 fixture로 검증한다.
 import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync, existsSync, renameSync, copyFileSync, mkdirSync, chmodSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, renameSync, copyFileSync, mkdirSync, chmodSync, symlinkSync, lstatSync, linkSync, mkdtempSync, rmSync, unlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { main } from './review-guard.js'
-import { parseArgs, parseReviewPairs } from './review-guard-lib.js'
+import { parseArgs, parseReviewPairs, rejectFile } from './review-guard-lib.js'
 import {
   makeGitRepo, makeHome, removeRepo, topicData, writeContext, touch, buildReport, readJson,
   TOPIC, TOPIC_DIR, CONTEXT_PATH,
@@ -338,7 +339,7 @@ describe('reject / recover', () => {
       writeFileSync(join(root, CONTEXT_PATH), good)
       // 저장소에 운영 스크립트를 두고 안내된 명령을 셸로 그대로 실행한다
       const scripts = join(root, '.harness/scripts')
-      for (const f of ['review-guard.js', 'review-guard-lib.js']) copyFileSync(join(SCRIPTS_DIR, f), join(scripts, f))
+      for (const f of ['review-guard.js', 'review-guard-lib.js', 'review-guard-git.js']) copyFileSync(join(SCRIPTS_DIR, f), join(scripts, f))
       mkdirSync(join(root, '.harness/contracts'), { recursive: true })
       const r = spawnSync('sh', ['-c', out.recoverCommand], { cwd: root, encoding: 'utf8', env: { ...process.env, HOME: home } })
       assert.equal(r.status, 0, r.stdout + r.stderr)
@@ -436,5 +437,50 @@ describe('parseArgs / parseReviewPairs (T5.4)', () => {
         '--review-field=x', '--review-value=c'],
     ]
     for (const argv of cases) assert.throws(() => parseReviewPairs(parseArgs(argv)), /review/, argv.join(' '))
+  })
+})
+
+describe('rejectFile (덮어쓰지 않는 무효화)', () => {
+  let dir
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'reject-file-'))
+    writeFileSync(join(dir, 'r.md.pending'), 'P')
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  test('.rejected 자리에 깨진 심볼릭 링크가 있으면 덮어쓰지 않고 .rejected.1', () => {
+    symlinkSync(join(dir, 'nowhere'), join(dir, 'r.md.rejected'))
+    assert.equal(rejectFile(join(dir, 'r.md.pending')), join(dir, 'r.md.rejected.1'))
+    assert.ok(lstatSync(join(dir, 'r.md.rejected')).isSymbolicLink())
+    assert.equal(readFileSync(join(dir, 'r.md.rejected.1'), 'utf8'), 'P')
+    assert.equal(existsSync(join(dir, 'r.md.pending')), false)
+  })
+
+  test('존재 검사 뒤 대상이 생기는 경쟁에서도 기존 대상을 덮어쓰지 않는다', () => {
+    let raced = false
+    const fs = {
+      linkSync: (from, to) => {
+        if (!raced) {
+          raced = true
+          writeFileSync(join(dir, 'r.md.rejected'), 'racer')
+        }
+        linkSync(from, to)
+      },
+    }
+    assert.equal(rejectFile(join(dir, 'r.md.pending'), fs), join(dir, 'r.md.rejected.1'))
+    assert.equal(readFileSync(join(dir, 'r.md.rejected'), 'utf8'), 'racer')
+    assert.equal(readFileSync(join(dir, 'r.md.rejected.1'), 'utf8'), 'P')
+  })
+
+  test('원래 이름을 지우지 못하면 만든 대상 링크를 지우고 예외', () => {
+    const fs = {
+      unlinkSync: p => {
+        if (p.endsWith('.pending')) throw Object.assign(new Error('denied'), { code: 'EACCES' })
+        return unlinkSync(p)
+      },
+    }
+    assert.throws(() => rejectFile(join(dir, 'r.md.pending'), fs), /failed to remove/)
+    assert.equal(existsSync(join(dir, 'r.md.rejected')), false, 'created link must be removed')
+    assert.equal(readFileSync(join(dir, 'r.md.pending'), 'utf8'), 'P')
   })
 })
