@@ -1,8 +1,10 @@
 // review-guard-fixture.js — review-guard 테스트 공용 fixture (운영 코드가 import하지 않는다)
 // 임시 디렉토리를 저장소 루트로 삼아 dev-context.json·토픽 디렉토리·보고서를 만든다.
-import { mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, writeFileSync, rmSync, realpathSync, copyFileSync, readFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 export const TOPIC = 'demo'
 export const TOPIC_DIR = `docs/_local/active/${TOPIC}`
@@ -70,4 +72,45 @@ function defaultHeader(kind) {
   return kind === 'spec'
     ? [`- Spec: ${SPEC_PATH}`]
     : [`- Plan: ${PLAN_PATH}`, `- Spec: ${SPEC_PATH}`]
+}
+
+// ---------- git 저장소 fixture (snapshot·verify 테스트) ----------
+
+const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url))
+export const CONTEXT_PATH = 'docs/_local/dev-context.json'
+
+export function git(root, ...args) {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+    cwd: root, encoding: 'utf8',
+  })
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`)
+  return r.stdout
+}
+
+// 임시 git 저장소: dev-context.js 사본과 커밋된 README·.gitignore, 미추적 notes.txt.
+// ignoreLocal=false면 docs/_local/을 무시하지 않는 배포(--skip-gitignore)를 흉내 낸다.
+export function makeGitRepo({ ignoreLocal = true } = {}) {
+  const root = makeRepo()
+  const scripts = join(root, '.harness/scripts')
+  mkdirSync(scripts, { recursive: true })
+  copyFileSync(join(SCRIPTS_DIR, 'package.json'), join(scripts, 'package.json'))
+  copyFileSync(join(SCRIPTS_DIR, 'dev-context.js'), join(scripts, 'dev-context.js'))
+  writeFileSync(join(root, '.gitignore'), ignoreLocal ? 'docs/_local/\n' : '', 'utf8')
+  writeFileSync(join(root, 'README.md'), '# fixture\n', 'utf8')
+  git(root, 'init', '-q')
+  git(root, 'add', '.gitignore', 'README.md', '.harness')
+  git(root, 'commit', '-qm', 'init')
+  writeFileSync(join(root, 'notes.txt'), 'untracked\n', 'utf8')
+  return root
+}
+
+// 기록 디렉토리를 둘 HOME 대역
+export function makeHome() {
+  const home = join(realpathSync(tmpdir()), `review-guard-home-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  mkdirSync(home, { recursive: true })
+  return home
+}
+
+export function readJson(root, relPath) {
+  return JSON.parse(readFileSync(join(root, relPath), 'utf8'))
 }

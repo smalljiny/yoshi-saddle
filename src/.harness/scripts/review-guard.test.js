@@ -1,12 +1,13 @@
 // review-guard.test.js — 보고서 이름 규칙(§3.5)과 공통 수락 검사(§3.4 0번) 단위 테스트
 import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
   nextReportName, acceptReport, formatTimestamp, parseTimestamp,
-} from './review-guard.js'
+  latestBaselineName, latestReportName, listReviewDir, readVerifiedRecord, recordHash,
+} from './review-guard-lib.js'
 import {
   makeRepo, removeRepo, topicData, touch, buildReport, TOPIC_DIR, SPEC_PATH,
 } from './review-guard-fixture.js'
@@ -261,5 +262,66 @@ describe('acceptReport', () => {
     const r = accept('spec', content)
     assert.equal(r.ok, false)
     assert.ok(hasReason(r, /checklist item 1 appears more than once/))
+  })
+})
+
+describe('latestBaselineName / latestReportName', () => {
+  const names = [
+    'spec-review-261130100000.md', 'plan-review-261130090000.md', 'spec-review-261130120000.md.rejected',
+    'plan-review-261130130000.md.pending', 'spec.md', 'review-report-261130140000.md',
+  ]
+  test('baseline은 두 종류 발행 형태(.md) 중 타임스탬프가 가장 늦은 이름', () => {
+    assert.equal(latestBaselineName(names), 'spec-review-261130100000.md')
+    assert.equal(latestBaselineName([...names, 'plan-review-261130110000.md']), 'plan-review-261130110000.md')
+  })
+  test('같은 타임스탬프면 이름 순 마지막(spec)', () => {
+    assert.equal(latestBaselineName(['spec-review-261130100000.md', 'plan-review-261130100000.md']), 'spec-review-261130100000.md')
+  })
+  test('발행 형태가 없으면 빈 문자열', () => {
+    assert.equal(latestBaselineName(['spec.md', 'spec-review-261130100000.md.pending']), '')
+  })
+  test('레거시 선택 규칙은 종류별 최신', () => {
+    assert.equal(latestReportName(names, 'plan'), 'plan-review-261130090000.md')
+    assert.equal(latestReportName(names, 'spec'), 'spec-review-261130100000.md')
+  })
+})
+
+describe('listReviewDir', () => {
+  test('없는 디렉토리: missingOk면 [], 아니면 예외', () => {
+    const root = makeRepo()
+    try {
+      assert.deepEqual(listReviewDir(root, 'nope', { missingOk: true }), [])
+      assert.throws(() => listReviewDir(root, 'nope'), /review directory not found/)
+      assert.deepEqual(listReviewDir(root, TOPIC_DIR), ['implementation-plan.md', 'spec.md'])
+    } finally {
+      removeRepo(root)
+    }
+  })
+})
+
+describe('readVerifiedRecord', () => {
+  let dir
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'rg-record-'))
+    mkdirSync(join(dir, 'immutable'))
+    const files = { 'meta.json': { topic: 't' }, 'inputs.json': [], 'review-dir.json': [], 'worktree.json': {}, 'dev-context.json': { topics: {} } }
+    for (const [name, value] of Object.entries(files)) writeFileSync(join(dir, 'immutable', name), JSON.stringify(value))
+  })
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
+
+  test('해시가 맞으면 기록 내용을 읽는다', () => {
+    const rec = readVerifiedRecord(dir, recordHash(dir))
+    assert.deepEqual(rec.meta, { topic: 't' })
+    assert.deepEqual(rec.context, { topics: {} })
+  })
+  test('해시가 다르면 null', () => {
+    assert.equal(readVerifiedRecord(dir, '0'.repeat(64)), null)
+  })
+  test('기록 디렉토리가 없으면 null', () => {
+    assert.equal(readVerifiedRecord(join(dir, 'missing'), recordHash(dir)), null)
+  })
+  test('해시는 맞지만 기록 파일이 JSON이 아니면 null', () => {
+    writeFileSync(join(dir, 'immutable/meta.json'), '{broken')
+    assert.equal(readVerifiedRecord(dir, recordHash(dir)), null)
   })
 })
