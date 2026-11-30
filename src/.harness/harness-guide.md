@@ -1,5 +1,5 @@
 ---
-version: 19
+version: 20
 ---
 
 # 하네스 가이드
@@ -173,6 +173,19 @@ codex "plan-review 스킬을 실행해줘"
 ```
 
 명시적 경로가 항상 우선된다.
+
+### 보장 범위
+
+자동 리뷰는 어댑터가 검증(`review-guard.js verify`)을 마친 실행에 한해 승인을 보장한다. 아래는 2026-11-30–12-01 실측(codex-cli 0.172.0, agy 1.5.20) 결과다.
+
+- **쓰기 경계**: Codex `exec -s workspace-write`는 `$HOME/.cache/harness-review-guard/`(실행 기록 포함) 쓰기를 셸·`apply_patch` 모두 거부하고, `/tmp`·`$TMPDIR` 쓰기는 허용한다. agy 설정 프로필(`.harness/review/antigravity-settings.json`)은 세 경로 모두 셸 쓰기를 allowlist로 거부한다. agy의 파일 편집 도구 쓰기와 터미널 샌드박스 임시 디렉토리 쓰기는 1.5.20에서 미확인이다(1.5.18에서는 `$HOME` 아래 워크스페이스 밖 쓰기를 셸·파일 도구 모두 거부). 기록 보호는 이 결과에 의존하지 않는다 — 실행 기록이 바뀌면 기록 해시 불일치로 변조 의심이 되고, 상태는 메인 세션이 보관한 실행 전 값으로 복구된다(stub 재현).
+- **세션 설정과 전역 allow**: agy 세션 `--settings`의 `permissions`는 사용자 전역 allow 규칙을 대체한다(전역 `command(cmux)`가 세션에서 자동 거부됨).
+- **명령 실행 규칙**: 리뷰 스킬은 스킬이 지정한 셸 명령만 하나씩 실행한다(`&&`·`;`·`|` 연결 금지, 파일 목록·읽기는 파일 도구 또는 스킬의 `grep` 형식). 이 규칙을 넣기 전에는 agy spec-review가 2회 모두 자동 거부로 끝났다(연산자로 이은 명령은 `agy_tool_safety` 모니터가, 단독 `ls`는 allowlist 밖으로 거부). 규칙을 넣은 뒤 3회 모두 발행까지 끝났다.
+- **잔여 위험**: 리뷰어가 `DEV_CONTEXT_PATH`를 무시하고 실제 `dev-context.json`에 `plan:confirmed`를 직접 쓴 뒤 어댑터가 검증 전에 중단되면, 검증되지 않은 승인이 남고 `/flow-impl` 게이트가 진입을 허용한다(stub 리뷰어로 재현). 어댑터가 검증까지 마치면 `plan:reviewing`으로 복구된다(stub 재현).
+- **agy 질문 분기**: 호출자 기록 모드 프롬프트에 대상 경로가 빠지고 `dev-context.js`로도 경로를 해결하지 못하면 리뷰 스킬은 질문하지 않고 멈춘다(plan-review 1회 실측). 보고서 발행과 상태 변경은 없다(헤드리스 빈 답 버그가 발현될 질문 호출 자체가 일어나지 않음).
+- **시간 제한**: agy는 `--print-timeout 120s`다. 60KB 스펙의 spec-review가 113.6s(벽시계 120s)로 여유가 작다. 넘으면 변조 신호가 없는 한 전환 가능한 실패로 분류되어 그 회차만 Claude 전환을 묻는다(발행 없음, 설계 동작이며 미측정).
+- **agy 할당량 초과 문구**: 미확인. 확인 전까지 "그 밖의 비-0 종료"로 처리한다.
+- **알려진 제한**: spec-review의 결정 기록 앵커 검사(`node -e`)는 agy allowlist 밖이라, 결정 행이 있는 `spec-decisions.md`를 가진 토픽을 agy로 리뷰하면 자동 거부될 수 있다(미측정).
 
 ### spec-review 스킬
 
