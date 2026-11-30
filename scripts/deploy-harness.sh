@@ -177,6 +177,44 @@ backup_existing() {
   rsync "${COMMON_RSYNC_OPTS[@]}" "$source" "$dest_parent/"
 }
 
+# 하네스가 .agents/skills 에 배포하는 리뷰 스킬 이름 (예약 이름).
+REVIEW_SKILLS="spec-review plan-review eval-harness"
+
+# 매니페스트가 없거나 읽지 못한 대상: 옛 .codex/skills 리뷰 스킬은 하네스 소유인지 알 수 없으므로
+# 지우지 않고 경로별로 경고한다.
+warn_legacy_review_skills() {
+  local skill
+  for skill in $REVIEW_SKILLS; do
+    [ -d "$TARGET_DIR/.codex/skills/$skill" ] || continue
+    info "warning: legacy review skill left in place: .codex/skills/$skill (moved to .agents/skills/$skill; delete it manually if it came from the harness)"
+  done
+}
+
+# 이전 매니페스트에 없는 .agents/skills/<예약 이름>/ 은 사용자 소유로 보고, 덮어쓰기 전에 경고한다.
+# 이전 매니페스트가 없으면 PREV_FILES_LIST 가 비어 있어 기존 디렉토리는 모두 사용자 소유로 본다.
+warn_reserved_review_skills() {
+  local skill rel note
+  for skill in $REVIEW_SKILLS; do
+    rel=".agents/skills/$skill"
+    [ -d "$TARGET_DIR/$rel" ] || continue
+    awk -v p="$rel/" 'index($0, p) == 1 { found = 1; exit } END { exit !found }' "$PREV_FILES_LIST" 2>/dev/null && continue
+    if [ "$DRY_RUN" -eq 1 ]; then
+      note="dry run"
+    elif [ "$BACKUP_ENABLED" -eq 1 ]; then
+      note="backup: $BACKUP_DIR/$rel"
+    else
+      note="overwritten without backup"
+    fi
+    info "warning: overwriting user-owned reserved review skill: $rel ($note)"
+  done
+}
+
+# 외부 배포가 보존한 기존 AGENTS.md 에 옛 스킬 경로가 남아 있으면 경고한다 (파일은 고치지 않는다).
+warn_agents_md_legacy_path() {
+  grep -qF '.codex/skills/' "$TARGET_DIR/AGENTS.md" 2>/dev/null || return 0
+  info "warning: $TARGET_DIR/AGENTS.md still mentions .codex/skills/; review skills moved to .agents/skills/ — update the file or run /flow-init"
+}
+
 copy_item() {
   local rel="$1"
   local source="$SOURCE_DIR/$rel"
@@ -424,12 +462,14 @@ if [ -f "$PREV_MANIFEST_PATH" ]; then
     > "$PREV_FILES_LIST" || true
   if [ ! -s "$PREV_FILES_LIST" ]; then
     info "previous manifest unreadable or empty; skipping cleanup"
+    warn_legacy_review_skills
   fi
   # OBSOLETE = PREV − CURRENT. THIS_DEPLOY_SKIPPED 는 src/ 에 여전히 존재해 CURRENT 에 포함되므로
   # 여기에서 자동으로 OBSOLETE 에서 제외된다 (별도 처리 불필요).
   comm -23 <(sort -u "$PREV_FILES_LIST") <(sort -u "$CURRENT_FILES_LIST") > "$OBSOLETE_LIST"
 else
   info "no previous manifest; skipping cleanup"
+  warn_legacy_review_skills
 fi
 
 if [ -s "$OBSOLETE_LIST" ]; then
@@ -482,6 +522,11 @@ if [ -s "$OBSOLETE_LIST" ]; then
   done
 fi
 
+# self-sync 의 .agents/skills 는 정의상 하네스 소유라 외부 배포에서만 검사한다.
+if [ "$MODE" = "external" ]; then
+  warn_reserved_review_skills
+fi
+
 for item in "${ITEMS[@]}"; do
   info "copying $item"
   if [ "$MODE" = "external" ]; then
@@ -489,6 +534,7 @@ for item in "${ITEMS[@]}"; do
       CLAUDE.md|AGENTS.md)
         if [ -f "$TARGET_DIR/$item" ]; then
           info "  skip: target has $item (external preserve)"
+          [ "$item" != AGENTS.md ] || warn_agents_md_legacy_path
           # 이번 deploy 가 손대지 않은 특수 파일 → manifest.files 에서 제외 (OBSOLETE 와 무관).
           printf '%s\n' "$item" >> "$THIS_DEPLOY_SKIPPED_LIST"
           continue
