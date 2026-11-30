@@ -1,6 +1,6 @@
 # Contract: Spec Review Report
 
-- **Producer**: Codex `spec-review` skill (`.agents/skills/spec-review/SKILL.md`)
+- **Producer**: a review engine (Codex or Antigravity) running the `spec-review` skill (`.agents/skills/spec-review/SKILL.md`), or the Claude `doc-reviewer` agent (`.claude/agents/doc-reviewer.md`, report body only). In caller-record mode (the prompt names a report path and states that the caller records the state) the skill writes only the report to that path, and the review adapter validates it, publishes it, and records the state. In manual mode the skill writes the report and records the state itself.
 - **Consumers**: Claude `/flow-spec` (reads Decision to confirm spec; classifies each Required Fix by its position `<k>` into the decision record; counts NOT READY reports for early warning from the header `- Decision:` field), Claude `/flow-plan` (gate check)
 
 ## File Naming
@@ -11,6 +11,8 @@ docs/_local/active/<topic>/spec-review-<YYMMDDHHmmss>.md
 ```
 
 The latest review file is determined by descending filename sort (most recent timestamp first).
+
+Timestamp rule (both modes): the timestamp is the later of the current local time and the latest reserved timestamp + 1 second. Reserved names are every `spec-review-*` and `plan-review-*` file in the review directory (`.md`, `.md.pending`, `.md.rejected*`), plus the topic's `reviewBaseline`, `specReview`, and `planReview` values. In caller-record mode the caller fixes the name before the run and the skill writes to `<final name>.pending`; the adapter renames it to the final name when it publishes.
 
 ## Required Format
 
@@ -38,6 +40,14 @@ The review report written to disk must use this exact structure:
 ## Required Fixes
 - [B<n>] <fix>
 ```
+
+### Optional Field: Engine
+
+```markdown
+- Engine: codex | antigravity | claude
+```
+
+A published report produced by the review adapter has this line directly after `- Decision:`. The adapter inserts it at publish time; the reviewer does not write it. Decision consumers do not read it. Reports written in manual mode have no `- Engine:` line.
 
 ## Decision Rules
 
@@ -72,8 +82,7 @@ Include Required Fixes items only when Decision is NOT READY. Each Required Fixe
 
 ## State Transition Responsibility
 
-After writing the report, the Codex spec-review skill must update dev-context.json:
-
-- `READY` / `READY WITH NOTE` → no state transition (Claude `/flow-spec` handles `spec:confirmed`)
-- `NOT READY` → no state transition (Claude `/flow-spec` handles `spec:drafting` rollback)
-- Always: `dev-context.js set-field --topic=<name> --field=specReview --value=<report-path>`
+| Mode | Who records | State Transition | Field Update |
+|------|-------------|------------------|--------------|
+| Manual (no caller-record instruction) | spec-review skill, after writing the report | none (Claude `/flow-spec` handles `spec:confirmed` and the `spec:drafting` rollback) | `dev-context.js set-field --topic=<name> --field=specReview --value=<report-path>` |
+| Caller-record (automatic review) | review adapter, at publish after validation | none (Claude `/flow-spec` handles `spec:confirmed` and the `spec:drafting` rollback) | `set-field --field=specReview --value=<final-path>`; the skill writes no state |

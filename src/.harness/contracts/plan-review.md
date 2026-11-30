@@ -1,6 +1,6 @@
 # Contract: Plan Review Report
 
-- **Producer**: Codex `plan-review` skill (`.agents/skills/plan-review/SKILL.md`)
+- **Producer**: a review engine (Codex or Antigravity) running the `plan-review` skill (`.agents/skills/plan-review/SKILL.md`), or the Claude `doc-reviewer` agent (`.claude/agents/doc-reviewer.md`, report body only). In caller-record mode (the prompt names a report path and states that the caller records the state) the skill writes only the report to that path, and the review adapter validates it, publishes it, and records the state. In manual mode the skill writes the report and records the state itself.
 - **Consumer**: Claude `/flow-impl` (gate check — requires `plan:confirmed` state)
 
 ## File Naming
@@ -11,6 +11,8 @@ docs/_local/active/<topic>/plan-review-<YYMMDDHHmmss>.md
 
 The latest review file is determined by descending filename sort (most recent timestamp first).
 
+Timestamp rule (both modes): the timestamp is the later of the current local time and the latest reserved timestamp + 1 second. Reserved names are every `spec-review-*` and `plan-review-*` file in the review directory (`.md`, `.md.pending`, `.md.rejected*`), plus the topic's `reviewBaseline`, `specReview`, and `planReview` values. In caller-record mode the caller fixes the name before the run and the skill writes to `<final name>.pending`; the adapter renames it to the final name when it publishes.
+
 ## Path Resolution Contract
 
 The plan-review skill must resolve two paths before reviewing:
@@ -20,7 +22,7 @@ The plan-review skill must resolve two paths before reviewing:
 2. `node .harness/scripts/dev-context.js read --topic=<current_topic> --field=plan`
 3. Ask user if neither is available
 
-**Mismatch handling**: If the explicit path differs from `topics[current_topic].plan`, ask the user:
+**Mismatch handling** (manual mode only; in caller-record mode the skill does not ask — it states the mismatch and stops without writing a report): If the explicit path differs from `topics[current_topic].plan`, ask the user:
 > "이 계획 파일을 리뷰할까요? 현재 등록된 토픽과 다릅니다. (명시 경로: `<path>`, 등록 경로: `<registered-path>`)"
 
 ### Spec path (required — read separately from plan)
@@ -55,6 +57,14 @@ node .harness/scripts/dev-context.js read --topic=<current_topic> --field=spec
 - <only include when Decision is NOT READY>
 ```
 
+### Optional Field: Engine
+
+```markdown
+- Engine: codex | antigravity | claude
+```
+
+A published report produced by the review adapter has this line directly after `- Decision:`. The adapter inserts it at publish time; the reviewer does not write it. Decision consumers do not read it. Reports written in manual mode have no `- Engine:` line.
+
 ## Checklist Definitions
 
 | # | Item | Evaluation Criteria |
@@ -78,9 +88,9 @@ node .harness/scripts/dev-context.js read --topic=<current_topic> --field=spec
 
 ## State Transition Responsibility
 
-After writing the report, the Codex plan-review skill must update dev-context.json:
-
-| Decision | State Transition | Field Update |
-|----------|-----------------|--------------|
-| READY / READY WITH NOTE | `update-state --topic=<name> --phase=plan --status=confirmed` | `set-field --field=planReview --value=<path>` |
-| NOT READY | `update-state --topic=<name> --phase=plan --status=ready` | `set-field --field=planReview --value=<path>` |
+| Mode | Decision | Who records | State Transition | Field Update |
+|------|----------|-------------|-----------------|--------------|
+| Manual (no caller-record instruction) | READY / READY WITH NOTE | plan-review skill, after writing the report | `update-state --topic=<name> --phase=plan --status=confirmed` | `set-field --field=planReview --value=<path>` |
+| Manual (no caller-record instruction) | NOT READY | plan-review skill, after writing the report | `update-state --topic=<name> --phase=plan --status=ready` | `set-field --field=planReview --value=<path>` |
+| Caller-record (automatic review) | READY / READY WITH NOTE | review adapter, at publish after validation (the skill writes no state) | `update-state --topic=<name> --phase=plan --status=confirmed` | `set-field --field=planReview --value=<final-path>` |
+| Caller-record (automatic review) | NOT READY | review adapter, at publish after validation (the skill writes no state) | `update-state --topic=<name> --phase=plan --status=ready` | `set-field --field=planReview --value=<final-path>` |

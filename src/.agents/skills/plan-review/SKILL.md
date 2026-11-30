@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 name: plan-review
 description: >-
   Review an implementation plan against an 8-point quality gate. Resolves plan
@@ -7,11 +7,33 @@ description: >-
   (3) user prompt. Always reads spec separately via dev-context.js read
   --field=spec. Returns READY only when all 8 checks pass; READY WITH NOTE when
   non-blocking observations exist; otherwise NOT READY with concrete fixes
-  required. On READY/READY WITH NOTE transitions topic to plan:confirmed; on
-  NOT READY reverts to plan:ready.
+  required. In manual mode, on READY/READY WITH NOTE transitions topic to
+  plan:confirmed and on NOT READY reverts to plan:ready. In caller-record mode
+  (the prompt names a report path and says the caller records the state) it
+  writes only the report to that path and changes no state.
 ---
 
 # Plan Review
+
+## Run mode
+
+Decide the run mode once, before any other step, from the invoking prompt:
+
+| Prompt contains | Mode |
+|---|---|
+| Both (a) a report file path to write to and (b) either of these fixed sentences, matched character for character (a trailing period on the Korean sentence is allowed): `상태는 호출자가 기록한다` or `The caller records the state.` | **caller-record** |
+| Anything else (including a report path without (b), or (b) without a report path) | **manual** |
+
+In **caller-record** mode, apply all of the following; every other step runs as written:
+
+- Write the report to exactly the given path (for example a path ending in `.md.pending`). Use that path as given: do not compute a name, rename it, or create any other file.
+- Skip every `dev-context.js` command except `read`: run no `update-state`, `set-field`, `force-state`, or any other writing subcommand. This covers the whole state table in step 4.
+- Skip the mismatch handling question `REVIEW_TARGET_CONFIRM`. Instead, when the explicit plan path differs from `topics[current_topic].plan` (string comparison, including when `current_topic` or its `plan` is empty), state the mismatch with both paths and stop without reviewing or writing a report. The spec path comes from `current_topic`, so a review of another topic's plan would cite the wrong spec.
+- Ask no question to the user. When the plan path is missing from the prompt, resolve it with Plan path resolution source 2; if that yields no path, state that the plan path is missing and stop without writing a report.
+
+In **manual** mode, run every step as written, including "Report naming" and the step 4 state table.
+
+Both modes use the same checks, decision rules, and report format, and both name the report by the reserved-name rule in "Report naming": in caller-record mode the caller has already applied it to the given path; in manual mode apply it yourself in step 4.
 
 ## Language and messages
 
@@ -55,7 +77,7 @@ Resolve the plan path using the first matching source:
 
 3. **User prompt** — neither applies; ask the user for the plan path before proceeding.
 
-**Mismatch handling**: If an explicit plan path was provided and it differs from
+**Mismatch handling** (manual mode only): If an explicit plan path was provided and it differs from
 `topics[current_topic].plan`, ask the user before proceeding with {{msg:REVIEW_TARGET_CONFIRM}} as a plain-text question (`{explicit_path}`: the explicit plan path; `{registered_path}`: `topics[current_topic].plan`). Answer-required ID: `REVIEW_TARGET_CONFIRM`. Apply the answer-required check; if it stops, do not review the plan, write a report, or update `dev-context.json`.
 Use the user's selection.
 
@@ -70,9 +92,37 @@ Do not infer the spec path from the plan path or directory.
 
 ### Derived values
 
-- Review report path → `<dirname(plan)>/plan-review-<yymmddhhmmss>.md`
-  where `<yymmddhhmmss>` is the current local datetime at review time
-  (e.g. `plan-review-260415143022.md`)
+- Review report path → caller-record mode: the path given in the prompt. Manual mode: `<dirname(plan)>/plan-review-<yymmddhhmmss>.md`, where `<yymmddhhmmss>` comes from "Report naming" (e.g. `plan-review-260415143022.md`)
+
+### Report naming
+
+Reserved-name rule: the new report's timestamp is the later of the current time and "the latest reserved timestamp + 1 second". Reserved names are every `spec-review-*` and `plan-review-*` file in the review directory (any extension: `.md`, `.md.pending`, `.md.rejected`, `.md.rejected.<n>`), plus the topic's `reviewBaseline`, `specReview`, and `planReview` values. A pointer whose file no longer exists still counts.
+
+In manual mode, apply the rule immediately before writing the report in step 4. Use only these commands: `date`, `grep`, and `node .harness/scripts/dev-context.js read`. `<dir>` is `<dirname(plan)>`. `<topic>` is the topic whose state step 4 updates (`current_topic`).
+
+1. Current time:
+   ```bash
+   date +%y%m%d%H%M%S
+   ```
+2. Review directory names. Run:
+   ```bash
+   grep -R -c --include='spec-review-*' --include='plan-review-*' '' <dir>
+   ```
+   `-R` follows symlinks. Read both stdout and stderr, and use them even when the exit code is non-zero:
+   - stdout has one `<dir>/<name>:<count>` line per readable file.
+   - stderr has one `grep: <dir>/<name>: <error>` line per file grep cannot read (an unreadable file). Some grep builds print nothing for a broken symlink.
+   - From both streams, keep only paths of the form `<dir>/<name>` where `<name>` contains no `/` (files directly in `<dir>`; drop paths inside subdirectories). Collect each `<name>`. No such path means no files.
+   - Limitation: a subdirectory of `<dir>` whose own name looks like a report is not collected, and a broken symlink is not collected when grep prints nothing for it. The automatic path does not depend on this step: `review-guard.js` names reports itself.
+3. Pointer values. Read `current_topic`; when it is empty, skip the three reads below. An empty output line means the field has no value.
+   ```bash
+   node .harness/scripts/dev-context.js read --field=current_topic
+   node .harness/scripts/dev-context.js read --topic=<topic> --field=reviewBaseline
+   node .harness/scripts/dev-context.js read --topic=<topic> --field=specReview
+   node .harness/scripts/dev-context.js read --topic=<topic> --field=planReview
+   ```
+4. For every name collected in items 2 and 3, take its file name part (the text after the last `/`). Keep it only when it matches `^(spec|plan)-review-([0-9]{12})\.md(\.pending|\.rejected.*)?$` and its 12 digits `yymmddhhmmss` form a valid local date-time (month 01–12, day within that month, hour 00–23, minute and second 00–59). Skip every other value. `<latest>` is the largest 12-digit value kept.
+5. Timestamp: when there is no `<latest>`, or the current time is greater than `<latest>`, use the current time. Otherwise use `<latest>` plus 1 second in local calendar time, carrying into minutes, hours, days, months, and years (`261130125959` → `261130130000`, `261130235959` → `261201000000`).
+6. Report path: `<dir>/plan-review-<timestamp>.md`.
 
 ## Review Workflow
 
@@ -121,15 +171,16 @@ This check produces warnings; it does not add a 9th checklist item — Checklist
 ### 4. Persist review artifacts
 
 - Read `.harness/contracts/plan-review.md` and follow its format exactly.
-- Write the review report to `<dirname(plan)>/plan-review-<yymmddhhmmss>.md`.
-- Update dev-context.json state:
+- Caller-record mode: write the review report to the path given in the prompt. Skip the state table below; run no `update-state` and no `set-field`.
+- Manual mode: compute the report path with "Report naming", then write the review report to it.
+- Update dev-context.json state (manual mode only):
 
 | Decision | State Transition | Field Update |
 |----------|-----------------|--------------|
 | READY / READY WITH NOTE | `node .harness/scripts/dev-context.js update-state --topic=<name> --phase=plan --status=confirmed` | `set-field --field=planReview --value=<path>` |
 | NOT READY | `node .harness/scripts/dev-context.js update-state --topic=<name> --phase=plan --status=ready` | `set-field --field=planReview --value=<path>` |
 
-Always write `planReview` regardless of decision.
+In manual mode, always write `planReview` regardless of decision.
 
 ## Output Format
 
