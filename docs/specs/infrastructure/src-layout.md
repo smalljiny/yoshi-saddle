@@ -4,7 +4,7 @@
 
 ## 개요
 
-하네스 저장소는 `src/` 디렉토리를 배포 단위의 기준으로 삼는다. `.claude/`, `.codex/`, `.harness/`, `CLAUDE.md`, `AGENTS.md` 다섯 항목이 `src/`에 원본으로 존재하고, 루트에 있는 동일한 항목은 self-sync를 통해 `src/`와 일치 상태를 유지한다. `scripts/deploy-harness.sh`는 이 두 역할(자기 동기화, 외부 배포)을 단일 스크립트로 처리한다.
+하네스 저장소는 `src/` 디렉토리를 배포 단위의 기준으로 삼는다. `.claude/`, `.agents/`, `.harness/`, `CLAUDE.md`, `AGENTS.md` 다섯 항목이 `src/`에 원본으로 존재하고, 루트에 있는 동일한 항목은 self-sync를 통해 `src/`와 일치 상태를 유지한다. `scripts/deploy-harness.sh`는 이 두 역할(자기 동기화, 외부 배포)을 단일 스크립트로 처리한다.
 
 `src/.claude/`는 5-tier 스킬 체계(`flow-*`, `wf-*`, `adapter-*`, `stack-*`, `meta-*`)를 사용한다. `flow-*` 스킬은 `user-invocable: true` frontmatter로 슬래시 커맨드처럼 노출된다. 이전의 `src/.claude/commands/dev/` 트리는 삭제됐고, 모든 개발 워크플로우는 `src/.claude/skills/flow-*/SKILL.md`로 이관됐다. `commands/`는 `codex/`·`harness/`·`add-language-rules.md`만 잔존한다.
 
@@ -17,14 +17,14 @@
 ```
 harness/
 ├── src/                        배포 가능 컴포넌트 소스 (단일 진실 원천)
+│   ├── .agents/                리뷰 엔진 스킬(spec-review·plan-review·eval-harness)
 │   ├── .claude/
-│   ├── .codex/
 │   ├── .harness/
 │   │   └── harness-guide.md    하네스 참조 문서
 │   ├── CLAUDE.md               최소화된 템플릿
 │   └── AGENTS.md               최소화된 템플릿
 ├── .claude/                    활성 (src/에서 self-sync로 유지)
-├── .codex/                     활성
+├── .agents/                    활성
 ├── .harness/                   활성
 │   └── harness-guide.md        src/.harness/harness-guide.md와 항상 동일
 ├── CLAUDE.md                   활성
@@ -124,7 +124,7 @@ Replies to the user follow the Claude Code `language` setting.
 | 실행 방법 | 모드 | 동작 |
 |-----------|------|------|
 | `./scripts/deploy-harness.sh` | self-sync | `src/` → 루트. 모든 항목을 동기화. 매니페스트 기반 selective cleanup 으로 이전 deploy 가 설치한 파일 중 현재 src/ 에 없는 것만 백업 후 삭제(stale 잔존 방지). 백업 생성 없음. |
-| `./scripts/deploy-harness.sh /path/to/project` | external | `src/` → 외부 프로젝트. 파일별 보존 정책 적용. 사용자가 추가한 `.claude/`/`.codex/`/`.harness/` 파일은 매니페스트에 없으므로 보존됨. 백업(`TARGET_DIR/.harness-backups/`) 생성. |
+| `./scripts/deploy-harness.sh /path/to/project` | external | `src/` → 외부 프로젝트. 파일별 보존 정책 적용. 사용자가 추가한 `.claude/`/`.agents/`/`.harness/` 파일은 매니페스트에 없으므로 보존됨. 백업(`TARGET_DIR/.harness-backups/`) 생성. |
 
 selective cleanup 메커니즘과 매니페스트 스키마 상세는 [`deploy-manifest.md`](deploy-manifest.md).
 
@@ -132,7 +132,7 @@ selective cleanup 메커니즘과 매니페스트 스키마 상세는 [`deploy-m
 
 | 항목 | self-sync | external |
 |------|-----------|----------|
-| `.claude/`, `.codex/`, `.harness/` (commit-scopes.md 제외) | 항상 덮어쓰기 | 항상 덮어쓰기 |
+| `.claude/`, `.agents/`, `.harness/` (commit-scopes.md 제외) | 항상 덮어쓰기 | 항상 덮어쓰기 |
 | `.harness/commit-scopes.md` | 항상 덮어쓰기 | 타깃에 있으면 skip |
 | `CLAUDE.md`, `AGENTS.md` | 항상 덮어쓰기 | 타깃에 있으면 skip |
 
@@ -203,7 +203,7 @@ AGENTS.md:
 
 - 신규: 프로젝트 섹션 + begin/end 마커 블록 생성. `.harness/harness-guide.md` 본문(frontmatter 제외)을 마커 사이에 삽입. 파일이 없으면 빈 블록으로 생성하고 경고 출력.
 - 업데이트: begin 마커 이전 내용을 새 프로젝트 섹션으로 교체. begin/end 사이 내용을 현재 harness-guide.md 본문으로 교체. end 마커 이후 내용 보존.
-- AGENTS.md는 `.harness/rules/` 본문을 임베드하지 않는다 (Codex AGENTS.md 32KB silent truncation 회피, `.codex/skills/`가 룰 본문을 명시 Read).
+- AGENTS.md는 `.harness/rules/` 본문을 임베드하지 않는다 (Codex AGENTS.md 32KB silent truncation 회피, `.agents/skills/`의 리뷰 스킬이 룰 본문을 명시 Read).
 
 **Step 6 — sourceFilter 자동 감지·보존**
 

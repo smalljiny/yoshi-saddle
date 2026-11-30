@@ -1,6 +1,6 @@
 # dev-context 전역 config 섹션
 
-> `dev-context.json`의 전역 `config` 섹션과 `dev-context.js` 점 경로 CLI의 동작 계약. 현재 정의된 네임스페이스: `config.dev_impl.*`, `config.spec.*`, `config.plan.*`, `config.review.*`, `config.git.*`, `config.docs.*`, `config.codex.*`, `config.graphify.*`.
+> `dev-context.json`의 전역 `config` 섹션과 `dev-context.js` 점 경로 CLI의 동작 계약. 현재 정의된 네임스페이스: `config.dev_impl.*`, `config.spec.*`, `config.plan.*`, `config.review.*`, `config.git.*`, `config.docs.*`, `config.codex.*`, `config.antigravity.*`, `config.graphify.*`.
 
 ## 개요
 
@@ -9,11 +9,12 @@
 현재 정의된 네임스페이스:
 
 - `config.dev_impl` — `/flow-impl` 실행 동작 제어 (`auto_start`, `auto_commit`, `batch_mode`, `currentBatchRunning`, `currentBatchTopic`)
-- `config.spec` — `/flow-spec` Codex 자동 리뷰 루프 제어 (`auto_review`)
-- `config.plan` — `/flow-plan` Codex 자동 리뷰 루프 제어 (`auto_review`)
+- `config.spec` — `/flow-spec` 자동 리뷰 루프 제어 (`auto_review`)
+- `config.plan` — `/flow-plan` 자동 리뷰 루프 제어 (`auto_review`)
 - `config.git` — `/flow-docs`·`/flow-pr` 에서 참조하는 git 원격 설정
-- `config.review` — `/flow-review` 옵션 설정 (adversarial-review opt-in)
-- `config.codex` — Codex CLI 감지 캐시 (쓰기 전용: `codex-session-detection` 시스템 소유. 소비: `/flow-review`·`meta-codex-bridge`)
+- `config.review` — 리뷰 엔진 선택(`engine`)과 `/flow-review` 옵션 설정 (adversarial-review opt-in)
+- `config.codex` — Codex CLI 감지 캐시 (쓰기 전용: 세션 감지 시스템 소유. 소비: 리뷰 어댑터 게이트·`/flow-review`)
+- `config.antigravity` — Antigravity CLI 감지 캐시 (쓰기 전용: 세션 감지 시스템 소유. 소비: 리뷰 어댑터 게이트)
 - `config.docs` — `/flow-docs` 파일 수집 동작 제어 (`/flow-init`이 저장소 유형 감지 후 자동 설정)
 - `config.graphify` — graphify 분석 대상 디렉토리 배열 (`targets`)
 
@@ -46,9 +47,16 @@
       "branchPattern": "^(feature|fix|chore)/"
     },
     "review": {
+      "engine": "codex",
       "adversarial_enabled": false
     },
     "codex": {
+      "available": false,
+      "authenticated": false,
+      "version": "",
+      "checked_at": ""
+    },
+    "antigravity": {
       "available": false,
       "authenticated": false,
       "version": "",
@@ -112,14 +120,34 @@
 
 `/flow-impl` Step 1과 Step 11에서 read·set-field로 조작한다. 자세한 6가지 batch failure 조건과 reset 시점은 `impl-workflow.md` 참조.
 
-### `config.spec.auto_review` · `config.plan.auto_review` — Codex 자동 리뷰 루프
+### `config.spec.auto_review` · `config.plan.auto_review` — 자동 리뷰 루프
 
-`/flow-spec` Step 4와 `/flow-plan` Step 7에서 `adapter-codex-review` 스킬의 자동 실행 여부를 결정한다.
+`/flow-spec` Step 4와 `/flow-plan` Step 7에서 `adapter-review-cli` 스킬의 "Run Review" 자동 실행 여부를 결정한다. `true` 문자열과 정확히 일치할 때만 자동이다.
 
-- `false`(기본) 또는 빈 출력: 사용자에게 `codex` 명령을 안내하고 정지 (수동 모드)
-- `true`: `adapter-codex-review` 스킬을 자동 실행 — 최대 3회 루프, READY/READY WITH NOTE 도달 시 종료
+- `false`(기본) 또는 빈 출력: 선택된 엔진의 수동 명령을 안내하고 정지 (수동 모드)
+- `true`: 선택된 엔진(`config.review.engine`)으로 리뷰하고 검증한 보고서만 발행한다 — 최대 3회 루프, READY/READY WITH NOTE 도달 시 종료
 
-Availability Gate 실패·스킬 비정상 종료·3회 초과 시 수동 폴백으로 전환한다. 자세한 루프 동작은 각 워크플로우 spec 참조.
+자동 실행에서는 어댑터가 리뷰 상태(`specReview`·`planReview`·`plan:confirmed`/`plan:ready`)를 기록한다. 수동 실행에서는 리뷰 스킬이 기록한다. 게이트·검증 실패나 3회 초과 시 수동 안내로 전환한다. 자세한 동작은 `review-engine.md` 참조.
+
+### `config.review.engine` — 리뷰 엔진 선택
+
+spec·plan 리뷰를 실행할 엔진을 정한다.
+
+| 값 | 동작 |
+|---|---|
+| 빈 값·미설정 | `codex` |
+| `codex` · `antigravity` · `claude` | 해당 엔진 |
+| 그 밖의 값 | 리뷰를 시작하지 않고 정지 (경로 확인·감지·엔진 호출 없음) |
+
+외부 엔진이 전환 가능한 실패(게이트 실패, 시간 초과, 할당량, 비-0 종료)로 멈추면 그 회차만 Claude로 바꿀지 묻는다. 이 값은 어댑터가 바꾸지 않는다.
+
+```bash
+node .harness/scripts/dev-context.js set-field --field=config.review.engine --value=antigravity
+```
+
+### 토픽 필드 `reviewBaseline`
+
+토픽 단위 필드(`config`가 아님)로, 현재 리뷰 회차가 시작될 때 리뷰 디렉토리의 최신 `spec-review-*`/`plan-review-*` `.md` 파일명(없으면 빈 값)을 기록한다. `/flow-spec`·`/flow-plan`이 새 회차를 열 때 `set-field --topic=<X> --field=reviewBaseline`으로 쓰고(재진입은 쓰지 않음), `review-guard.js snapshot`도 키가 없으면 기록한다. `review-guard.js select`는 포인터(`specReview`/`planReview`)가 baseline보다 뒤 타임스탬프의 보고서일 때만 그 회차 보고서로 인정한다. 키가 없는 토픽은 레거시 규칙(최신 보고서가 포인터와 같을 때)을 쓴다.
 
 ### `config.graphify.targets` — graphify 분석 대상 디렉토리
 
@@ -146,9 +174,9 @@ node .harness/scripts/dev-context.js set-field \
 
 adversarial-review 전체 실행 흐름과 조건 평가 순서는 `review-adversarial-workflow.md` 참조.
 
-### `config.codex.*` — Codex CLI 감지 캐시
+### `config.codex.*` · `config.antigravity.*` — 리뷰 엔진 CLI 감지 캐시
 
-**쓰기 전용(시스템 소유)**: `codex-session-detection` 시스템(`detect-and-cache.js`)이 세션 시작 및 `/codex:setup` 실행 시 자동으로 기록한다. 이 네임스페이스에 직접 `set-field`를 호출하지 않는다.
+**쓰기 전용(시스템 소유)**: 세션 감지 시스템(`.claude/scripts/review-engine/detect-and-cache.js --engine=<codex|antigravity>`)이 기록한다. 세션 시작 훅은 codex를 항상, antigravity를 `config.review.engine`이 `antigravity`일 때만 감지하고, 어댑터 게이트와 `/codex:setup`(codex)도 호출한다. 이 네임스페이스에 직접 `set-field`를 호출하지 않는다. 두 네임스페이스는 같은 4개 필드를 갖는다.
 
 | 필드 | 타입 | 설명 |
 |------|------|------|
@@ -157,9 +185,9 @@ adversarial-review 전체 실행 흐름과 조건 평가 순서는 `review-adver
 | `version` | string | codex CLI 버전 문자열 |
 | `checked_at` | ISO 8601 | 마지막 감지 시각 (TTL 1시간 기준) |
 
-**소비**: `/flow-review`(adversarial-review 활성화 조건), `meta-codex-bridge` 스킬(가용성 게이트). 두 소비처 모두 `available`과 `authenticated` 두 필드를 순서대로 확인한다.
+**소비**: `adapter-review-cli`(R3 가용성 게이트, 선택 엔진의 캐시), `/flow-review`(adversarial-review 활성화 조건, `config.codex.*`). 두 소비처 모두 `available`과 `authenticated` 두 필드를 확인한다.
 
-캐시 갱신 방법: `/codex:setup` 실행 또는 세션 재시작. 상세 동작은 `codex-session-detection.md` 참조.
+캐시 갱신 방법: 어댑터 게이트의 감지 호출, `/codex:setup`(codex), 세션 재시작. 상세 동작은 `codex/session-detection.md` 참조.
 
 ### `config.docs.sourceFilter` — `/flow-docs` 변경 파일 수집 필터
 
@@ -264,7 +292,8 @@ Fork 판정은 `upstream` remote 존재 여부만으로 결정한다. 다른 rem
 - `auto_start` 기본값은 `false`(승인 대기)이다. `set-field`로 명시적으로 `true`로 전환할 때만 auto-start 모드로 진입한다.
 - `auto_commit` 기본값은 `false`(수동 확인)이다.
 - `adversarial_enabled` 기본값은 `false`(비활성)이다. `set-field`로 명시적으로 `true`로 전환할 때만 활성화된다.
-- `config.codex.*`는 시스템이 소유하는 캐시 네임스페이스다. 사용자·커맨드가 직접 `set-field`를 호출하지 않는다.
+- `config.review.engine` 기본값은 `codex`(빈 값 포함)이며 허용 밖 값은 리뷰를 정지시킨다.
+- `config.codex.*`·`config.antigravity.*`는 시스템이 소유하는 캐시 네임스페이스다. 사용자·커맨드가 직접 `set-field`를 호출하지 않는다.
 - `config.docs.sourceFilter`의 빈 배열과 미설정은 `read` 출력이 동일(빈 줄)하므로 `/flow-docs`는 두 경우를 "필터 없음"으로 동일 처리한다.
 - 배열 원소에는 `\r`·`\n`이 허용되지 않는다 — `set-field` 단계에서 거부된다.
 - 배열 추론은 완전한 JSON 배열 형태(`[...]`)에만 적용된다. `[A-Z].*` 같은 정규식 스칼라는 일반 문자열로 저장된다.

@@ -16,7 +16,7 @@ status: Active
 
 | 컴포넌트 | 위치 | 역할 |
 |---------|------|------|
-| eval-harness SKILL.md | `.codex/skills/eval-harness/` | Codex가 로드하는 EDD 프레임워크 정의 (eval 케이스 형식, grader 계약, pass@k 임계값, 보고서 형식) |
+| eval-harness SKILL.md | `.agents/skills/eval-harness/` | Codex가 로드하는 EDD 프레임워크 정의 (eval 케이스 형식, grader 계약, pass@k 임계값, 보고서 형식) |
 | Eval 케이스 파일 | `.claude/evals/<skill-name>.md` | 스킬별 eval 케이스 정의 (태스크·Bash grader 명령·성공 기준). Claude와 Codex 모두 읽음 |
 | Eval 실행 이력 | `.claude/evals/<skill-name>.log` | 케이스별 trial 결과, pass@k 집계, skill-level 판정을 실행마다 append |
 | Baseline 스냅샷 | `.claude/evals/baseline.json` | 스킬별 마지막 PASS 시점의 git SHA + 타임스탬프. Regression eval의 기준점 |

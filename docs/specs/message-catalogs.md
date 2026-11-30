@@ -23,7 +23,7 @@
 | 컴포넌트 | 카탈로그 (`<lang>` = `en`·`ko`) |
 |---|---|
 | 스킬 `.claude/skills/<skill>/` (`SKILL.md`와 하위 참조 파일이 공유) | `.claude/skills/<skill>/templates/messages.<lang>.md` |
-| Codex 스킬 `.codex/skills/<skill>/` | `.codex/skills/<skill>/templates/messages.<lang>.md` |
+| 리뷰 엔진 스킬 `.agents/skills/<skill>/` | `.agents/skills/<skill>/templates/messages.<lang>.md` |
 | 에이전트 `.claude/agents/<agent>.md` | `.harness/i18n/<lang>/agents/<agent>.md` |
 | 커맨드 `.claude/commands/<path>.md` | `.harness/i18n/<lang>/commands/<path>.md` |
 | 공통 (두 개 이상 컴포넌트가 바이트 단위로 같은 문구를 씀) | `.harness/i18n/<lang>/common.md` |
