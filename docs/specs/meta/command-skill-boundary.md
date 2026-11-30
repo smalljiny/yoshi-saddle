@@ -14,7 +14,7 @@
 .claude/rules/common/component-boundaries.md     5-tier 역할 정의 + Delegation Pattern + 위반 판별 (canonical)
 .claude/skills/flow-*/SKILL.md                   사용자 진입점 워크플로우 스킬 (예: flow-impl, flow-verify)
 .claude/skills/wf-*/SKILL.md                     재사용 단위 작업 스킬 (예: wf-verification, wf-brainstorming)
-.claude/skills/adapter-*/SKILL.md                외부 도구 어댑터 스킬 (예: adapter-codex-review, adapter-exa)
+.claude/skills/adapter-*/SKILL.md                외부 도구 어댑터 스킬 (예: adapter-review-cli, adapter-exa)
 .claude/skills/stack-*/SKILL.md                  기술 스택 패턴 가이드 (예: stack-postgres, stack-fastify)
 .claude/skills/meta-*/SKILL.md                   하네스 인프라 스킬 (예: meta-skill-creator, meta-dev-context)
 ```
@@ -92,10 +92,10 @@ Load .claude/skills/wf-brainstorming/SKILL.md and follow its process.
 **3. adapter-* (Adapter)** — 외부 도구(API·CLI)를 래핑하고 가용성 게이트를 자체적으로 보유한다. 외부 도구가 없으면 skip 또는 fallback을 스킬 내부에서 결정한다.
 
 ```
-Load .claude/skills/adapter-codex-review/SKILL.md and follow its process.
+Load .claude/skills/adapter-review-cli/SKILL.md and follow its process.
 ```
 
-호출 시점: `flow-spec`이 Codex 리뷰 루프를 실행할 때, `flow-plan`이 plan-review를 호출할 때. Codex CLI가 없으면 adapter-* 스킬이 자체적으로 fallback 메시지를 출력하고 정지한다 — 오케스트레이터는 가용성을 체크하지 않는다.
+호출 시점: `flow-spec`·`flow-plan`이 선택 엔진(`config.review.engine`)으로 spec-review·plan-review를 요청할 때. 엔진 CLI가 없거나 로그인되지 않았으면 adapter-* 스킬이 자체 게이트로 판정해 실패를 보고하고, 수동 명령과 그 회차만 Claude로 전환할지 묻는 질문을 낸다 — 오케스트레이터는 가용성을 체크하지 않는다.
 
 **4. stack-* (Stack)** — 기술 스택 패턴 가이드. capabilities 태그 기반으로 skill-registry가 발견·로드한다.
 

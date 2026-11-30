@@ -18,8 +18,8 @@ harness 구성 요소의 설계 계약과 동작 명세. 각 파일은 단일 �
 
 | 파일 | 내용 |
 |------|------|
-| [topic-lifecycle.md](topic-lifecycle.md) | 전체 토픽 상태 기계. `phase:status` 전환표, 커맨드 게이트, `dev-context.js` CLI 계약, Codex 스킬 연동 |
-| [dev-context-config.md](dev-context-config.md) | `dev-context.json`의 전역 `config` 섹션 계약. `config.dev_impl.*`·`config.git.*`·`config.review.*`·`config.codex.*`·`config.docs.*`·`config.graphify.*` 스키마 및 `/flow-setup git` 동작 |
+| [topic-lifecycle.md](topic-lifecycle.md) | 전체 토픽 상태 기계. `phase:status` 전환표, 커맨드 게이트, `dev-context.js` CLI 계약, 리뷰 엔진 스킬 연동 |
+| [dev-context-config.md](dev-context-config.md) | `dev-context.json`의 전역 `config` 섹션 계약. `config.dev_impl.*`·`config.git.*`·`config.review.*`·`config.codex.*`·`config.antigravity.*`·`config.docs.*`·`config.graphify.*` 스키마 및 `/flow-setup git` 동작 |
 | [hook-command-paths.md](hook-command-paths.md) | Claude Code hook 설정의 command 경로 prefix는 `${CLAUDE_PROJECT_DIR}` 사용. 작업 디렉토리 무관 정상 동작 |
 | [cross-platform-support.md](cross-platform-support.md) | 플랫폼별 지원 범위와 Windows(Git Bash) 대응 — deploy cp 대체, 훅 셸 없는 실행, 상태줄 Python 탐색, 검증 명령(macOS 머지 게이트) |
 | [planner-progress-tracking.md](planner-progress-tracking.md) | `planner` 에이전트 5개 마일스톤(P1~P5)을 Claude Code Task 도구로 표면화하는 진행 추적 프로토콜 |
@@ -63,14 +63,15 @@ harness 구성 요소의 설계 계약과 동작 명세. 각 파일은 단일 �
 | 파일 | 내용 |
 |------|------|
 | [prompt/authoring-guide.md](prompt/authoring-guide.md) | Opus 4.7 리터럴 해석 강화에 대응하는 7가지 프롬프트 작성 규칙. 베이스라인 자동 로드 + 메타 컴포넌트 명시 로드 두 채널 |
+| [review-engine.md](review-engine.md) | spec-review·plan-review 리뷰 엔진 선택(`config.review.engine`: codex·antigravity·claude). `adapter-review-cli` 실행 흐름, `review-guard.js`의 실행 전 기록·검증·무효화·발행·회차 선택·복구, `doc-reviewer`, 보장 범위 |
 | [prompt/eval-workflow.md](prompt/eval-workflow.md) | `prompt` 타입 Task PROPOSE→EVAL→REFINE 사이클. `prompt-engineer` 에이전트 + `stack-prompt` 스킬 |
 
-### codex/ — Codex CLI 통합
+### codex/ — Codex CLI 통합 (리뷰 엔진 중 하나)
 
 | 파일 | 내용 |
 |------|------|
-| [codex/session-detection.md](codex/session-detection.md) | Codex CLI 감지·캐싱 시스템. `config.codex.*` 단일 진실 원천. 1시간 TTL, session-start 훅 연동 |
-| [codex/codex-review.md](codex/codex-review.md) | `codex exec` 기반 spec-review·plan-review 단일 실행 스킬. 루프 제어는 호출 커맨드 소유 |
+| [codex/session-detection.md](codex/session-detection.md) | 리뷰 엔진 CLI 감지·캐싱(`detect-and-cache.js --engine=codex|antigravity`). `config.codex.*`·`config.antigravity.*` 캐시, 1시간 TTL, session-start 훅 연동 |
+| [codex/codex-review.md](codex/codex-review.md) | Codex 리뷰 엔진의 개별 사항(`codex exec -s workspace-write` 자동 호출, 수동 명령, 게이트, 쓰기 경계). 공통 흐름은 review-engine |
 
 ### meta/ — 메타 스킬·계약
 
@@ -90,15 +91,16 @@ topic-lifecycle                          ← 상태 기계 중앙 참조
   └─ dev-context-config                  ← config.* 스키마 단일 진실 원천
        ├─ config.dev_impl.*              ← /flow-impl 동작 제어
        ├─ config.git.*                   ← /flow-setup git 동작 (dev-context-config 흡수)
-       ├─ config.review.*                ← workflows/review (소비)
+       ├─ config.review.*                ← workflows/review, review-engine (소비)
        ├─ config.codex.*                 ← codex/session-detection (쓰기 전용)
        │                                    ├─ workflows/review (소비)
-       │                                    └─ codex/codex-review (소비)
+       │                                    └─ review-engine (소비, config.antigravity.* 포함)
        └─ config.docs.*                  ← workflows/docs (소비)
   └─ workflows/spec                      ← spec:* 상태
-       └─ codex/codex-review             ← spec-review 단일 실행
+       └─ review-engine                  ← spec-review 1회 실행·검증·발행
   └─ workflows/plan                      ← plan:* 상태
-       └─ codex/codex-review             ← plan-review 단일 실행
+       └─ review-engine                  ← plan-review 1회 실행·검증·발행
+            └─ codex/codex-review        ← Codex 엔진 개별 사항
   └─ workflows/impl                      ← impl:* 상태 (커밋 계약 + 배치 모드)
        ├─ wf-task-tracking               ← Task 도구 추적 패턴
        └─ workflows/review               ← review-fix 상세

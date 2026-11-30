@@ -502,6 +502,12 @@ graphify
 [보존] config.docs.sourceFilter 기존 값 유지
 ```
 
+## SOURCEFILTER_MIGRATED
+
+```text
+[치환] config.docs.sourceFilter .codex/ → .agents/ = {value}
+```
+
 ## SOURCEFILTER_DETECT_FAILED
 
 ```text

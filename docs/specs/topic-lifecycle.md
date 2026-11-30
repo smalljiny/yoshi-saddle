@@ -29,9 +29,9 @@
     ├── flow-done/SKILL.md       pr:created 게이트 + 보존 정책 (삭제 없음)
     └── meta-dev-context/SKILL.md    dev-context.js 사용 계약 스킬
 
-.codex/skills/
-├── spec-review/ (v6)   8점 스펙 품질 게이트
-└── plan-review/ (v4)   8점 구현 계획 품질 게이트
+.agents/skills/
+├── spec-review/ (v16)  8점 스펙 품질 게이트
+└── plan-review/ (v12)  8점 구현 계획 품질 게이트
 ```
 
 ### dev-context.json 스키마

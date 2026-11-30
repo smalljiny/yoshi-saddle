@@ -4,7 +4,7 @@
 
 ## 개요
 
-deploy-harness.sh 는 `src/` 디렉토리를 단일 원천으로 `.claude/`/`.codex/`/`.harness/` + `CLAUDE.md`/`AGENTS.md` 다섯 항목을 대상에 동기화한다. 동기화 자체는 복사 도구(rsync 또는 cp)로 수행되고, stale 정리(이전 컴포넌트가 rename·삭제됐을 때 대상에서 함께 빼는 작업)는 매니페스트 기반으로 별도 단계에서 처리한다.
+deploy-harness.sh 는 `src/` 디렉토리를 단일 원천으로 `.claude/`/`.agents/`/`.harness/` + `CLAUDE.md`/`AGENTS.md` 다섯 항목을 대상에 동기화한다. 동기화 자체는 복사 도구(rsync 또는 cp)로 수행되고, stale 정리(이전 컴포넌트가 rename·삭제됐을 때 대상에서 함께 빼는 작업)는 매니페스트 기반으로 별도 단계에서 처리한다.
 
 매 deploy 끝에 대상의 `.harness/.deploy-manifest.json` 에 "이번에 하네스가 설치한 파일 목록 + 메타데이터" 가 기록되고, 다음 deploy 가 그 매니페스트를 읽어 `PREV_FILES − CURRENT_FILES` (= OBSOLETE) 만 삭제한다. 사용자가 같은 디렉토리 트리에 직접 추가한 파일은 PREV 에 없으므로 자연 보존된다.
 
@@ -83,19 +83,20 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
 8. 백업 디렉토리 준비, info 출력 (mode/source/target/copy tool/backup)
 9. OBSOLETE 계산:
    - 매니페스트 파일 존재 → HELPER read-files (stderr 보존, '\' → '/' 정규화) → PREV_FILES_LIST
-   - PREV 가 비어 있으면 "previous manifest unreadable or empty; skipping cleanup" info
-   - 매니페스트 부재 → "no previous manifest; skipping cleanup" info
+   - PREV 가 비어 있으면 "previous manifest unreadable or empty; skipping cleanup" info + warn_legacy_review_skills
+   - 매니페스트 부재 → "no previous manifest; skipping cleanup" info + warn_legacy_review_skills
    - OBSOLETE_LIST = comm -23 PREV CURRENT
 10. OBSOLETE 파일 삭제 루프 (dry-run 은 "would delete obsolete" preview):
     - backup_existing → BACKUP_DIR/$(dirname "$rel")/ 안에 nested path 보존하여 복사
     - rm -f
 11. OBSOLETE 의 부모 디렉토리 깊이 우선 정리 (dry-run 은 preview):
     - awk 파이프라인으로 모든 조상 추출 → length DESC 정렬
-    - .claude/.codex/.harness 보호 케이스
+    - .claude/.agents/.harness 보호 케이스
     - 정상 모드: 빈 디렉토리만 rmdir (race 안전: 2>/dev/null && info)
     - dry-run: 모든 entry 가 OBSOLETE_LIST 에 있을 때만 "would remove empty dir"
-12. 메인 복사 루프 (`for item in ITEMS`):
-    - external skip 케이스(CLAUDE.md/AGENTS.md/commit-scopes.md) 는 THIS_DEPLOY_SKIPPED_LIST 에 append
+12. external 모드: warn_reserved_review_skills
+12a. 메인 복사 루프 (`for item in ITEMS`):
+    - external skip 케이스(CLAUDE.md/AGENTS.md/commit-scopes.md) 는 THIS_DEPLOY_SKIPPED_LIST 에 append (보존한 AGENTS.md 는 warn_agents_md_legacy_path 검사)
     - backup_existing 후 복사 도구별 copy_item (rsync 경로 또는 cp stage 경로)
 13. external 모드: update_gitignore (이미 마커 있으면 skip)
 14. 매니페스트 작성:
@@ -103,6 +104,18 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
     - dry-run: "dry run: would write manifest with N files" info
     - 정상: TEMP_WRITE_HELPER 로 write 호출
 ```
+
+### 리뷰 스킬 경고
+
+리뷰 엔진 스킬(`spec-review`·`plan-review`·`eval-harness`)은 `.agents/skills/` 에 배포된다. 세 경고는 파일을 지우거나 고치지 않고 info 줄만 낸다.
+
+| 함수 | 시점 | 조건 | 출력 |
+|---|---|---|---|
+| `warn_legacy_review_skills` | 이전 매니페스트가 없거나 비었을 때(옛 `.codex/skills` 리뷰 스킬이 하네스 소유인지 알 수 없음) | `<target>/.codex/skills/<예약 이름>/` 디렉토리가 있음 | `warning: legacy review skill left in place: .codex/skills/<skill> ...` |
+| `warn_reserved_review_skills` | external 모드, 복사 직전 | `<target>/.agents/skills/<예약 이름>/` 이 있고 이전 매니페스트에 그 경로가 없음(사용자 소유로 봄) | `warning: overwriting user-owned reserved review skill: <rel> (<dry run \| backup: <경로> \| overwritten without backup>)` |
+| `warn_agents_md_legacy_path` | external 모드에서 기존 `AGENTS.md` 를 보존할 때 | 파일에 `.codex/skills/` 문자열이 있음 | `warning: <target>/AGENTS.md still mentions .codex/skills/ ...` |
+
+매니페스트가 있는 대상에서는 옛 `.codex/skills/<skill>/` 파일이 PREV 에만 있으므로 OBSOLETE 로 정리된다(백업 후 삭제). self-sync 의 `.agents/skills` 는 정의상 하네스 소유라 예약 이름 경고를 하지 않는다.
 
 ### 백업 (`backup_existing`)
 
@@ -125,7 +138,7 @@ external 모드에서 덮어쓰거나 지우기 전의 대상 항목을 `.harnes
 | clone 직후 첫 실행 | HELPER 를 원본 `src/.harness/scripts/` 에서 읽음 — 루트 `.harness/` 가 없어도 시작. |
 | write 시점 helper 고정 | 시작 시점에 복사한 TEMP_WRITE_HELPER 로 `write` 를 호출한다 (A3 방어 유지). |
 | dry-run 안전 | 매니페스트 미작성 + OBSOLETE preview + empty-dir preview. backup_existing 자체에도 DRY_RUN 가드. cp 경로는 stage 에서만 목록을 만든다. |
-| 빈 부모 디렉토리 누적 | OBSOLETE 삭제 직후 awk 파이프라인으로 조상 디렉토리를 깊이 우선 수집 → 빈 경우만 rmdir. .claude/.codex/.harness 보호. |
+| 빈 부모 디렉토리 누적 | OBSOLETE 삭제 직후 awk 파이프라인으로 조상 디렉토리를 깊이 우선 수집 → 빈 경우만 rmdir. .claude/.agents/.harness 보호. |
 
 ### 검증 (`scripts/verify-deploy-parity.sh`)
 

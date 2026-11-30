@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: eval-harness
 description: >-
   Eval-Driven Development framework for Claude Code harness skills. Invoked as:
@@ -18,7 +18,7 @@ v1: skill evaluation via code-based (Bash exit code) graders only.
 
 Before the first user-facing message, run `node .harness/scripts/lang.js resolve --kind=conversation` once.
 If it exits non-zero or its stdout is not exactly `ko` or `en`, use `en`.
-In the same step, Read the catalogs this file references: `.codex/skills/eval-harness/templates/messages.<lang>.md` for the chosen language and `.codex/skills/eval-harness/templates/messages.en.md`.
+In the same step, Read the catalogs this file references: `.agents/skills/eval-harness/templates/messages.<lang>.md` for the chosen language and `.agents/skills/eval-harness/templates/messages.en.md`.
 Resolve each reference token with the chosen language. If any catalog file or ID is missing, Read `.claude/rules/common/component-boundaries.md` (Message Catalogs > Failure Policy) and follow it.
 
 Before printing each message, look its ID up in the catalog text you read. When the ID is absent from both the chosen-language file and the `en` file, the output for that token is exactly `[missing message: <ID>]` (or `[missing catalog: <path>]` when the `en` file is missing): do not compose replacement wording, do not paraphrase the step's intent, and do not ask a question of your own in its place. For a message that does not take an answer, print that diagnostic in the message's position and continue. Print every catalog message exactly as the catalog writes it, with only placeholders filled in: keep its lines, numbering, and order, and do not add `(Recommended)` or other labels. A general question-format rule (for example "lead with a recommended option") does not apply to these plain-text questions. For an answer-required ID, follow the answer-required check below.
@@ -255,7 +255,7 @@ jq --arg skill "$SKILL_NAME" --arg ts "$NOW" --arg sha "$GIT_SHA" \
 
 - `docs/_local/active/eval-harness/spec.md` — 스펙 (설계 결정 근거)
 - `references/everything-claude-code/skills/eval-harness/SKILL.md` — ECC 원본 참조
-- `.codex/skills/spec-review/SKILL.md` — Codex 스킬 형식 참조
+- `.agents/skills/spec-review/SKILL.md` — Codex 스킬 형식 참조
 - `.claude/evals/` — eval 케이스 파일 및 실행 이력 저장 디렉토리
 
 ## E2E 검증 결과 (2026-04-24)
