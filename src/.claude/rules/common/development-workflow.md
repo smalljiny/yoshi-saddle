@@ -1,5 +1,5 @@
 ---
-version: 12
+version: 13
 ---
 # Development Workflow
 
@@ -19,10 +19,10 @@ This rule extends the feature implementation workflow from git-workflow.md.
 - Load the brainstorming skill to write a spec draft collaboratively
 - Save draft to `docs/_local/backlog/<topic>/spec.md`
 - **Register topic** in `dev-context.json` at `spec:drafting` immediately after saving
-- Transition to `spec:reviewing` before invoking Codex review
-- Run Codex review loop until READY: `codex "spec-review 스킬로 docs/_local/backlog/<topic>/spec.md를 리뷰해줘"`
+- Transition to `spec:reviewing` before requesting a review (records `reviewBaseline` for the new round)
+- Run the review loop with the engine in `config.review.engine` (`codex`·`antigravity`·`claude`) until READY. Automatic runs go through the `adapter-review-cli` skill, which verifies the result and publishes only a verified report; manual runs show the engine's command, e.g. `codex "spec-review 스킬로 docs/_local/backlog/<topic>/spec.md를 리뷰해줘"`
 - NOT READY → rollback to `spec:drafting`, fix and re-review
-- Spec is confirmed (`spec:confirmed`) when the latest `spec-review-*.md` has decision `READY` or `READY WITH NOTE`
+- Spec is confirmed (`spec:confirmed`) when this round's published report (chosen by `review-guard.js select`) has decision `READY` or `READY WITH NOTE`
 
 ### 2. Plan (`/flow-plan`)
 
@@ -32,8 +32,8 @@ This rule extends the feature implementation workflow from git-workflow.md.
 - **planner** agent auto-activates with `docs/_local/active/<topic>/spec.md` as input
 - Deliverable: `docs/_local/active/<topic>/implementation-plan.md`
 - After planner completes: transition to `plan:ready`, then `plan:reviewing`
-- Run Codex plan-review: `codex "plan-review 스킬을 실행해줘"`
-- NOT READY → `plan:ready`, re-plan; READY → `plan:confirmed` (set by Codex plan-review)
+- Run plan-review with the engine in `config.review.engine` (automatic: `adapter-review-cli`; manual: the engine's command)
+- NOT READY → `plan:ready`, re-plan; READY → `plan:confirmed` (set by the adapter's publish in automatic runs, by the plan-review skill in manual runs)
 
 ### 3. Implement Stories (`/flow-impl`)
 
@@ -99,7 +99,7 @@ Topic registration happens at `/flow-spec` (not `/flow-plan`). Running `/flow-to
 
 플랜 수립  →  docs/_local/active/<topic>/                (backlog/에서 이동)
               implementation-plan.md 생성
-              dev-context.json: phase=plan, status=ready → reviewing → confirmed (Codex plan-review)
+              dev-context.json: phase=plan, status=ready → reviewing → confirmed (review engine)
 
 구현 중    →  docs/_local/active/<topic>/                (git-ignored)
               dev-context.json: phase=impl, status=in-progress
@@ -161,11 +161,11 @@ cmd ${arr[@]+"${arr[@]}"}
 | State | Trigger |
 |-------|---------|
 | `spec:drafting` | `/flow-spec` registers topic |
-| `spec:reviewing` | `/flow-spec` before Codex review |
+| `spec:reviewing` | `/flow-spec` before the review request |
 | `spec:confirmed` | `/flow-spec` after READY decision |
 | `plan:ready` | `/flow-plan` after planner |
-| `plan:reviewing` | `/flow-plan` before Codex plan-review |
-| `plan:confirmed` | Codex plan-review READY |
+| `plan:reviewing` | `/flow-plan` before the plan-review request |
+| `plan:confirmed` | plan-review READY (automatic: adapter publish; manual: plan-review skill; on resume: `/flow-plan` re-entry) |
 | `impl:in-progress` | `/flow-impl` first Story |
 | `review:in-progress` | `/flow-review` on start |
 | `docs:generated` | `/flow-docs` after commit |
