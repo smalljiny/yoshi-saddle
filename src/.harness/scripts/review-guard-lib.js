@@ -1,7 +1,7 @@
 // review-guard-lib.js — review-guard.js의 공용 도우미(이름 규칙·수락 검사·상태 읽기·해시·지문)
 // review-guard.js와 함께 검증·발행 코드 해시 대상이다. 하위 명령 처리와 CLI는 review-guard.js에 둔다.
 
-import { readFileSync, readdirSync, existsSync, statSync, lstatSync, renameSync, rmSync } from 'node:fs'
+import { readFileSync, readdirSync, existsSync, statSync, lstatSync, renameSync, rmSync, linkSync, unlinkSync } from 'node:fs'
 import { join, dirname, isAbsolute, resolve, relative, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
@@ -308,7 +308,12 @@ function isSectionEmpty(lines, heading) {
 
 // 보고서의 판정 값. "- Decision:" 줄이 정확히 하나이고 허용 값일 때만, 아니면 null
 export function readDecision(absPath) {
-  return checkDecisionLine(readFileSync(absPath, 'utf8').split(/\r?\n/)).decision
+  return decisionOf(readFileSync(absPath, 'utf8'))
+}
+
+// 본문의 판정 값(readDecision과 같은 규칙). 없거나 허용 값이 아니면 null
+export function decisionOf(content) {
+  return checkDecisionLine(String(content).split(/\r?\n/)).decision
 }
 
 // ---------- dev-context.json 읽기 ----------
@@ -643,9 +648,68 @@ export function restoreAndCleanup({ repoRoot, contextPath, topic, pre, record, b
   if (error) {
     return {
       ok: false, unrecoverable: true, topic, record: record ?? null, pre, error, restored: r.restored,
-      recoverCommand: buildRecoverCommand({ topic, record, pre }),
+      stateRestored: r.ok, recoverCommand: buildRecoverCommand({ topic, record, pre }),
     }
   }
   if (record) removeRecord(record)
-  return { ok: true, restored: r.restored, recordRemoved: Boolean(record) }
+  return { ok: true, restored: r.restored, stateRestored: true, recordRemoved: Boolean(record) }
+}
+
+// ---------- 발행 도우미 (§3.4 1·3번) ----------
+
+const ENGINE_LINE_RE = /^- Engine:/
+// 하드 링크를 만들 수 없는 파일 시스템의 linkSync 오류: 이때만 rename으로 대신한다
+const NO_HARDLINK_CODES = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV'])
+const DEFAULT_MOVE_FS = Object.freeze({ linkSync, renameSync, unlinkSync, lstatSync })
+
+// 수락 검사(linesWithPrefix)와 같은 판정 줄 규칙
+function isDecisionLine(line) {
+  return line === '- Decision:' || line.startsWith('- Decision: ')
+}
+
+// 경로에 무엇이든(깨진 심볼릭 링크 포함) 있는가
+export function pathExists(absPath, lstat = lstatSync) {
+  return tryOr(() => Boolean(lstat(absPath)), false)
+}
+
+// 보고서 본문의 "- Decision:" 다음 줄에 "- Engine: <engine>"을 넣는다. 리뷰어가 쓴 Engine 줄은 모두 지운다.
+// 수락 검사를 통과한 본문(Decision 줄이 정확히 하나)을 전제로 한다
+export function stampEngine(content, engine) {
+  const lines = String(content).split(/\r?\n/).filter(line => !ENGINE_LINE_RE.test(line))
+  const at = lines.findIndex(isDecisionLine)
+  if (at < 0) throw new GuardError('report has no "- Decision:" line')
+  return [...lines.slice(0, at + 1), `- Engine: ${engine}`, ...lines.slice(at + 1)].join('\n')
+}
+
+// 덮어쓰지 않는 이동: 하드 링크(최종 이름이 있으면 EEXIST로 실패) 뒤 원래 이름을 지운다.
+// 존재 검사와 이동 사이의 경쟁을 없앤다. 하드 링크를 지원하지 않는 파일 시스템(NO_HARDLINK_CODES)에서만
+// lstat 재검사 뒤 rename으로 대신한다(이 경로는 재검사와 rename 사이 경쟁이 남는다).
+// fs: 테스트용 주입(linkSync·renameSync·unlinkSync·lstatSync).
+// 반환: { status:'ok', pendingRemoved } | { status:'collision' } | { status:'error', error }
+export function moveNoClobber(fromAbs, toAbs, fs = {}) {
+  const ops = { ...DEFAULT_MOVE_FS, ...fs }
+  try {
+    ops.linkSync(fromAbs, toAbs)
+  } catch (err) {
+    if (err.code === 'EEXIST') return { status: 'collision' }
+    if (!NO_HARDLINK_CODES.has(err.code)) return moveError(fromAbs, toAbs, err)
+    return renameNoClobber(fromAbs, toAbs, ops)
+  }
+  // 원래 이름 삭제 실패는 보고만 한다: 같은 내용의 pending은 다음 snapshot 정리가 .rejected로 바꾼다
+  const pendingRemoved = tryOr(() => (ops.unlinkSync(fromAbs), true), false)
+  return { status: 'ok', pendingRemoved }
+}
+
+function renameNoClobber(fromAbs, toAbs, ops) {
+  if (pathExists(toAbs, ops.lstatSync)) return { status: 'collision' }
+  try {
+    ops.renameSync(fromAbs, toAbs)
+  } catch (err) {
+    return moveError(fromAbs, toAbs, err)
+  }
+  return { status: 'ok', pendingRemoved: true }
+}
+
+function moveError(fromAbs, toAbs, err) {
+  return { status: 'error', error: `failed to move ${fromAbs} to ${toAbs}: ${err.message}` }
 }

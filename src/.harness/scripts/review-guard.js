@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// review-guard.js — 리뷰 회차 선택·실행 전 기록·실행 후 검증·실패 무효화·상태 복구 CLI (공용 도우미는 review-guard-lib.js)
+// review-guard.js — 리뷰 회차 선택·실행 전 기록·실행 후 검증·실패 무효화·상태 복구·발행 CLI (공용 도우미는 review-guard-lib.js)
 // 사용법: node .harness/scripts/review-guard.js <subcommand> [--key=value ...]
 // 저장소 루트 = 실행 cwd. 모든 출력은 stdout 한 줄 JSON({"ok":true,...} 또는 {"ok":false,"error":...})이고
-// 실패 시 종료 코드 1이다.
+// 실패 시 종료 코드 1이다. 예외: publish의 발행 4 실패(보고서는 발행됨, published:true)는 종료 코드 2다.
 
-import { readFileSync, realpathSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { readFileSync, realpathSync, mkdirSync, mkdtempSync, writeFileSync, existsSync, lstatSync } from 'node:fs'
 import { join, isAbsolute, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -13,7 +13,7 @@ import {
   acceptReport, readDecision, validateTopicName, devContextPath, getTopic, loadTopic, parseArgs,
   hashOrNull, rejectFile, runDevContext, runGit, staleReviewFiles, inputHashes, reviewDirEntries, worktreeFingerprint,
   excludedPaths, recordHash, readVerifiedRecord, jsonDiff, isPlainObject, parseReviewPairs, recordParent,
-  assertRecordPath, restoreAndCleanup,
+  assertRecordPath, restoreAndCleanup, removeRecord, stampEngine, moveNoClobber, decisionOf, pathExists,
 } from './review-guard-lib.js'
 
 const ENGINES = new Set(['codex', 'antigravity'])
@@ -293,8 +293,20 @@ function parseBeforeJson(raw) {
   const pick = key => ownString(before, key)
   return {
     topic: pick('topic'), kind: pick('kind'), reviewDir: pick('reviewDir'), pendingPath: pick('pendingPath'),
-    beforeList, pre: Object.fromEntries(PRE_FIELDS.map(field => [field, pre[field]])),
+    finalPath: pick('finalPath'), beforeList, pre: Object.fromEntries(PRE_FIELDS.map(field => [field, pre[field]])),
   }
+}
+
+// --before-json(값 또는 '-'이면 stdin)을 읽고, --topic과 같은지, 기록된 값이 있는 항목은 인자와 같은지 확인한다.
+// pairs: [[인자 이름, before-json의 기록값, 인자 값]]
+function readBeforeJson(args, readStdin, topic, pairsOf) {
+  const raw = ownString(args, 'before-json')
+  if (raw === undefined) throw new GuardError('--before-json is required (use - to read stdin)')
+  const before = parseBeforeJson(raw === '-' ? readStdin() : raw)
+  if (before.topic !== topic) throw new GuardError('--topic does not match --before-json.topic')
+  const mismatch = pairsOf(before).find(([, recorded, given]) => recorded !== undefined && recorded !== given)
+  if (mismatch) throw new GuardError(`--${mismatch[0]} does not match --before-json`)
+  return before
 }
 
 // 인자 검증은 모든 부작용 전에 끝낸다(불일치면 파일·상태를 바꾸지 않고 비-0)
@@ -306,13 +318,9 @@ function parseRejectArgs(args, env, readStdin) {
   const pendingOk = isSafeRelPath(pending) && pending.endsWith('.pending')
     && posix.dirname(posix.normalize(pending)) === posix.normalize(reviewDir)
   if (!pendingOk) throw new GuardError('--pending must be a .pending path inside --review-dir')
-  const raw = ownString(args, 'before-json')
-  if (raw === undefined) throw new GuardError('--before-json is required (use - to read stdin)')
-  const before = parseBeforeJson(raw === '-' ? readStdin() : raw)
-  if (before.topic !== topic) throw new GuardError('--topic does not match --before-json.topic')
-  const optional = [['kind', before.kind, kind], ['review-dir', before.reviewDir, reviewDir], ['pending', before.pendingPath, pending]]
-  const mismatch = optional.find(([, recorded, given]) => recorded !== undefined && recorded !== given)
-  if (mismatch) throw new GuardError(`--${mismatch[0]} does not match --before-json`)
+  const before = readBeforeJson(args, readStdin, topic, b => [
+    ['kind', b.kind, kind], ['review-dir', b.reviewDir, reviewDir], ['pending', b.pendingPath, pending],
+  ])
   const record = Object.hasOwn(args, 'record') ? assertRecordPath(env, ownString(args, 'record')) : undefined
   const expect = ownString(args, 'expect')
   if (expect !== undefined && !/^[0-9a-f]{64}$/.test(expect)) throw new GuardError('--expect must be a sha256 hex hash')
@@ -396,9 +404,120 @@ export function recover({ repoRoot, env, args }) {
   return { ...outcome, topic: a.topic }
 }
 
+// ---------- publish (§3.4) ----------
+
+const PUBLISH_ENGINES = new Set(['codex', 'antigravity', 'claude'])
+// 발행 4 실패: 보고서는 최종 이름으로 발행됐고 상태 전이만 남았다(재진입 flow-plan이 마무리)
+const EXIT_PUBLISHED_STAGE4_FAILED = 2
+
+// 인자 검증은 모든 부작용 전에 끝낸다(불일치면 파일·상태를 바꾸지 않고 비-0)
+function parsePublishArgs(args, env, readStdin) {
+  const { topic, kind } = topicKindArgs(args)
+  const final = ownString(args, 'final')
+  const finalOk = isSafeRelPath(final) && posix.normalize(final) === final && parsePublishedName(final)?.kind === kind
+  if (!finalOk) throw new GuardError(`--final must be a normalized repository-relative ${kind}-review-<yymmddhhmmss>.md path`)
+  const pending = ownString(args, 'pending')
+  if (pending !== `${final}.pending`) throw new GuardError('--pending must be --final followed by .pending')
+  const engine = ownString(args, 'engine')
+  if (!PUBLISH_ENGINES.has(engine)) throw new GuardError('--engine must be codex, antigravity, or claude')
+  const record = assertRecordPath(env, ownString(args, 'record'))
+  const before = readBeforeJson(args, readStdin, topic, b => [
+    ['kind', b.kind, kind], ['pending', b.pendingPath, pending], ['final', b.finalPath, final],
+  ])
+  return { topic, kind, final, pending, engine, record, pre: before.pre }
+}
+
+// 0 공통 수락 검사. pending은 심볼릭 링크가 아니고 다른 하드 링크가 없는 일반 파일이어야 한다.
+// 본문은 한 번만 읽고 판정과 1단계 Engine 줄 삽입에 같은 내용을 쓴다. 반환: { reasons, decision, content }
+function acceptPending(repoRoot, a, topicData) {
+  const abs = join(repoRoot, a.pending)
+  const stat = tryOr(() => lstatSync(abs), null)
+  const rejectedBy = reason => ({ reasons: [reason], decision: null, content: null })
+  if (stat === null) return rejectedBy('pending report was not written')
+  if (!stat.isFile()) return rejectedBy('pending report is not a regular file')
+  if (stat.nlink !== 1) return rejectedBy('pending report has multiple hard links')
+  const content = readFileSync(abs, 'utf8')
+  const { reasons } = acceptReport({ kind: a.kind, content, topicData })
+  return { reasons, decision: reasons.length === 0 ? decisionOf(content) : null, content }
+}
+
+// pending(있으면)을 .rejected로. 반환: { renamed, renameError? }
+function rejectPending(repoRoot, pending) {
+  if (!existsSync(join(repoRoot, pending))) return { renamed: [] }
+  try {
+    return { renamed: rejectNames(repoRoot, posix.dirname(pending), [posix.basename(pending)]) }
+  } catch (err) {
+    return { renamed: [], renameError: `failed to rename ${pending}: ${err.message}` }
+  }
+}
+
+// 0–3 실패 공통: pending을 .rejected로 바꾸고 상태·두 리뷰 필드를 실행 전 값(before-json.pre)으로 되돌린다.
+// 복구하면 기록을 지우고, 복구 불가(또는 이름 변경 실패)면 기록을 남기고 recover 안내를 낸다
+function failUnpublished({ repoRoot, contextPath, a }, fields) {
+  const rejected = rejectPending(repoRoot, a.pending)
+  const outcome = restoreAndCleanup({
+    repoRoot, contextPath, topic: a.topic, pre: a.pre, record: a.record, blockingError: rejected.renameError,
+  })
+  return { ...outcome, ...fields, ok: false, topic: a.topic, ...rejected }
+}
+
+// 3 충돌(사전 검사 또는 rename 직전): 리뷰어가 최종 이름을 직접 썼다. 포인터를 복원하면 충돌 파일은 그대로 둔다.
+// 복원하지 못하면 포인터가 충돌 파일을 가리킨 채 남으므로, select가 고르지 못하게 충돌 파일을 .rejected로 바꾼다
+function failCollision(ctx) {
+  const { repoRoot, a } = ctx
+  const result = failUnpublished(ctx, {
+    stage: 3, class: 'tamper', collision: a.final, reasons: [`final report name already exists: ${a.final}`],
+  })
+  if (result.stateRestored) return { ...result, pointerRestored: true, collisionRenamed: null }
+  try {
+    const to = rejectFile(join(repoRoot, a.final))
+    return { ...result, pointerRestored: false, collisionRenamed: posix.join(posix.dirname(a.final), posix.basename(to)) }
+  } catch (err) {
+    return { ...result, pointerRestored: false, collisionRenamed: null, collisionRenameError: `failed to rename ${a.final}: ${err.message}` }
+  }
+}
+
+// 4 plan만 판정대로 전이. 발행은 끝났으므로 전이 실패에도 보고서·포인터를 두고 기록을 지운다
+function finishPublish({ repoRoot, contextPath, a }, { decision, pendingRemoved }) {
+  const published = { report: a.final, decision, engine: a.engine, pendingRemoved }
+  if (a.kind === 'spec') {
+    removeRecord(a.record)
+    return { stage: 3, ...published, recordRemoved: true }
+  }
+  const status = decision === 'NOT READY' ? 'ready' : 'confirmed'
+  const r = runDevContext(repoRoot, contextPath, ['update-state', `--topic=${a.topic}`, '--phase=plan', `--status=${status}`])
+  removeRecord(a.record)
+  if (!r.ok) {
+    return { ok: false, stage: 4, published: true, ...published, error: `dev-context.js update-state failed: ${r.stderr}`, recordRemoved: true }
+  }
+  return { stage: 4, ...published, state: `plan:${status}`, recordRemoved: true }
+}
+
+// 0 수락 → 사전 충돌 검사 → 1 Engine 줄 → 2 포인터 기록 → 3 덮어쓰지 않는 이동 → 4 plan 전이
+export function publish({ repoRoot, env, args, readStdin }) {
+  const a = parsePublishArgs(args, env, readStdin)
+  const contextPath = devContextPath(repoRoot, env)
+  const topicData = loadTopic(repoRoot, env, a.topic)
+  if (posix.dirname(a.final) !== reviewDirFor(topicData, a.kind)) throw new GuardError('--final is not in the topic review directory')
+  const ctx = { repoRoot, contextPath, a }
+  const accepted = acceptPending(repoRoot, a, topicData)
+  if (accepted.reasons.length > 0) return failUnpublished(ctx, { stage: 0, class: 'other', reasons: accepted.reasons })
+  if (pathExists(join(repoRoot, a.final))) return failCollision(ctx)
+  const pendingAbs = join(repoRoot, a.pending)
+  const stamped = tryOr(() => writeFileSync(pendingAbs, stampEngine(accepted.content, a.engine)), false)
+  if (stamped === false) return failUnpublished(ctx, { stage: 1, class: 'other', reasons: ['failed to write the Engine line'] })
+  const field = POINTER_FIELDS[a.kind]
+  const r = runDevContext(repoRoot, contextPath, ['set-field', `--topic=${a.topic}`, `--field=${field}`, `--value=${a.final}`])
+  if (!r.ok) return failUnpublished(ctx, { stage: 2, class: 'other', reasons: [`dev-context.js set-field ${field} failed: ${r.stderr}`] })
+  const moved = moveNoClobber(pendingAbs, join(repoRoot, a.final))
+  if (moved.status === 'collision') return failCollision(ctx)
+  if (moved.status !== 'ok') return failUnpublished(ctx, { stage: 3, class: 'other', reasons: [moved.error] })
+  return finishPublish(ctx, { decision: accepted.decision, pendingRemoved: moved.pendingRemoved })
+}
+
 // ---------- CLI ----------
 
-// 하위 명령 표. 이후 Story가 publish를 여기에 더한다
+// 하위 명령 표
 const SUBCOMMANDS = Object.freeze({
   select: (args, { cwd, env }) => {
     const { topic, kind } = topicKindArgs(args)
@@ -409,10 +528,17 @@ const SUBCOMMANDS = Object.freeze({
   verify: (args, { cwd }) => verify({ repoRoot: cwd, args }),
   reject: (args, { cwd, env, readStdin }) => reject({ repoRoot: cwd, env, args, readStdin }),
   recover: (args, { cwd, env }) => recover({ repoRoot: cwd, env, args }),
+  publish: (args, { cwd, env, readStdin }) => publish({ repoRoot: cwd, env, args, readStdin }),
 })
 
 // 결과 JSON의 ok:false를 종료 코드 1로 내는 하위 명령(verify는 판정 결과라 0)
-const EXIT_ON_NOT_OK = new Set(['reject', 'recover'])
+const EXIT_ON_NOT_OK = new Set(['reject', 'recover', 'publish'])
+
+// 결과 JSON의 종료 코드. publish의 발행 4 실패만 2로 구분한다
+function exitCodeFor(subcommand, output) {
+  if (output.ok !== false || !EXIT_ON_NOT_OK.has(subcommand)) return 0
+  return subcommand === 'publish' && output.published === true ? EXIT_PUBLISHED_STAGE4_FAILED : 1
+}
 
 // 반환: 종료 코드. 출력은 write로 한 줄 JSON
 export function main(argv, {
@@ -426,7 +552,7 @@ export function main(argv, {
     }
     const output = { ok: true, ...SUBCOMMANDS[subcommand](parseArgs(rest), { cwd, env, now, readStdin }) }
     write(`${JSON.stringify(output)}\n`)
-    return output.ok === false && EXIT_ON_NOT_OK.has(subcommand) ? 1 : 0
+    return exitCodeFor(subcommand, output)
   } catch (err) {
     const error = err instanceof GuardError ? err.message : `unexpected error: ${err.message}`
     write(`${JSON.stringify({ ok: false, error })}\n`)
