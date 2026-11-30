@@ -306,3 +306,17 @@ Required Fix {fix_id}를 기각할까요?
 {topic}의 결정 기록이 불완전합니다. 누락: {missing}
 토픽 폴더의 spec-decisions.md를 직접 고친 뒤(빠진 결정 행이나 Anchor 블록 추가) /flow-spec을 다시 실행하세요.
 ```
+
+## COMMAND_FAILED
+
+```text
+명령이 실패했습니다: {command}
+{error}
+```
+
+## REPORT_NO_DECISION
+
+```text
+선택된 리뷰 보고서에서 판정을 읽을 수 없습니다: {report}
+보고서의 `- Decision:` 줄을 확인한 뒤 /flow-spec을 다시 실행하세요.
+```

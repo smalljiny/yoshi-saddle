@@ -306,3 +306,17 @@ Stopped without applying the review for {topic}. The state stays spec:reviewing;
 The decision record for {topic} is incomplete. Missing: {missing}
 Fix spec-decisions.md in the topic folder directly (add the missing decision rows or Anchor blocks), then run /flow-spec again.
 ```
+
+## COMMAND_FAILED
+
+```text
+Command failed: {command}
+{error}
+```
+
+## REPORT_NO_DECISION
+
+```text
+Cannot read a decision from the selected review report: {report}
+Check the report's `- Decision:` line, then run /flow-spec again.
+```

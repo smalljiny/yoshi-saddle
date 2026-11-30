@@ -87,3 +87,32 @@ Codex를 사용할 수 없어 수동으로 진행하세요:
 ```text
 `/flow-impl`을 시작할 수 있습니다.
 ```
+
+## COMMAND_FAILED
+
+```text
+명령이 실패했습니다: {command}
+{error}
+```
+
+## PLAN_REENTRY_MISMATCH
+
+```text
+토픽 상태와 선택된 plan-review 보고서가 맞지 않아 플랜 흐름을 멈췄습니다.
+  상태: {state}
+  보고서: {report}
+토픽 상태와 planReview 필드를 확인한 뒤 /flow-plan을 다시 실행하세요.
+```
+
+## REPORT_NO_DECISION
+
+```text
+선택된 리뷰 보고서에서 판정을 읽을 수 없습니다: {report}
+보고서의 `- Decision:` 줄을 확인한 뒤 /flow-plan을 다시 실행하세요.
+```
+
+## REPORT_NONE
+
+```text
+(없음)
+```

@@ -87,3 +87,32 @@ When the review is done and a plan-review-*.md file exists, run /flow-plan again
 ```text
 You can start `/flow-impl`.
 ```
+
+## COMMAND_FAILED
+
+```text
+Command failed: {command}
+{error}
+```
+
+## PLAN_REENTRY_MISMATCH
+
+```text
+The topic state and the selected plan-review report do not match, so the plan flow stopped.
+  State: {state}
+  Report: {report}
+Check the topic state and the planReview field, then run /flow-plan again.
+```
+
+## REPORT_NO_DECISION
+
+```text
+Cannot read a decision from the selected review report: {report}
+Check the report's `- Decision:` line, then run /flow-plan again.
+```
+
+## REPORT_NONE
+
+```text
+(none)
+```
