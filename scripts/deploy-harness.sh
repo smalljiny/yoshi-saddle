@@ -27,7 +27,7 @@ Deploys the harness files needed by Claude Code and Codex:
   AGENTS.md
   CLAUDE.md
   .claude/
-  .codex/
+  .agents/
   .harness/
 
 The script intentionally does not deploy local/session data such as:
@@ -393,7 +393,7 @@ ITEMS=(
   AGENTS.md
   CLAUDE.md
   .claude
-  .codex
+  .agents
   .harness
 )
 
@@ -448,7 +448,7 @@ if [ -s "$OBSOLETE_LIST" ]; then
 fi
 
 # OBSOLETE 삭제로 비워진 부모 디렉토리도 깊은 순으로 정리한다 (stale 디렉토리 누적 방지).
-# 하네스 최상위(.claude/.codex/.harness) 는 비어 있어도 보호 — 다음 deploy 안정성을 위함.
+# 하네스 최상위(.claude/.agents/.harness) 는 비어 있어도 보호 — 다음 deploy 안정성을 위함.
 if [ -s "$OBSOLETE_LIST" ]; then
   awk -F/ '{
     for (i = NF - 1; i >= 1; i--) {
@@ -459,7 +459,7 @@ if [ -s "$OBSOLETE_LIST" ]; then
   }' "$OBSOLETE_LIST" | sort -u | awk '{ print length, $0 }' | sort -rn | cut -d" " -f2- |
   while IFS= read -r dir; do
     case "$dir" in
-      .claude|.codex|.harness) continue ;;
+      .claude|.agents|.harness) continue ;;
     esac
     full="$TARGET_DIR/$dir"
     [ -d "$full" ] || continue

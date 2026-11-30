@@ -11,7 +11,7 @@
 | scope | description |
 |---|---|
 | agent | `.claude/agents/` 에이전트 정의 변경 |
-| skill | `.claude/skills/` 또는 `.codex/skills/` 스킬 변경 |
+| skill | `.claude/skills/` 또는 `.agents/skills/` 스킬 변경 |
 | command | `.claude/commands/` 슬래시 명령어 변경 |
 | rule | `.harness/rules/` 또는 `.claude/rules/` 규칙 변경 |
 | hook | `.claude/hooks/` 훅 설정 변경 |

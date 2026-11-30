@@ -1,6 +1,6 @@
 # Contract: Spec Review Report
 
-- **Producer**: Codex `spec-review` skill (`.codex/skills/spec-review/SKILL.md`)
+- **Producer**: Codex `spec-review` skill (`.agents/skills/spec-review/SKILL.md`)
 - **Consumers**: Claude `/flow-spec` (reads Decision to confirm spec; classifies each Required Fix by its position `<k>` into the decision record; counts NOT READY reports for early warning from the header `- Decision:` field), Claude `/flow-plan` (gate check)
 
 ## File Naming
@@ -68,7 +68,7 @@ A finding that meets none of B1–B5 is NOTE, not FAIL, and goes to Notes.
 - New finding: `- [B<n>] <fix>`
 - Re-raised finding (a rejected decision whose Anchor line no longer exists in the spec): `- [B<n>] (reopens R<k>-<m>) <fix>`
 
-Include Required Fixes items only when Decision is NOT READY. Each Required Fixes item is one line starting with `- `. Every FAIL check has at least one Required Fixes item whose B code is mapped to that check's FAIL condition (the check-to-code mapping is defined in the spec-review skill checklist, `.codex/skills/spec-review/references/checklist-template.md`). In `R<k>-<m>`, `<k>` is the Round number and `<m>` the Required Fixes position — the same ID written as `R<n>-<k>` in `spec-decisions.md` (see `.harness/contracts/spec-decisions.md`).
+Include Required Fixes items only when Decision is NOT READY. Each Required Fixes item is one line starting with `- `. Every FAIL check has at least one Required Fixes item whose B code is mapped to that check's FAIL condition (the check-to-code mapping is defined in the spec-review skill checklist, `.agents/skills/spec-review/references/checklist-template.md`). In `R<k>-<m>`, `<k>` is the Round number and `<m>` the Required Fixes position — the same ID written as `R<n>-<k>` in `spec-decisions.md` (see `.harness/contracts/spec-decisions.md`).
 
 ## State Transition Responsibility
 

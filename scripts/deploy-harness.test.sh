@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# deploy-harness.test.sh — 대상 배포 뒤 언어 블록 부재 업그레이드 안내 검증
+# deploy-harness.test.sh — 대상 배포 시나리오 검증 (언어 블록 안내, 리뷰 스킬 위치)
 #
 # Usage: bash scripts/deploy-harness.test.sh
 #
@@ -11,6 +11,8 @@
 #   (4) --dry-run                                    → explain 미실행 (dry-run 은 lang.js 를 복사하지 않으므로 핵심 단언은 미실행)
 #   (5) 블록 없는 디렉토리에서 블록 있는 대상으로 배포 → 안내 없음 (판정은 cwd 가 아니라 대상 기준)
 #   (6) self-sync (임시 저장소 사본)                  → explain 미실행 (self-sync 는 루트 CLAUDE.md 를 블록 있는 src/ 판으로 덮으므로 핵심 단언은 미실행)
+#   (a) 신규 배포                                     → .agents/skills 에 세 리뷰 스킬 설치, 사용자 스킬 보존
+#   (b) .codex/skills 가 기록된 매니페스트 위 업그레이드 → 옛 세 디렉토리 삭제, 새 매니페스트는 .agents/skills 기록
 # FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -126,6 +128,56 @@ if [ "$(rc_of s6)" = 0 ] && ! has_notice s6 && ! explain_called s6; then
   pass "(6) self-sync -> no notice"
 else
   fail "(6) self-sync -> no notice (rc=$(rc_of s6))"; sed 's/^/    /' "$WORK/s6.out"
+fi
+
+REVIEW_SKILLS="spec-review plan-review eval-harness"
+
+# 대상에 세 리뷰 스킬이 .agents/skills 아래 설치됐는지 확인한다.
+review_skills_installed() {
+  local skill
+  for skill in $REVIEW_SKILLS; do
+    [ -f "$1/.agents/skills/$skill/SKILL.md" ] || return 1
+  done
+}
+
+# (a) 신규 배포 → .agents/skills 에 세 리뷰 스킬, .codex/skills 없음, 사용자 스킬 보존
+TA="$WORK/ta"; mkdir -p "$TA/.agents/skills/my-skill"
+printf 'user skill\n' > "$TA/.agents/skills/my-skill/SKILL.md"
+run_deploy sa "$WORK" pass -- "$DEPLOY" --no-backup --skip-gitignore "$TA"
+if [ "$(rc_of sa)" = 0 ] && review_skills_installed "$TA" && [ ! -e "$TA/.codex/skills" ] \
+  && [ -f "$TA/.agents/skills/my-skill/SKILL.md" ]; then
+  pass "(a) fresh deploy -> review skills in .agents/skills, user skill kept"
+else
+  fail "(a) fresh deploy -> review skills in .agents/skills (rc=$(rc_of sa))"; sed 's/^/    /' "$WORK/sa.out"
+fi
+
+# (b) 이전 배포(.codex/skills 가 기록된 매니페스트 + 그 파일들) 위에 재배포
+#     → exit 0, source item is missing 없음, .agents/skills 설치, 옛 세 디렉토리 삭제, 사용자 소유 보존
+TB="$WORK/tb"; mkdir -p "$TB/.harness" "$TB/.codex/skills/other" "$TB/.agents/skills/my-skill"
+printf 'user skill\n' > "$TB/.codex/skills/other/SKILL.md"
+printf 'user skill\n' > "$TB/.agents/skills/my-skill/SKILL.md"
+: > "$WORK/tb.files"
+for skill in $REVIEW_SKILLS; do
+  mkdir -p "$TB/.codex/skills/$skill"
+  printf 'legacy\n' > "$TB/.codex/skills/$skill/SKILL.md"
+  printf '.codex/skills/%s/SKILL.md\n' "$skill" >> "$WORK/tb.files"
+done
+"$REAL_NODE" "$REPO_DIR/src/.harness/scripts/deploy-manifest.js" write \
+  "$TB/.harness/.deploy-manifest.json" "$WORK/tb.files" --commit=legacy --branch=legacy > /dev/null
+run_deploy sb "$WORK" pass -- "$DEPLOY" --no-backup --skip-gitignore "$TB"
+legacy_left=0
+for skill in $REVIEW_SKILLS; do
+  [ -e "$TB/.codex/skills/$skill" ] && legacy_left=1
+done
+"$REAL_NODE" "$REPO_DIR/src/.harness/scripts/deploy-manifest.js" read-files "$TB/.harness/.deploy-manifest.json" > "$WORK/tb.manifest" 2>/dev/null || true
+manifest_ok=0
+grep -qx '.agents/skills/spec-review/SKILL.md' "$WORK/tb.manifest" && ! grep -q '^\.codex/skills/' "$WORK/tb.manifest" && manifest_ok=1
+if [ "$(rc_of sb)" = 0 ] && ! grep -qF 'source item is missing' "$WORK/sb.out" \
+  && review_skills_installed "$TB" && [ "$legacy_left" = 0 ] && [ "$manifest_ok" = 1 ] \
+  && [ -f "$TB/.codex/skills/other/SKILL.md" ] && [ -f "$TB/.agents/skills/my-skill/SKILL.md" ]; then
+  pass "(b) manifest upgrade -> legacy review skills removed, .agents/skills installed"
+else
+  fail "(b) manifest upgrade (rc=$(rc_of sb), legacy_left=$legacy_left, manifest_ok=$manifest_ok)"; sed 's/^/    /' "$WORK/sb.out"
 fi
 
 if [ "$FAILS" -gt 0 ]; then

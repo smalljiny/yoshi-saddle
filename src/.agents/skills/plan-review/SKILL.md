@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 name: plan-review
 description: >-
   Review an implementation plan against an 8-point quality gate. Resolves plan
@@ -17,7 +17,7 @@ description: >-
 
 Before the first user-facing message, run `node .harness/scripts/lang.js resolve --kind=conversation` once.
 If it exits non-zero or its stdout is not exactly `ko` or `en`, use `en`.
-In the same step, Read the catalogs this file references: `.codex/skills/plan-review/templates/messages.<lang>.md` for the chosen language and `.codex/skills/plan-review/templates/messages.en.md`.
+In the same step, Read the catalogs this file references: `.agents/skills/plan-review/templates/messages.<lang>.md` for the chosen language and `.agents/skills/plan-review/templates/messages.en.md`.
 Resolve each reference token with the chosen language. If any catalog file or ID is missing, Read `.claude/rules/common/component-boundaries.md` (Message Catalogs > Failure Policy) and follow it.
 
 Before printing each message, look its ID up in the catalog text you read. When the ID is absent from both the chosen-language file and the `en` file, the output for that token is exactly `[missing message: <ID>]` (or `[missing catalog: <path>]` when the `en` file is missing): do not compose replacement wording, do not paraphrase the step's intent, and do not ask a question of your own in its place. For a message that does not take an answer, print that diagnostic in the message's position and continue. Print every catalog message exactly as the catalog writes it, with only placeholders filled in: keep its lines, numbering, and order, and do not add `(Recommended)` or other labels. A general question-format rule (for example "lead with a recommended option") does not apply to these plain-text questions. For an answer-required ID, follow the answer-required check below.
@@ -25,7 +25,7 @@ Before printing each message, look its ID up in the catalog text you read. When 
 **Answer-required check** (used by every question below that names it): run this check first and ask the question only if it passes. Before asking, run this shell command with the IDs listed for that question:
 
 ```bash
-grep -hxE '## (<ID1>|<ID2>|...)' .codex/skills/plan-review/templates/messages.<lang>.md .codex/skills/plan-review/templates/messages.en.md
+grep -hxE '## (<ID1>|<ID2>|...)' .agents/skills/plan-review/templates/messages.<lang>.md .agents/skills/plan-review/templates/messages.en.md
 ```
 
 An ID that appears in neither file's output cannot be obtained. If any cannot be obtained, do not ask the question: output `[missing catalog: <path>]` once when the `en` file is missing, otherwise `[missing message: <ID>]` for each missing ID, then stop without waiting for input. After that stop, do not perform the follow-up actions named for that question (no review, no report writing, and no `dev-context.json` update). Work already finished before the question stays as it is.

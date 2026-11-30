@@ -1,6 +1,6 @@
 # Contract: Plan Review Report
 
-- **Producer**: Codex `plan-review` skill (`.codex/skills/plan-review/SKILL.md`)
+- **Producer**: Codex `plan-review` skill (`.agents/skills/plan-review/SKILL.md`)
 - **Consumer**: Claude `/flow-impl` (gate check — requires `plan:confirmed` state)
 
 ## File Naming

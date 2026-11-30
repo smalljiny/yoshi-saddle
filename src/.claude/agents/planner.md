@@ -1,5 +1,5 @@
 ---
-version: 15
+version: 16
 name: planner
 description: Implementation planning expert for complex features and refactoring. Use proactively when implementing features, making architecture changes, or handling complex refactoring requests. Automatically invoked by the /dev:plan command.
 tools: Read, Grep, Glob, TaskCreate, TaskUpdate, Write
@@ -241,7 +241,7 @@ established paths. **Do not infer paths — verify with Glob/Grep first.**
 | Harness skills | `.claude/skills/` |
 | Harness agents | `.claude/agents/` |
 | Harness commands | `.claude/commands/` |
-| Codex skills | `.codex/skills/` |
+| Review engine skills | `.agents/skills/` |
 | Active topic spec/plan | `docs/_local/active/<topic>/` |
 | Permanent reference docs | `docs/specs/<name>.md` |
 

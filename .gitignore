@@ -1,5 +1,6 @@
 # Harness 배포 산출물 — src/ 가 소스 원천, deploy-harness.sh 로 동기화
 /.claude/
+/.agents/
 /.codex/
 /.harness/
 

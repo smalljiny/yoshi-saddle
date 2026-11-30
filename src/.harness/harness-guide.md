@@ -1,5 +1,5 @@
 ---
-version: 16
+version: 17
 ---
 
 # 하네스 가이드
@@ -140,18 +140,18 @@ version: 1          # 정수, 1에서 시작, 각 편집마다 1씩 증가
 
 ## Codex 스킬
 
-Codex 스킬은 `.codex/skills/`에 위치한다. 각 스킬은 다음을 포함한다:
+리뷰 엔진 스킬(`spec-review`·`plan-review`·`eval-harness`)은 `.agents/skills/`에 위치한다. Codex CLI와 Antigravity CLI가 이 경로를 자동 탐색한다. 각 스킬은 다음을 포함한다:
 - `SKILL.md` — 상세 지침 및 워크플로우
 - `references/` — 지원 템플릿 및 입력 정의
 
-ECC 스타일 하네스와 달리, 스킬은 **명시적으로 참조**해야 한다(`.agents/skills/`에서 자동 로드되지 않음). Codex에 사용할 스킬 이름을 지정하여 호출한다.
+두 CLI는 `.agents/skills/`의 스킬을 자동으로 찾는다. 프롬프트에 사용할 스킬 이름을 지정하여 호출한다.
 
 ### 사용 가능한 스킬
 
 | 스킬 | 경로 | 사용 시점 |
 |------|------|----------|
-| `spec-review` | `.codex/skills/spec-review/` | 플래닝 시작 전 스펙 문서 리뷰 |
-| `plan-review` | `.codex/skills/plan-review/` | 구현 시작 전 구현 계획 리뷰 |
+| `spec-review` | `.agents/skills/spec-review/` | 플래닝 시작 전 스펙 문서 리뷰 |
+| `plan-review` | `.agents/skills/plan-review/` | 구현 시작 전 구현 계획 리뷰 |
 
 ### 스킬 호출 방법
 
@@ -238,7 +238,7 @@ node .harness/scripts/dev-context.js set-field --field=config.graphify.targets -
 | 기능 | Claude Code | Codex CLI |
 |------|------------|-----------|
 | 컨텍스트 파일 | `CLAUDE.md` | `AGENTS.md` |
-| 스킬 | `.claude/skills/` (관례 기반, 자동 로드) | `.codex/skills/` (AGENTS.md를 통해 명시적 참조) |
+| 스킬 | `.claude/skills/` (관례 기반, 자동 로드) | `.agents/skills/` (Codex·Antigravity 자동 탐색) |
 | 훅 | 지원됨 | 미지원 |
 | 커맨드 | `/slash` 커맨드 | 지침 기반 |
 

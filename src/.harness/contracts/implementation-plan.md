@@ -61,7 +61,7 @@ Each item in a Story's `**Tasks**:` list follows these rules.
 | Type | When to Use | Triggers |
 |------|-------------|----------|
 | `tdd` | Add new behavior (RED-GREEN-REFACTOR) | New function, class, or API behavior |
-| `config` | Change prompt, document, or configuration files (not executable code) | `.claude/`, `.codex/`, `.harness/`, `docs/`, README, spec relocation, adding/moving/merging skill/command/rule files. **Exception: improving LLM prompt content itself (agent, skill, command, or rule prompt text) is `prompt`; executable code under `scripts/` (`.js`/`.ts`/`.py`, etc.) is `infra`, `refactor`, or `tdd`** |
+| `config` | Change prompt, document, or configuration files (not executable code) | `.claude/`, `.agents/`, `.harness/`, `docs/`, README, spec relocation, adding/moving/merging skill/command/rule files. **Exception: improving LLM prompt content itself (agent, skill, command, or rule prompt text) is `prompt`; executable code under `scripts/` (`.js`/`.ts`/`.py`, etc.) is `infra`, `refactor`, or `tdd`** |
 | `infra` | Scripts and tooling (not business logic) | `scripts/`, CI workflows, deploy scripts |
 | `refactor` | Restructure **executable code files (`.ts`/`.js`/`.py`, etc.)** (test coverage exists) | Code file restructuring. **markdown, yaml, and json changes are `config`** |
 | `prompt` | Write or improve an LLM prompt + evaluate Eval Cases | Prompt content improvement that needs a PROPOSE→EVAL→REFINE cycle |
