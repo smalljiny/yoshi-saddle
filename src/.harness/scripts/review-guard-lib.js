@@ -1,11 +1,12 @@
 // review-guard-lib.js — review-guard.js의 공용 도우미(이름 규칙·수락 검사·상태 읽기·해시·지문)
 // review-guard.js와 함께 검증·발행 코드 해시 대상이다. 하위 명령 처리와 CLI는 review-guard.js에 둔다.
 
-import { readFileSync, readdirSync, existsSync, statSync, renameSync } from 'node:fs'
+import { readFileSync, readdirSync, existsSync, statSync, lstatSync, renameSync, rmSync } from 'node:fs'
 import { join, dirname, isAbsolute, resolve, relative, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
+import { homedir } from 'node:os'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 // 계약 문서 위치: 스크립트와 같은 .harness 아래 contracts/
@@ -348,14 +349,37 @@ export function loadTopic(cwd, env, topic) {
   return getTopic(readDevContext(cwd, env), topic)
 }
 
-// "--key=value" / "--flag" → { key: value | true } (own 속성만)
+// 반복할 수 있는 인자: 값을 나온 순서대로 배열로 모은다
+const REPEATABLE_ARGS = new Set(['review-field', 'review-value'])
+
+// "--key=value" / "--flag" → { key: value | true } (own 속성만). 반복 인자는 배열, 그 밖은 마지막 값
 export function parseArgs(argv) {
-  return Object.fromEntries(argv
-    .filter(arg => arg.startsWith('--'))
-    .map(arg => {
-      const eq = arg.indexOf('=')
-      return eq < 0 ? [arg.slice(2), true] : [arg.slice(2, eq), arg.slice(eq + 1)]
-    }))
+  const entries = new Map()
+  for (const arg of argv.filter(a => a.startsWith('--'))) {
+    const eq = arg.indexOf('=')
+    const [key, value] = eq < 0 ? [arg.slice(2), true] : [arg.slice(2, eq), arg.slice(eq + 1)]
+    entries.set(key, REPEATABLE_ARGS.has(key) ? [...(entries.get(key) ?? []), value] : value)
+  }
+  return Object.fromEntries(entries)
+}
+
+// --review-field/--review-value 쌍(1–2개, 순서대로 짝)을 { specReview?, planReview? }로.
+// 필드는 두 포인터만, 같은 필드 두 번·짝 불일치·값 없는 플래그는 거부한다
+export function parseReviewPairs(args) {
+  const fields = Object.hasOwn(args, 'review-field') ? args['review-field'] : []
+  const values = Object.hasOwn(args, 'review-value') ? args['review-value'] : []
+  const allowed = Object.values(POINTER_FIELDS)
+  if (fields.length === 0 || fields.length > allowed.length || fields.length !== values.length) {
+    throw new GuardError('--review-field/--review-value must be given as 1 or 2 pairs')
+  }
+  const pairs = {}
+  fields.forEach((field, i) => {
+    if (!allowed.includes(field)) throw new GuardError(`--review-field must be specReview or planReview (got: ${field})`)
+    if (Object.hasOwn(pairs, field)) throw new GuardError(`--review-field given twice: ${field}`)
+    if (typeof values[i] !== 'string') throw new GuardError(`--review-value for ${field} must be --review-value=<value>`)
+    pairs[field] = values[i]
+  })
+  return pairs
 }
 
 // ---------- 해시·파일 조작·자식 프로세스 ----------
@@ -524,4 +548,104 @@ export function jsonDiff(a, b, prefix = '') {
     Object.hasOwn(right, key) ? right[key] : undefined,
     prefix ? `${prefix}.${key}` : key,
   ))
+}
+
+
+// ---------- 기록 디렉토리 경로·삭제 ----------
+
+// 기록 디렉토리의 부모($HOME 기준)
+const RECORD_ROOT = '.cache/harness-review-guard'
+const RECORD_NAME_RE = /^run-[A-Za-z0-9]+$/
+
+export function recordParent(env) {
+  return resolve(ownString(env, 'HOME') || homedir(), RECORD_ROOT)
+}
+
+// --record 인자 검증: 기록 루트 바로 아래 run-* 이름이고, 있으면 심볼릭 링크가 아닌 디렉토리.
+// 삭제 대상이 되므로 이 밖의 경로는 받지 않는다. 반환: 정규화한 절대 경로
+export function assertRecordPath(env, record) {
+  if (typeof record !== 'string' || !isAbsolute(record)) throw new GuardError('--record must be an absolute path')
+  const normalized = resolve(record)
+  const inRoot = dirname(normalized) === recordParent(env) && RECORD_NAME_RE.test(posix.basename(toPosix(normalized)))
+  if (!inRoot) throw new GuardError(`--record must be a run directory under ${recordParent(env)}`)
+  const stat = tryOr(() => lstatSync(normalized), null)
+  if (stat !== null && !stat.isDirectory()) throw new GuardError('--record is not a directory')
+  return normalized
+}
+
+export function removeRecord(record) {
+  rmSync(record, { recursive: true, force: true })
+}
+
+// ---------- 상태·리뷰 필드 복구 (§3.3 6번, reject·recover·publish 공용) ----------
+
+// 복구 전 현재 토픽. 반환: { topicData } | { error }
+function readTopicForRestore(contextPath, topic) {
+  const ctx = tryOr(() => JSON.parse(readFileSync(contextPath, 'utf8')), undefined)
+  if (!isPlainObject(ctx)) return { error: `dev-context.json is unreadable or not valid JSON: ${contextPath}` }
+  const topicData = tryOr(() => getTopic(ctx, topic), null)
+  return topicData ? { topicData } : { error: `target topic '${topic}' is missing from dev-context.json` }
+}
+
+// 실행 전 값과 다른 항목만 dev-context.js 명령으로 만든다. pre에 없는 리뷰 필드는 건드리지 않는다.
+// force-state에는 --allow-unsafe-force를 항상 붙인다: dev-context.js는 순방향 이동에서만 이 플래그를 보고,
+// 목표는 언제나 신뢰할 수 있는 실행 전 상태이므로 검증되지 않은 상태로 앞당기는 일이 없다.
+// set-field는 값 "null"을 JSON null로 저장하므로, 실행 전 값이 문자열 "null"이면 그대로 되돌리지 못한다(알려진 제약).
+function restoreSteps(current, topic, pre) {
+  const from = `${ownString(current, 'phase')}:${ownString(current, 'status')}`
+  const stateStep = from === `${pre.phase}:${pre.status}` ? [] : [{
+    name: 'phase:status',
+    args: ['force-state', `--topic=${topic}`, `--phase=${pre.phase}`, `--status=${pre.status}`, '--allow-unsafe-force'],
+  }]
+  const fieldSteps = Object.values(POINTER_FIELDS)
+    .filter(field => Object.hasOwn(pre, field))
+    .filter(field => (Object.hasOwn(current, field) ? current[field] : '') !== pre[field])
+    .map(field => ({ name: field, args: ['set-field', `--topic=${topic}`, `--field=${field}`, `--value=${pre[field]}`] }))
+  return [...stateStep, ...fieldSteps]
+}
+
+// 대상 토픽의 상태와 리뷰 필드를 실행 전 값으로 되돌린다. pre: { phase, status, specReview?, planReview? }
+// 반환: { ok:true, restored[] } | { ok:false, error, restored[] }
+export function restoreTopicState(repoRoot, contextPath, topic, pre) {
+  const current = readTopicForRestore(contextPath, topic)
+  if (current.error) return { ok: false, error: current.error, restored: [] }
+  const steps = restoreSteps(current.topicData, topic, pre)
+  for (const [i, { name, args }] of steps.entries()) {
+    const r = runDevContext(repoRoot, contextPath, args)
+    const restored = steps.slice(0, i).map(step => step.name)
+    if (!r.ok) return { ok: false, error: `dev-context.js ${args[0]} failed for ${name}: ${r.stderr}`, restored }
+  }
+  return { ok: true, restored: steps.map(step => step.name) }
+}
+
+// POSIX 셸 인자 인용: 안전 문자만이면 그대로, 아니면 작은따옴표로 감싼다
+function shellQuote(arg) {
+  return /^[A-Za-z0-9_\-.,:=/@%+]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`
+}
+
+// 사용자가 상태 파일을 고친 뒤 실행할 recover 명령(저장소 루트에서 실행)
+export function buildRecoverCommand({ topic, record, pre }) {
+  const pairs = Object.values(POINTER_FIELDS)
+    .filter(field => Object.hasOwn(pre, field))
+    .flatMap(field => [`--review-field=${field}`, `--review-value=${pre[field]}`])
+  return ['node', '.harness/scripts/review-guard.js', 'recover', `--topic=${topic}`,
+    ...(record ? [`--record=${record}`] : []), `--phase=${pre.phase}`, `--status=${pre.status}`, ...pairs]
+    .map(shellQuote).join(' ')
+}
+
+// 복구 루틴: 성공하면 기록 디렉토리를 지우고, 복구 불가면 기록을 남기고 recover 안내를 낸다.
+// blockingError: 상태 복구와 별개로 이미 실패한 앞 단계(예: 이름 변경)의 오류. 있으면 복구는 하되
+// 기록을 남기고 복구 불가 형태로 끝낸다(복구 오류가 있으면 그쪽을 error로 낸다).
+// 반환: { ok:true, restored, recordRemoved } | { ok:false, unrecoverable:true, topic, record, pre, error, restored, recoverCommand }
+export function restoreAndCleanup({ repoRoot, contextPath, topic, pre, record, blockingError }) {
+  const r = restoreTopicState(repoRoot, contextPath, topic, pre)
+  const error = r.ok ? blockingError : r.error
+  if (error) {
+    return {
+      ok: false, unrecoverable: true, topic, record: record ?? null, pre, error, restored: r.restored,
+      recoverCommand: buildRecoverCommand({ topic, record, pre }),
+    }
+  }
+  if (record) removeRecord(record)
+  return { ok: true, restored: r.restored, recordRemoved: Boolean(record) }
 }

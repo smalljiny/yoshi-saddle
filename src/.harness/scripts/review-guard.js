@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// review-guard.js — 리뷰 회차 선택·실행 전 기록·실행 후 검증 CLI (공용 도우미는 review-guard-lib.js)
+// review-guard.js — 리뷰 회차 선택·실행 전 기록·실행 후 검증·실패 무효화·상태 복구 CLI (공용 도우미는 review-guard-lib.js)
 // 사용법: node .harness/scripts/review-guard.js <subcommand> [--key=value ...]
 // 저장소 루트 = 실행 cwd. 모든 출력은 stdout 한 줄 JSON({"ok":true,...} 또는 {"ok":false,"error":...})이고
 // 실패 시 종료 코드 1이다.
@@ -7,17 +7,15 @@
 import { readFileSync, realpathSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { join, isAbsolute, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { homedir } from 'node:os'
 import {
   GuardError, POINTER_FIELDS, ownString, tryOr, assertKind, isSafeRelPath, isFile, parsePublishedName,
   baselineTimestamp, latestReportName, latestBaselineName, reviewDirFor, listReviewDir, nextReportName,
   acceptReport, readDecision, validateTopicName, devContextPath, getTopic, loadTopic, parseArgs,
   hashOrNull, rejectFile, runDevContext, runGit, staleReviewFiles, inputHashes, reviewDirEntries, worktreeFingerprint,
-  excludedPaths, recordHash, readVerifiedRecord, jsonDiff,
+  excludedPaths, recordHash, readVerifiedRecord, jsonDiff, isPlainObject, parseReviewPairs, recordParent,
+  assertRecordPath, restoreAndCleanup,
 } from './review-guard-lib.js'
 
-// 기록 디렉토리의 부모($HOME 기준)
-const RECORD_ROOT = '.cache/harness-review-guard'
 const ENGINES = new Set(['codex', 'antigravity'])
 
 // --topic·--kind 공통 검증. 반환: { topic, kind }
@@ -77,15 +75,19 @@ function ensureBaseline({ repoRoot, contextPath, topic, topicData, reviewDir }) 
 
 // 반환: [{ from, to }] (저장소 상대 경로)
 function cleanupReviewDir(repoRoot, topicData, reviewDir) {
-  return staleReviewFiles(listReviewDir(repoRoot, reviewDir), topicData, reviewDir).map(name => {
+  return rejectNames(repoRoot, reviewDir, staleReviewFiles(listReviewDir(repoRoot, reviewDir), topicData, reviewDir))
+}
+
+// 리뷰 디렉토리의 names를 .rejected로 바꾼다. 반환: [{ from, to }] (저장소 상대 경로)
+function rejectNames(repoRoot, reviewDir, names) {
+  return names.map(name => {
     const to = rejectFile(join(repoRoot, reviewDir, name))
     return { from: posix.join(reviewDir, name), to: posix.join(reviewDir, posix.basename(to)) }
   })
 }
 
 // $HOME/.cache/harness-review-guard/ 아래 새 기록 디렉토리. contextBytes는 비교용·작업용 사본 내용
-function writeRecord(home, immutableFiles, contextBytes) {
-  const parent = join(home, RECORD_ROOT)
+function writeRecord(parent, immutableFiles, contextBytes) {
   mkdirSync(parent, { recursive: true, mode: 0o700 })
   const record = mkdtempSync(join(parent, 'run-'))
   mkdirSync(join(record, 'immutable'))
@@ -121,7 +123,7 @@ export function snapshot({ repoRoot, env, topic, kind, now }) {
   const pre = Object.fromEntries(['phase', 'status', ...Object.values(POINTER_FIELDS)]
     .map(field => [field, ownString(topicData, field) ?? '']))
   const reviewEntries = reviewDirEntries(repoRoot, reviewDir)
-  const record = writeRecord(ownString(env, 'HOME') || homedir(), {
+  const record = writeRecord(recordParent(env), {
     'meta.json': { topic, kind, reviewDir, finalPath, pendingPath, contextPath, excluded, pre },
     'inputs.json': inputs,
     'review-dir.json': reviewEntries,
@@ -267,9 +269,136 @@ export function verify({ repoRoot, args }) {
   return result(null, [], context.outside)
 }
 
+// ---------- reject (§3.3 6번) ----------
+
+const PRE_FIELDS = ['phase', 'status', ...Object.values(POINTER_FIELDS)]
+// 이미 무효 형태인 이름(.rejected, .rejected.<n>)은 다시 바꾸지 않는다
+const REJECTED_SUFFIX_RE = /\.rejected(?:\.\d+)?$/
+const REVIEW_PREFIX_RE = /^(?:spec|plan)-review-/
+// 토픽 밖 변경 보고에서 뺄 필드: 복구 대상과 dev-context.js가 쓰기마다 갱신하는 시각
+const RESTORED_OR_BOOKKEEPING = new Set([...PRE_FIELDS, 'updatedAt'])
+
+// 메인 세션이 보관한 snapshot stdout JSON. 반환: { topic, kind, reviewDir, pendingPath, beforeList, pre }
+function parseBeforeJson(raw) {
+  const before = tryOr(() => JSON.parse(raw), undefined)
+  if (!isPlainObject(before)) throw new GuardError('--before-json must be the snapshot JSON object')
+  const pre = Object.hasOwn(before, 'pre') && isPlainObject(before.pre) ? before.pre : {}
+  if (!PRE_FIELDS.every(field => ownString(pre, field) !== undefined) || !pre.phase || !pre.status) {
+    throw new GuardError('--before-json.pre must have phase, status, specReview, planReview strings')
+  }
+  const beforeList = Object.hasOwn(before, 'beforeList') ? before.beforeList : undefined
+  if (!Array.isArray(beforeList) || !beforeList.every(name => typeof name === 'string')) {
+    throw new GuardError('--before-json.beforeList must be an array of file names')
+  }
+  const pick = key => ownString(before, key)
+  return {
+    topic: pick('topic'), kind: pick('kind'), reviewDir: pick('reviewDir'), pendingPath: pick('pendingPath'),
+    beforeList, pre: Object.fromEntries(PRE_FIELDS.map(field => [field, pre[field]])),
+  }
+}
+
+// 인자 검증은 모든 부작용 전에 끝낸다(불일치면 파일·상태를 바꾸지 않고 비-0)
+function parseRejectArgs(args, env, readStdin) {
+  const { topic, kind } = topicKindArgs(args)
+  const reviewDir = ownString(args, 'review-dir')
+  if (!isSafeRelPath(reviewDir)) throw new GuardError('--review-dir must be a repository-relative path')
+  const pending = ownString(args, 'pending')
+  const pendingOk = isSafeRelPath(pending) && pending.endsWith('.pending')
+    && posix.dirname(posix.normalize(pending)) === posix.normalize(reviewDir)
+  if (!pendingOk) throw new GuardError('--pending must be a .pending path inside --review-dir')
+  const raw = ownString(args, 'before-json')
+  if (raw === undefined) throw new GuardError('--before-json is required (use - to read stdin)')
+  const before = parseBeforeJson(raw === '-' ? readStdin() : raw)
+  if (before.topic !== topic) throw new GuardError('--topic does not match --before-json.topic')
+  const optional = [['kind', before.kind, kind], ['review-dir', before.reviewDir, reviewDir], ['pending', before.pendingPath, pending]]
+  const mismatch = optional.find(([, recorded, given]) => recorded !== undefined && recorded !== given)
+  if (mismatch) throw new GuardError(`--${mismatch[0]} does not match --before-json`)
+  const record = Object.hasOwn(args, 'record') ? assertRecordPath(env, ownString(args, 'record')) : undefined
+  const expect = ownString(args, 'expect')
+  if (expect !== undefined && !/^[0-9a-f]{64}$/.test(expect)) throw new GuardError('--expect must be a sha256 hex hash')
+  if (expect !== undefined && record === undefined) throw new GuardError('--expect requires --record')
+  return { topic, reviewDir: posix.normalize(reviewDir), pending: posix.normalize(pending), before, record, expect }
+}
+
+// pending과, 실행 전 목록에 없던 두 종류 리뷰 파일(확장자 무관)을 .rejected로.
+// 보존 기준은 실행 전 목록뿐이다: 실행 전 포인터가 없는 이름(발행 2 직후 중단)을 가리켜도
+// 그 이름으로 새로 생긴 파일은 미검증이므로 무효화한다.
+// 반환: { renamed, renameError|undefined } — 중간에 실패하면 그때까지 바꾼 목록과 오류
+function rejectNewReports(repoRoot, a) {
+  const keep = new Set(a.before.beforeList)
+  const pendingName = posix.basename(a.pending)
+  const names = listReviewDir(repoRoot, a.reviewDir, { missingOk: true }).filter(name => name === pendingName
+    || (REVIEW_PREFIX_RE.test(name) && !keep.has(name) && !REJECTED_SUFFIX_RE.test(name)))
+  const renamed = []
+  for (const name of names) {
+    try {
+      renamed.push(...rejectNames(repoRoot, a.reviewDir, [name]))
+    } catch (err) {
+      return { renamed, renameError: `failed to rename ${posix.join(a.reviewDir, name)}: ${err.message}` }
+    }
+  }
+  return { renamed, renameError: undefined }
+}
+
+// 복구할 실행 전 값: 기록 해시가 맞으면 비교용 사본, 아니면 메인 세션의 snapshot pre
+function trustedPre(rec, topic, fallback) {
+  const recorded = rec !== null && rec.meta.topic === topic ? tryOr(() => getTopic(rec.context, topic), null) : null
+  return recorded ? Object.fromEntries(PRE_FIELDS.map(field => [field, ownString(recorded, field) ?? ''])) : fallback
+}
+
+// 대상 토픽에서 복구하지 않는 바뀐 필드(보고만). null은 "비교할 수 없음"(검증된 기록이 없거나
+// 현재 값을 읽을 수 없음)이고, []는 "비교했고 바뀐 필드 없음"이다
+function otherChangedFields(rec, contextPath, topic) {
+  if (rec === null) return null
+  const before = tryOr(() => getTopic(rec.context, topic), null)
+  const after = tryOr(() => getTopic(JSON.parse(readFileSync(contextPath, 'utf8')), topic), null)
+  if (before === null || after === null) return null
+  const fields = jsonDiff(before, after).map(p => p.split('.')[0]).filter(f => !RESTORED_OR_BOOKKEEPING.has(f))
+  return [...new Set(fields)].sort()
+}
+
+// 파일 무효화 → 실행 전 값 결정 → 상태·리뷰 필드 복구. 복구 불가면 기록 디렉토리를 남긴다.
+// 이름 변경이 실패해도 상태 복구는 하고, 기록을 남긴 복구 불가 형태(renameError 포함)로 끝낸다
+export function reject({ repoRoot, env, args, readStdin }) {
+  const a = parseRejectArgs(args, env, readStdin)
+  const { renamed, renameError } = rejectNewReports(repoRoot, a)
+  const rec = a.record && a.expect ? readVerifiedRecord(a.record, a.expect) : null
+  const contextPath = devContextPath(repoRoot, env)
+  const otherFields = otherChangedFields(rec, contextPath, a.topic)
+  const pre = trustedPre(rec, a.topic, a.before.pre)
+  const outcome = restoreAndCleanup({ repoRoot, contextPath, topic: a.topic, pre, record: a.record, blockingError: renameError })
+  return {
+    ...outcome, topic: a.topic, renamed, ...(renameError ? { renameError } : {}),
+    otherChangedFields: otherFields, recordVerified: rec !== null,
+  }
+}
+
+// ---------- recover (§3.3 6번 복구 불가 뒤 재시도) ----------
+
+const STATE_PART_RE = /^[a-z][a-z-]*$/
+
+function parseRecoverArgs(args, env) {
+  const topic = validateTopicName(ownString(args, 'topic'))
+  const phase = ownString(args, 'phase')
+  const status = ownString(args, 'status')
+  if (!STATE_PART_RE.test(phase ?? '') || !STATE_PART_RE.test(status ?? '')) {
+    throw new GuardError('--phase and --status are required (lowercase state names)')
+  }
+  const pairs = parseReviewPairs(args)
+  const record = Object.hasOwn(args, 'record') ? assertRecordPath(env, ownString(args, 'record')) : undefined
+  return { topic, record, pre: { phase, status, ...pairs } }
+}
+
+// reject와 같은 복구 루틴. 성공하면 기록 디렉토리를 지운다
+export function recover({ repoRoot, env, args }) {
+  const a = parseRecoverArgs(args, env)
+  const outcome = restoreAndCleanup({ repoRoot, contextPath: devContextPath(repoRoot, env), ...a })
+  return { ...outcome, topic: a.topic }
+}
+
 // ---------- CLI ----------
 
-// 하위 명령 표. 이후 Story가 reject·recover·publish를 여기에 더한다
+// 하위 명령 표. 이후 Story가 publish를 여기에 더한다
 const SUBCOMMANDS = Object.freeze({
   select: (args, { cwd, env }) => {
     const { topic, kind } = topicKindArgs(args)
@@ -278,20 +407,26 @@ const SUBCOMMANDS = Object.freeze({
   snapshot: (args, { cwd, env, now }) => snapshot({ repoRoot: cwd, env, ...topicKindArgs(args), now: now() }),
   // verify는 검사를 마치면 종료 코드 0이고 결과(ok·class)는 JSON으로 낸다. 인자·입력 오류만 비-0
   verify: (args, { cwd }) => verify({ repoRoot: cwd, args }),
+  reject: (args, { cwd, env, readStdin }) => reject({ repoRoot: cwd, env, args, readStdin }),
+  recover: (args, { cwd, env }) => recover({ repoRoot: cwd, env, args }),
 })
+
+// 결과 JSON의 ok:false를 종료 코드 1로 내는 하위 명령(verify는 판정 결과라 0)
+const EXIT_ON_NOT_OK = new Set(['reject', 'recover'])
 
 // 반환: 종료 코드. 출력은 write로 한 줄 JSON
 export function main(argv, {
   cwd = process.cwd(), env = process.env, now = () => new Date(), write = s => process.stdout.write(s),
+  readStdin = () => readFileSync(0, 'utf8'),
 } = {}) {
   const [subcommand, ...rest] = argv
   try {
     if (!Object.hasOwn(SUBCOMMANDS, subcommand)) {
       throw new GuardError(`unknown subcommand: ${subcommand}. Available: ${Object.keys(SUBCOMMANDS).join(', ')}`)
     }
-    const output = SUBCOMMANDS[subcommand](parseArgs(rest), { cwd, env, now })
-    write(`${JSON.stringify({ ok: true, ...output })}\n`)
-    return 0
+    const output = { ok: true, ...SUBCOMMANDS[subcommand](parseArgs(rest), { cwd, env, now, readStdin }) }
+    write(`${JSON.stringify(output)}\n`)
+    return output.ok === false && EXIT_ON_NOT_OK.has(subcommand) ? 1 : 0
   } catch (err) {
     const error = err instanceof GuardError ? err.message : `unexpected error: ${err.message}`
     write(`${JSON.stringify({ ok: false, error })}\n`)
