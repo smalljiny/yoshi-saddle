@@ -183,3 +183,126 @@ Approve?
 ```text
 Next: create the implementation plan with /flow-plan or /flow-plan {topic}.
 ```
+
+## EARLY_WARNING_TITLE
+
+```text
+Early warning: the spec review loop is not converging.
+```
+
+## EARLY_WARNING_COUNT
+
+```text
+- NOT READY reviews: {count} (more than 3)
+```
+
+## EARLY_WARNING_LINES
+
+```text
+- Spec lines: {current} (more than 1.5 times the baseline of {baseline})
+```
+
+## EARLY_WARNING_Q
+
+```text
+How should this NOT READY review be handled?
+```
+
+## EARLY_WARNING_HEADER
+
+```text
+Warning
+```
+
+## EARLY_WARNING_REWORK_LABEL
+
+```text
+Rework the spec
+```
+
+## EARLY_WARNING_REWORK_DESC
+
+```text
+Stop without applying the fixes, check how the spec is written, and rewrite it (state becomes spec:drafting)
+```
+
+## EARLY_WARNING_CONTINUE_LABEL
+
+```text
+Continue
+```
+
+## EARLY_WARNING_CONTINUE_DESC
+
+```text
+Classify, record, and apply this review's Required Fixes as usual
+```
+
+## EARLY_WARNING_STOP_LABEL
+
+```text
+Stop
+```
+
+## EARLY_WARNING_STOP_DESC
+
+```text
+Stop without applying the fixes; the state stays spec:reviewing and the next run asks again
+```
+
+## REJECT_FIX_Q
+
+```text
+Reject Required Fix {fix_id}?
+  Fix: {fix}
+  Reason: {reason}
+```
+
+## REJECT_FIX_HEADER
+
+```text
+Reject fix
+```
+
+## REJECT_FIX_REJECT_LABEL
+
+```text
+Reject
+```
+
+## REJECT_FIX_REJECT_DESC
+
+```text
+Record it as rejected with the reason and leave the targeted spec line unchanged
+```
+
+## REJECT_FIX_ACCEPT_LABEL
+
+```text
+Accept
+```
+
+## REJECT_FIX_ACCEPT_DESC
+
+```text
+Record it as accepted and apply the fix to the spec
+```
+
+## REWORK_STOPPED
+
+```text
+Stopped without applying the review. Rewrite the spec, then run /flow-spec again; a Reset is recorded before the next review request.
+```
+
+## REVIEW_STOPPED
+
+```text
+Stopped without applying the review for {topic}. The state stays spec:reviewing; run /flow-spec again to answer the early warning again.
+```
+
+## DECISIONS_INCOMPLETE
+
+```text
+The decision record for {topic} is incomplete. Missing: {missing}
+Fix spec-decisions.md in the topic folder directly (add the missing decision rows or Anchor blocks), then run /flow-spec again.
+```

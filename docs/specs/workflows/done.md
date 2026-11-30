@@ -40,6 +40,7 @@ docs/specs/<confirmed-name>.md               — 참조 문서 (git-tracked, /fl
 docs/_local/done/<topic>/                    — 계획 아티팩트 아카이브 (git-ignored)
   ├── spec.md                                  스펙 원본
   ├── spec-review-<yymmddhhmmss>.md            Codex 스펙 리뷰 (있는 만큼 전부)
+  ├── spec-decisions.md                        스펙 리뷰 지적별 결정 기록
   ├── plan-review-<yymmddhhmmss>.md            Codex 플랜 리뷰 (있는 만큼 전부)
   ├── review-report-<yymmddhhmmss>.md          /flow-review 리포트 (있는 만큼 전부)
   └── implementation-plan.md                   구현 계획
@@ -66,6 +67,7 @@ PR 수정이 필요한 경우 `/flow-pr` 재실행 또는 상태를 `docs:genera
 이동 대상 (존재하는 만큼만, 누락 시 조용히 skip — 재진입 안전):
 - `active/<topic>/spec.md` → `done/<topic>/spec.md`
 - `active/<topic>/spec-review-*.md` → `done/<topic>/` (패턴 매칭 전체)
+- `active/<topic>/spec-decisions.md` → `done/<topic>/spec-decisions.md`
 - `active/<topic>/plan-review-*.md` → `done/<topic>/` (패턴 매칭 전체)
 - `active/<topic>/review-report-*.md` → `done/<topic>/` (패턴 매칭 전체)
 - `active/<topic>/implementation-plan.md` → `done/<topic>/implementation-plan.md`

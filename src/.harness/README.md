@@ -28,6 +28,7 @@ Claude Code와 Codex가 공유하는 인프라 디렉토리다.
 |------|----------|----------|
 | `spec.md` | Claude brainstorming + `/flow-spec` | Codex `spec-review` |
 | `spec-review.md` | Codex `spec-review` | Claude `/flow-spec`, `/flow-plan` |
+| `spec-decisions.md` | Claude `/flow-spec` | Codex `spec-review`, Claude `/flow-spec` |
 | `implementation-plan.md` | Claude `planner` + `/flow-plan` | Codex `plan-review`, Claude `/flow-impl` |
 | `plan-review.md` | Codex `plan-review` | Claude `/flow-impl` |
 | `review-report.md` | Claude `/flow-review` | Claude `/flow-done` |
