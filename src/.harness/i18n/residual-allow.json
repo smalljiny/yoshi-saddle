@@ -45,6 +45,7 @@
   {"file": ".claude/skills/adapter-review-cli/SKILL.md", "text": "spec-review 스킬로 <spec>를 리뷰해줘", "reason": "instructions-en: X1"},
   {"file": ".claude/skills/adapter-review-cli/SKILL.md", "text": "plan-review 스킬로 <plan>를 리뷰해줘", "reason": "instructions-en: X1"},
   {"file": ".claude/skills/adapter-review-cli/SKILL.md", "text": "보고서를 <pending>에 쓰고, 상태는 호출자가 기록한다.", "reason": "consumer-parsed format token"},
+  {"file": ".claude/skills/adapter-review-cli/SKILL.md", "text": "셸 명령은 스킬이 지정한 명령만 한 번에 하나씩 실행하고 &&·;·|·||·$(…)로 잇거나 다른 명령을 덧붙이지 않으며, 파일 목록 확인과 읽기는 파일 도구로 하되 파일 도구가 없으면 스킬의 grep 명령을 쓰고 ls·cat은 쓰지 않는다.", "reason": "instructions-en: X1"},
   {"file": ".claude/skills/adapter-dependency-analysis/SKILL.md", "text": "1. 프로젝트 루트에 package.json 존재 여부 확인", "reason": "instructions-en: X2"},
   {"file": ".claude/skills/adapter-dependency-analysis/SKILL.md", "text": "→ 존재: stack-knip + stack-dependency-cruiser 로드", "reason": "instructions-en: X2"},
   {"file": ".claude/skills/adapter-dependency-analysis/SKILL.md", "text": "→ 미존재: 스킵 (에러 없이 종료) — Python, Go 등 비JS/TS 프로젝트", "reason": "instructions-en: X2"},

@@ -1,5 +1,5 @@
 ---
-version: 20
+version: 23
 name: adapter-review-cli
 description: Run one spec-review or plan-review round with the engine selected by `config.review.engine` (codex, antigravity, or claude), verify the result with `review-guard.js`, and publish only a verified report ("Run Review"); or build the engine's manual review command ("Manual Command"). Callers name one of these two sections with a topic and a kind. Loop control is owned by the calling command, not this skill.
 origin: harness
@@ -68,10 +68,11 @@ Prompt templates. Replace `<spec>`, `<plan>`, and `<pending>` with the values th
 spec-review 스킬로 <spec>를 리뷰해줘
 plan-review 스킬로 <plan>를 리뷰해줘
 보고서를 <pending>에 쓰고, 상태는 호출자가 기록한다.
+셸 명령은 스킬이 지정한 명령만 한 번에 하나씩 실행하고 &&·;·|·||·$(…)로 잇거나 다른 명령을 덧붙이지 않으며, 파일 목록 확인과 읽기는 파일 도구로 하되 파일 도구가 없으면 스킬의 grep 명령을 쓰고 ls·cat은 쓰지 않는다.
 ```
 
 - `<prompt>` (manual): line 1 for kind `spec`, line 2 for kind `plan`. `<spec>` and `<plan>` are the registered strings from Path Check.
-- `<auto prompt>` (automatic): `<prompt>`, then `. `, then line 3 with `<pending>` = `pendingPath` from the snapshot. Line 3 carries the fixed sentence that puts the review skill in caller-record mode; keep it character for character.
+- `<auto prompt>` (automatic): `<prompt>`, then `. `, then line 3 with `<pending>` = `pendingPath` from the snapshot, then ` `, then line 4. Line 3 carries the fixed sentence that puts the review skill in caller-record mode; keep it character for character. Line 4 tells the engine to run only the skill's shell commands, each alone, and to list and read files with file tools, or with the skill's `grep` forms when it has none; keep it character for character.
 
 ## Path Check
 

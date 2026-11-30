@@ -1,5 +1,5 @@
 ---
-version: 8
+version: 11
 name: plan-review
 description: >-
   Review an implementation plan against an 8-point quality gate. Resolves plan
@@ -35,6 +35,10 @@ In **manual** mode, run every step as written, including "Report naming" and the
 
 Both modes use the same checks, decision rules, and report format, and both name the report by the reserved-name rule in "Report naming": in caller-record mode the caller has already applied it to the given path; in manual mode apply it yourself in step 4.
 
+## Shell commands
+
+This applies in both modes. Run each shell command this skill names as one shell call on its own, exactly as written with its placeholders filled in; a code block that lists several commands is several calls. Do not join commands with unquoted `&&`, `;`, `|`, `||`, or `$(…)`, and do not add any other command (such as `echo`, `ls`, or `cat`) before, after, or around it. Characters inside a quoted argument belong to that one command and are allowed: the answer-required check's quoted pattern `'## (<ID1>|<ID2>|...)'` contains `|` and still runs as one command, and a `\` line continuation inside one command keeps it one command. Run no shell command that this skill does not name; in particular, run no `ls`, `find`, `cat`, `head`, `echo`, `test`, or `pwd`. To read a file, use the file-reading tool; when you have no file-reading tool, run `grep -n '' <file>`, one call per file (each output line is `<line number>:<text>`). To list a directory or find files (for example the review reports in `<dirname(plan)>`), use the file-listing or file-search tool; when you have neither, run `grep -R -l --include='<pattern>' '' <dir>` (for example `--include='plan-review-*.md'`) and keep only paths directly in `<dir>` (an empty file is not listed). These two `grep` forms are commands this skill names.
+
 ## Language and messages
 
 Before the first user-facing message, run `node .harness/scripts/lang.js resolve --kind=conversation` once.
@@ -63,7 +67,7 @@ Evaluate all 8 mandatory checks against the corresponding spec and produce a rev
 
 Resolve the plan path using the first matching source:
 
-1. **Explicit argument** — user provides the path directly:
+1. **Explicit argument** — user provides the path directly. User invocation example (do not run):
    ```
    codex "plan-review 스킬로 docs/_local/active/<topic>/implementation-plan.md를 리뷰해줘"
    ```
