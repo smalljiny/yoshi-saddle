@@ -502,6 +502,12 @@ Done:
 [kept] config.docs.sourceFilter existing value kept
 ```
 
+## SOURCEFILTER_MIGRATED
+
+```text
+[migrated] config.docs.sourceFilter .codex/ → .agents/ = {value}
+```
+
 ## SOURCEFILTER_DETECT_FAILED
 
 ```text
