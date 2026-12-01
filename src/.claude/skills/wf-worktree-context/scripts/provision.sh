@@ -87,6 +87,39 @@ else
   echo "[1] worktree added (base=$BASE)"
 fi
 
+# --- 1b. 하네스 원본 저장소면 worktree 안에서 self-sync (링크 주입 전) ---
+# worktree 가 자기 src/(base 기준)에서 하네스 실파일을 만들어 main 의 미병합 변경과 분리한다.
+# 링크가 남은 worktree 에서 self-sync 하면 링크를 거쳐 main 을 덮어쓰므로 멈춘다.
+# 완료 표식은 worktree git 디렉토리(작업 트리 밖)에 두어 재실행을 멱등으로 만든다.
+if [ -f "$WT/scripts/deploy-harness.sh" ] && [ -d "$WT/src/.claude" ]; then
+  MARKER="$(git -C "$WT" rev-parse --absolute-git-dir)/provision-self-sync.done"
+  LINKED=""
+  for item in .claude .agents .harness AGENTS.md CLAUDE.md; do
+    if [ -L "$WT/$item" ]; then LINKED="$LINKED $item"; fi
+  done
+  if [ -n "$LINKED" ]; then
+    echo "[1b] symlink found:$LINKED — run teardown, then provision again" >&2
+    exit 1
+  elif [ -f "$MARKER" ]; then
+    echo "[1b] self-sync marker exists — skip"
+  else
+    bash "$WT/scripts/deploy-harness.sh" --no-backup
+    # self-sync 가 덮어쓴 추적 파일 CLAUDE.md 를 HEAD 내용으로 되돌린다(인덱스 포함).
+    if git -C "$WT" cat-file -e HEAD:CLAUDE.md 2>/dev/null; then
+      git -C "$WT" checkout HEAD -- CLAUDE.md
+    fi
+    # src/ 에 없는 로컬 권한 설정은 main 에서 복사한다(파일·링크 모두 먼저 지움).
+    if [ -f "$MAIN/.claude/settings.local.json" ]; then
+      rm -f "$WT/.claude/settings.local.json"
+      cp "$MAIN/.claude/settings.local.json" "$WT/.claude/settings.local.json"
+    fi
+    : > "$MARKER"
+    echo "[1b] self-sync done"
+  fi
+else
+  echo "[1b] not a harness source repo — skip"
+fi
+
 # --- 2. symlink 주입 (abs→main): 큰 공유 툴링. 읽기 전용/cwd 기준이라 안전 ---
 # git-tracked 항목은 worktree add 가 이미 체크아웃 → 아래 존재 검사가 자동 skip.
 # main 에 없는 항목도 self-skip. 실제 주입분만 INJECTED 에 모은다.
