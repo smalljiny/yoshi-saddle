@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: flow-worktree
 description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session (start), or sync-back documents and remove the worktree (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, completion gate, and main dev-context reconciliation.
 origin: harness
@@ -17,7 +17,7 @@ user-invocable: true
 ```
 /flow-worktree <topic>                        (start) 프로비저닝 + 오른쪽 새 pane 에 세션 기동
 /flow-worktree <topic> --surface <ref>        start — 기존 surface(예: surface:71)에 기동
-/flow-worktree <topic> --base <branch>        start — worktree base 브랜치(기본 develop)
+/flow-worktree <topic> --base <branch>        start — worktree base 브랜치(생략 시 config.git.baseBranch, 없으면 develop)
 
 /flow-worktree teardown <topic>               문서 sync-back + worktree 제거 + main dev-context 정합화
 /flow-worktree teardown <topic> --delete-branch   + 머지된 feature/<topic> 브랜치 삭제
@@ -61,15 +61,44 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=status
 
 ### S3. 프로비저닝 — wf-worktree-context 위임
 
-Load `.claude/skills/wf-worktree-context/SKILL.md` and follow its Procedure — Provision (Step 1 전제 확인 → Step 2 `provision.sh <topic>` → Step 3 검증). `--base` 인자가 주어졌으면 `provision.sh <topic> --base <branch>` 로 전달한다.
+Load `.claude/skills/wf-worktree-context/SKILL.md` and follow its Procedure — Provision Step 1(전제 확인)과 Step 3(검증). Step 2 의 실행은 아래 호출 한 번으로 대신한다 — `provision.sh` 를 두 번 실행하지 않는다.
 
-provision 출력 마지막 줄에서 worktree 경로를 잡는다:
+`provision.sh` 를 한 번만 실행한다. `--base <branch>` 가 주어졌으면 같은 호출 끝에 `--base '<branch>'`(작은따옴표로 감싼 값)를 붙이고, 주어지지 않았으면 붙이지 않는다(그때 base 는 `wf-worktree-context` 의 base 순서로 스크립트가 정한다).
+
+아래 블록을 Bash 호출 한 번으로 실행한다. 셸 변수는 다음 Bash 호출로 이어지지 않으므로 실행·로그 읽기·로그 삭제를 이 호출 안에서 끝낸다. 표준 출력과 표준 오류는 `mktemp` 로 만든 로그 파일 하나에 받고, 종료 코드는 따로 저장한다. 실행이나 검증이 실패하면 블록이 로그 전문을 출력한 뒤 지운다:
+
 ```bash
-bash .claude/skills/wf-worktree-context/scripts/provision.sh <topic> 2>&1 | tee /tmp/flow-worktree-provision.log
-WT=$(grep -oE 'provisioned: .*$' /tmp/flow-worktree-provision.log | sed 's/^provisioned: //')
+LOG="$(mktemp)"
+if bash .claude/skills/wf-worktree-context/scripts/provision.sh <topic> >"$LOG" 2>&1; then RC=0; else RC=$?; fi
+WT=$(sed -n 's/^\[wf-worktree-context\] provisioned: //p' "$LOG")
+BASE=$(sed -n 's/^\[wf-worktree-context\] base=\([^ ]*\) branch=.*/\1/p' "$LOG")
+PROBE=$(awk '/^=== isolation probe/{getline; print; exit}' "$LOG")
+STATUS=$(awk '/^=== worktree git status/{f=1; next} f && /^$/{exit} f{print}' "$LOG")
+printf 'RC=%s\nWT=%s\nBASE=%s\nPROBE=%s\n' "$RC" "$WT" "$BASE" "$PROBE"
+printf 'STATUS_BEGIN\n%s\nSTATUS_END\n' "$STATUS"
+if [ "$RC" -ne 0 ] || [ "$PROBE" != "<topic>" ] || [ -n "$STATUS" ]; then
+  printf '=== provision log ===\n'
+  cat "$LOG"
+fi
+rm -f "$LOG"
 ```
 
-검증 두 줄을 확인한다 — isolation probe 가 `<topic>` 로 나오고 git status 가 clean 이면 통과. 둘 중 하나라도 어긋나면 provision 출력을 그대로 보여주고 중단한다(cmux 기동으로 넘어가지 않는다).
+블록이 로그에서 읽는 값. 두 줄 형식은 `provision.sh` 의 실제 출력이다:
+
+- `WT`: `[wf-worktree-context] provisioned: <path>` 줄의 `<path>`
+- `BASE`: `[wf-worktree-context] base=<value> branch=<branch>` 줄의 `<value>`
+- `PROBE`(격리 확인 값): `=== isolation probe` 줄 바로 다음 줄
+- `STATUS`(git status 출력): `=== worktree git status` 줄 다음부터 첫 빈 줄 앞까지
+
+출력된 값으로 판정한다. 첫 일치 행을 적용한다:
+
+| 상태 | 동작 |
+|---|---|
+| `RC` 가 0 이 아님 (실행 실패) | 블록이 출력한 로그를 그대로 보여 주고 중단한다(로그는 블록이 지웠다). S4 로 넘어가지 않는다 |
+| `RC` 가 0 이고, `PROBE` 가 `<topic>` 과 다르거나 `STATUS_BEGIN`·`STATUS_END` 사이가 비어 있지 않음 (검증 실패) | 블록이 출력한 로그를 그대로 보여 주고 S4 전에 중단한다(로그는 블록이 지웠다) |
+| `RC` 가 0 이고, `PROBE` 가 `<topic>` 이며 `STATUS_BEGIN`·`STATUS_END` 사이가 비어 있음 (검증 통과) | S4 로 간다. 이후 단계의 `$WT` 와 S6 의 `BASE` 에는 블록이 출력한 값을 그대로 넣는다 |
+
+검증 통과 조건(격리 확인 값이 대상 토픽, git status clean)은 `wf-worktree-context` Step 3 의 통과 조건과 같다.
 
 ### S4. 대상 surface 해석
 
@@ -102,7 +131,7 @@ cmux send --surface <TARGET> "cd $WT && claude
 
 ### S6. 보고
 
-{{msg:READY}}를 출력한다. `{wt}`는 worktree 경로(`WT`), `{topic}`은 토픽, `{branch}`는 base 브랜치, `{target}`은 세션을 띄운 surface ref(`TARGET`)다.
+{{msg:READY}}를 출력한다. `{wt}`는 worktree 경로(`WT`), `{topic}`은 토픽, `{branch}`는 S3 이 로그에서 읽은 `BASE`(이번 호출의 요청 base), `{target}`은 세션을 띄운 surface ref(`TARGET`)다. 이미 있는 worktree 를 다시 프로비저닝한 호출이면 `{branch}`는 처음 만들 때 쓴 base 와 다를 수 있다.
 
 **수동 폴백**(cmux 불가 시 — provision 은 이미 성공): {{msg:READY_MANUAL}}을 출력한다 (`{wt}`는 worktree 경로).
 
@@ -136,19 +165,21 @@ worktree 디렉토리(`$WT`)가 없으면 {{msg:WT_MISSING}}을 출력하고 중
 
 ### T3. 브랜치 머지 확인
 
-`feature/<topic>` 가 base(기본 develop)에 머지됐는지 확인한다. remote 반영을 위해 먼저 fetch 한다:
+`feature/<topic>` 가 base 에 머지됐는지 확인한다. base 는 main 상태 파일의 `config.git.baseBranch` 값이고, 읽기가 실패하거나 출력이 비면 develop 이다. remote 반영을 위해 먼저 fetch 한다:
 
 ```bash
-git -C "$MAIN" fetch --quiet origin develop 2>/dev/null || true
-if git -C "$MAIN" merge-base --is-ancestor "feature/<topic>" "origin/develop" 2>/dev/null \
-   || git -C "$MAIN" merge-base --is-ancestor "feature/<topic>" "develop" 2>/dev/null; then
+BASE="$(DEV_CONTEXT_PATH="$MAIN/docs/_local/dev-context.json" node "$MAIN/.harness/scripts/dev-context.js" read --field=config.git.baseBranch 2>/dev/null || true)"
+[ -n "$BASE" ] || BASE="develop"
+git -C "$MAIN" fetch --quiet origin "$BASE" 2>/dev/null || true
+if git -C "$MAIN" merge-base --is-ancestor "feature/<topic>" "origin/$BASE" 2>/dev/null \
+   || git -C "$MAIN" merge-base --is-ancestor "feature/<topic>" "$BASE" 2>/dev/null; then
   MERGED=1
 else
   MERGED=""
 fi
 ```
 
-미머지(`MERGED` 비어 있음)면 {{msg:NOT_MERGED_WARN}}으로 경고한다 (`{topic}`은 토픽) — worktree 제거는 진행(브랜치가 커밋을 보존)하되 브랜치는 삭제하지 않는다.
+미머지(`MERGED` 비어 있음)면 {{msg:NOT_MERGED_WARN}}으로 경고한다 (`{topic}`은 토픽, `{base}`는 위에서 정한 `BASE` 값) — worktree 제거는 진행(브랜치가 커밋을 보존)하되 브랜치는 삭제하지 않는다.
 
 ### T4. sync-back + 제거 — wf-worktree-context 위임
 

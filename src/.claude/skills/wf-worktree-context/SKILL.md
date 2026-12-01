@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 name: wf-worktree-context
 description: Provision an isolated sibling git worktree for a confirmed topic and inject the git-untracked harness context (shared tooling symlinks, .harness copy, per-worktree docs/_local, spec/plan handoff copy, env, dev-context isolation), then tear it down with a docs/_local/done sync-back. Use when a topic moves to worktree-rooted implementation so /flow-* runs isolated from the main hub's dev-context, or when removing such a worktree. Not for browser/cmux control — pane targeting stays with the caller.
 origin: harness
@@ -27,15 +27,16 @@ Boundary: 이 스킬은 worktree 프로비저닝·teardown 만 한다. `git work
 
 | 대상 | 방식 | 근거 |
 |------|------|------|
+| `.claude`·`.agents`·`.harness`·`AGENTS.md` (하네스 원본 저장소일 때만 — `scripts/deploy-harness.sh` 파일과 `src/.claude` 디렉토리가 함께 있음) | 1b: worktree 안 self-sync(`deploy-harness.sh --no-backup`) → `CLAUDE.md` 가 HEAD 에 있으면 HEAD 내용으로 복원 → main `.claude/settings.local.json` 복사 → 완료 표식 `<git-dir>/provision-self-sync.done` | worktree 가 자기 `src/`(base 기준)에서 하네스 실파일을 만들어 main 의 미병합 변경과 분리한다. 링크를 거친 main 덮어쓰기를 막는다. 다섯 항목(`.claude`·`.agents`·`.harness`·`AGENTS.md`·`CLAUDE.md`) 중 하나라도 링크면 teardown 뒤 다시 프로비저닝하라는 오류로 멈춘다. 표식이 있으면 건너뛴다(멱등). 1b 가 만든 항목은 아래 링크·복사 단계의 존재 검사가 skip 한다 |
 | `.claude`·`.codex`·`.agents`·`.mcp.json`·`AGENTS.md`·`CLAUDE.md`·`.serena` | symlink→main (자동) | 큰 공유 툴링. 읽기 전용/cwd 기준 경로라 symlink 안전. **자동 적응**: `git worktree add` 가 git-tracked 항목을 이미 체크아웃하므로, tracked 컨텍스트(예: 커밋된 `CLAUDE.md`)는 `link()` 의 존재 검사가 skip 하고 gitignored/absent 항목만 symlink 된다. main 에 없는 항목도 self-skip |
 | `.harness` | copy | 🔴blocker-2: `.harness/scripts/dev-context.js` 가 `join(__dirname, '../../docs/_local/dev-context.json')` 로 경로 계산 → symlink 면 node 가 `__dirname` 을 main 으로 해석해 worktree 실행이 main dev-context 를 읽어 격리 붕괴. copy 면 실경로. tracked 면 worktree add 가 실파일로 제공 → skip |
 | `.secrets` | copy | 값 변경 격리. never-tracked → 있으면 copy(멱등·guard) |
 | `docs/_local/{backlog,active,done}` | per-worktree 실디렉토리 | 🔴blocker-1: codex `workspace-write` 샌드박스가 worktree 밖으로 나가는 symlink 쓰기를 차단. plan-review·adversarial 산출물을 여기 씀 |
 | `docs/_local/<stage>/<topic>/` (spec·spec-review·plan…) | copy 핸드오프 | docs/_local 이 symlink 가 아니라 main→worktree copy. 토픽이 있는 stage 자동 탐지 |
-| `docs/_local/dev-context.json` | per-worktree | flow 상태 격리. main 사본으로 init(상대경로 그대로 해석). main 에 없으면(`/flow-spec` 전) skip + WARN |
+| `docs/_local/dev-context.json` | per-worktree | flow 상태 격리. main 사본으로 init(상대경로 그대로 해석). main 에 없으면(`/flow-spec` 전) skip + WARN. `current_topic` 은 실행마다 대상 토픽으로 쓴다. 모든 `dev-context.js` 호출은 `DEV_CONTEXT_PATH` 로 상태 파일을 고정한다 |
 | `node_modules` | 재생성 | `pnpm install`. `package.json` 없으면 skip |
 
-- **base = `develop`** (기본). 배치는 `<repo>.worktrees/<topic>`, 브랜치 `feature/<topic>`. base 브랜치가 없으면 `--base <branch>` 로 지정한다(스크립트가 `rev-parse --verify` 로 선체크).
+- **base**: `--base` → main 상태 파일의 `config.git.baseBranch` → develop 순서로 정한다. 배치는 `<repo>.worktrees/<topic>`, 브랜치 `feature/<topic>`. base 브랜치가 없으면 `--base <branch>` 로 지정한다(스크립트가 `rev-parse --verify` 로 선체크).
 - **git status 누출**: 공용 `$MAIN/.git/info/exclude`(브랜치 독립·전 worktree 적용)에 **실제 주입한 항목만** slash-less 로 등록해 `?? .claude` 노출을 막는다. 커밋된 `.gitignore` 상태와 무관하게 동작한다. tracked 항목은 주입되지 않으므로 exclude 에도 들어가지 않는다(정상 변경이 exclude 로 가려지는 사고 없음). `provision.sh` 가 멱등 보장.
 
 ## Procedure — Provision
@@ -55,10 +56,10 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=status
 
 ```bash
 bash .claude/skills/wf-worktree-context/scripts/provision.sh <topic>
-# 옵션: --base <branch>(기본 develop) --main <path>
+# 옵션: --base <branch>(생략 시 config.git.baseBranch, 없으면 develop) --main <path>
 ```
 
-스크립트가 수행: worktree 생성 → symlink/copy 주입(tracked 자동 skip) → 토픽 산출물+dev-context 핸드오프 → 공용 exclude 보정(주입분만) → `pnpm install`(package.json 있으면) → 알려진 stale lockfile drift revert → 격리 프로브+git status 출력.
+스크립트가 수행: worktree 생성 → 하네스 원본 저장소면 1b self-sync → symlink/copy 주입(tracked 자동 skip) → 토픽 산출물+dev-context 핸드오프와 `current_topic` 기록 → 공용 exclude 보정(주입분만) → `pnpm install`(package.json 있으면) → 알려진 stale lockfile drift revert → 격리 프로브+git status 출력.
 
 ### Step 3 — 검증
 
