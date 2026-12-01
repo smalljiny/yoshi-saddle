@@ -9,6 +9,7 @@
 # 배포 대상 형태(src/ 없음, 무시되는 .claude·.harness):
 #   (C) config.git.baseBranch=integ, --base 생략   → base=integ, .claude 링크, .harness 복사본,
 #                                                    격리 확인이 대상 토픽, main current_topic 불변
+#   (C2) C 뒤 worktree .harness 를 main 링크로 바꿔 재실행 → 격리 확인이 main current_topic(blocker-2 검출)
 #   (D) config.git.baseBranch 없음                 → base=develop
 #   (E) config.git.baseBranch=integ, --base other-branch → base=other-branch
 #   (L) 토픽 이름 null                              → 종료 코드 2, worktree 디렉토리 없음
@@ -133,6 +134,14 @@ check "C .claude is a symlink to main" link_to "$WT/.claude" "$FIX/.claude"
 check "C .harness is a real directory" real_dir "$WT/.harness"
 check "C isolation probe is the target topic" probe_is "$WORK/c/out" "$TOPIC"
 check "C main current_topic unchanged" main_topic_is "$FIX" other
+
+# --- (C2) C 뒤 worktree .harness 를 main 링크로 바꿔 재실행 (blocker-2 회귀 재현) ---
+# 격리 확인은 상태 파일을 지정하지 않으므로 링크를 거친 스크립트 위치가 main 상태 파일을 읽어야 한다.
+rm -rf "$WT/.harness"
+ln -s "$FIX/.harness" "$WT/.harness"
+run_prov "$WORK/c2/out" "$TOPIC" "$FIX"
+check "C2 exit code 0" rc_is "$WORK/c2/out" 0
+check "C2 isolation probe exposes main state through the .harness link" probe_is "$WORK/c2/out" other
 
 # --- (D) config.git.baseBranch 없음 → develop ---
 FIX="$WORK/d/repo"

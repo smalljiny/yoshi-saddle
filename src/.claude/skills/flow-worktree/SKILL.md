@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 name: flow-worktree
 description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session (start), or sync-back documents and remove the worktree (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, completion gate, and main dev-context reconciliation.
 origin: harness
@@ -46,7 +46,7 @@ Before printing each message, look its ID up in the catalog text you read. When 
 node .harness/scripts/dev-context.js read --field=current_topic
 ```
 
-토픽 이름이 `^[a-zA-Z0-9_-]+$` 에 맞지 않으면 {{msg:common:INVALID_TOPIC_NAME}}을 출력하고 중단한다.
+토픽 이름이 `^[a-zA-Z0-9_-]+$` 에 맞지 않으면 {{msg:common:INVALID_TOPIC_NAME}}을 출력하고 중단한다. 이름이 `-` 로 시작하거나 `null` 이면(`provision.sh` 가 거부하는 이름) 같은 메시지를 출력하고, 그 이유(옵션처럼 보이는 이름, 또는 상태 파일에 JSON null 로 저장되는 예약어)를 대화 언어로 덧붙인 뒤 중단한다.
 
 ### S2. Gate — 확정 단계 확인
 
@@ -175,14 +175,25 @@ worktree 디렉토리(`$WT`)가 없으면 {{msg:WT_MISSING}}을 출력하고 중
 MAIN="$(git rev-parse --show-toplevel)"
 BASE="$(DEV_CONTEXT_PATH="$MAIN/docs/_local/dev-context.json" node "$MAIN/.harness/scripts/dev-context.js" read --field=config.git.baseBranch 2>/dev/null || true)"
 [ -n "$BASE" ] || BASE="develop"
-git -C "$MAIN" fetch --quiet origin "$BASE" 2>/dev/null || true
-if git -C "$MAIN" merge-base --is-ancestor "feature/<topic>" "origin/$BASE" 2>/dev/null \
-   || git -C "$MAIN" merge-base --is-ancestor "feature/<topic>" "$BASE" 2>/dev/null; then
-  MERGED=1
+case "$BASE" in
+  -*|*[!A-Za-z0-9._/-]*) BASE_OK="" ;;
+  *) BASE_OK=1 ;;
+esac
+if [ -z "$BASE_OK" ]; then
+  printf 'BASE_INVALID=%s\n' "$BASE"
 else
-  MERGED=""
+  git -C "$MAIN" fetch --quiet origin "$BASE" 2>/dev/null || true
+  if git -C "$MAIN" merge-base --is-ancestor "feature/<topic>" "origin/$BASE" 2>/dev/null \
+     || git -C "$MAIN" merge-base --is-ancestor "feature/<topic>" "$BASE" 2>/dev/null; then
+    MERGED=1
+  else
+    MERGED=""
+  fi
+  printf 'BASE=%s\nMERGED=%s\n' "$BASE" "$MERGED"
 fi
 ```
+
+출력에 `BASE_INVALID=` 줄이 있으면 base 값이 `^[A-Za-z0-9._/-]+$` 에 맞지 않거나 `-` 로 시작하는 것이다. 이때 git 명령은 실행되지 않았다. T4 전에 중단하고, 그 이유와 `config.git.baseBranch` 를 고친 뒤 다시 실행하라는 안내를 대화 언어로 알린다. 그 밖에는 출력의 `BASE`·`MERGED` 값을 이후 단계에 쓴다.
 
 미머지(`MERGED` 비어 있음)면 {{msg:NOT_MERGED_WARN}}으로 경고한다 (`{topic}`은 토픽, `{base}`는 위에서 정한 `BASE` 값) — worktree 제거는 진행(브랜치가 커밋을 보존)하되 브랜치는 삭제하지 않는다.
 

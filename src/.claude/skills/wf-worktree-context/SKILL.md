@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: wf-worktree-context
 description: Provision an isolated sibling git worktree for a confirmed topic and inject the git-untracked harness context (shared tooling symlinks, .harness copy, per-worktree docs/_local, spec/plan handoff copy, env, dev-context isolation), then tear it down with a docs/_local/done sync-back. Use when a topic moves to worktree-rooted implementation so /flow-* runs isolated from the main hub's dev-context, or when removing such a worktree. Not for browser/cmux control — pane targeting stays with the caller.
 origin: harness
@@ -33,7 +33,7 @@ Boundary: 이 스킬은 worktree 프로비저닝·teardown 만 한다. `git work
 | `.secrets` | copy | 값 변경 격리. never-tracked → 있으면 copy(멱등·guard) |
 | `docs/_local/{backlog,active,done}` | per-worktree 실디렉토리 | 🔴blocker-1: codex `workspace-write` 샌드박스가 worktree 밖으로 나가는 symlink 쓰기를 차단. plan-review·adversarial 산출물을 여기 씀 |
 | `docs/_local/<stage>/<topic>/` (spec·spec-review·plan…) | copy 핸드오프 | docs/_local 이 symlink 가 아니라 main→worktree copy. 토픽이 있는 stage 자동 탐지 |
-| `docs/_local/dev-context.json` | per-worktree | flow 상태 격리. main 사본으로 init(상대경로 그대로 해석). main 에 없으면(`/flow-spec` 전) skip + WARN. `current_topic` 은 실행마다 대상 토픽으로 쓴다. 모든 `dev-context.js` 호출은 `DEV_CONTEXT_PATH` 로 상태 파일을 고정한다 |
+| `docs/_local/dev-context.json` | per-worktree | flow 상태 격리. main 사본으로 init(상대경로 그대로 해석). main 에 없으면(`/flow-spec` 전) skip + WARN. `current_topic` 은 실행마다 대상 토픽으로 쓴다. base 읽기와 `current_topic` 쓰기는 `DEV_CONTEXT_PATH` 로 상태 파일을 고정한다. 격리 프로브만 이 변수를 지우고 스크립트 위치로 상태 파일을 찾는다(blocker-2 회귀 검출) |
 | `node_modules` | 재생성 | `pnpm install`. `package.json` 없으면 skip |
 
 - **base**: `--base` → main 상태 파일의 `config.git.baseBranch` → develop 순서로 정한다. 배치는 `<repo>.worktrees/<topic>`, 브랜치 `feature/<topic>`. base 브랜치가 없으면 `--base <branch>` 로 지정한다(스크립트가 `rev-parse --verify` 로 선체크).
@@ -65,7 +65,7 @@ bash .claude/skills/wf-worktree-context/scripts/provision.sh <topic>
 
 스크립트 말미 출력 두 줄을 확인한다.
 
-- isolation probe: `current_topic` 이 대상 토픽으로 나오면 blocker-2 격리 정상(worktree 가 자신의 dev-context 를 읽음).
+- isolation probe: `current_topic` 이 대상 토픽으로 나오면 blocker-2 격리 정상(worktree 의 `.harness` 가 자신의 dev-context 를 읽음). 프로브는 `DEV_CONTEXT_PATH` 를 지우고 실행하므로, `.harness` 가 main 링크면 main 의 `current_topic` 이 나와 실패한다.
 - git status: **clean** 이면 통과. `?? .claude` 등이 보이면 공용 exclude 보정 실패 — `.git/info/exclude` 에 slash-less 항목 확인.
 
 ### Step 4 — worktree-rooted 세션 기동 (호출자)

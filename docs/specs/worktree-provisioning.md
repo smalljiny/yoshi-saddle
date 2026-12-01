@@ -59,13 +59,13 @@ src/.claude/skills/flow-worktree/
 
 ### 상태 파일 고정
 
-`dev-context.js`는 환경 변수 `DEV_CONTEXT_PATH`를 스크립트 위치보다 먼저 쓴다. `provision.sh`의 세 호출은 호출마다 이 변수를 직접 지정한다. 그래서 상위 환경에 다른 값이 있어도 아래 파일만 읽고 쓴다.
+`dev-context.js`는 환경 변수 `DEV_CONTEXT_PATH`를 스크립트 위치보다 먼저 쓴다. `provision.sh`의 base 읽기와 `current_topic` 쓰기는 호출마다 이 변수를 직접 지정한다. 그래서 상위 환경에 다른 값이 있어도 아래 파일만 읽고 쓴다. 격리 확인은 반대로 이 변수를 지우고(`env -u DEV_CONTEXT_PATH`) 실행해, 스크립트 위치로 상태 파일을 찾게 한다. worktree의 `.harness`가 main을 가리키는 링크면 main의 `current_topic`이 출력되어 격리 붕괴(blocker-2)가 드러난다.
 
 | 호출 | 상태 파일 |
 |---|---|
 | base 읽기 | `$MAIN/docs/_local/dev-context.json` |
 | `current_topic` 쓰기 (5단계) | `$WT/docs/_local/dev-context.json` |
-| 격리 확인 (9단계) | `$WT/docs/_local/dev-context.json` |
+| 격리 확인 (9단계) | 지정 없음 — `$WT/.harness/scripts/dev-context.js` 위치 기준(정상이면 `$WT/docs/_local/dev-context.json`) |
 
 5단계 쓰기는 최상위 `current_topic`과 `updatedAt`만 바꾼다. 토픽의 `phase`·`status`와 `config`는 그대로다. 쓰기가 실패하면 스크립트가 종료하고, 다시 실행하면 쓰기를 다시 한다.
 
@@ -86,7 +86,9 @@ src/.claude/skills/flow-worktree/
 
 순서 중 하나가 실패하면 표식 없이 종료하고, 다음 실행이 순서 1부터 다시 한다. 1b가 만든 항목은 2·3단계의 존재 검사가 건너뛰므로, 공용 exclude에 새로 등록되지 않는다.
 
-### flow-worktree start (S3·S6)
+### flow-worktree start (S1·S3·S6)
+
+S1은 토픽 이름이 `^[a-zA-Z0-9_-]+$`에 맞지 않거나, `-`로 시작하거나, `null`이면 `INVALID_TOPIC_NAME`을 출력하고 중단한다. `provision.sh`와 같은 규칙이라 S3 전에 막힌다.
 
 S3은 `--base` 값이 주어지면 `^[A-Za-z0-9._/-]+$`이고 `-`로 시작하지 않는지 먼저 확인한다. 그다음 `provision.sh`를 한 번 실행한다. 실행, `mktemp` 로그 읽기, 판정 값(`RC`·`WT`·`BASE`·`PROBE`·`STATUS`) 출력, 실패 시 로그 전문 출력, 로그 삭제를 Bash 호출 한 번으로 끝낸다.
 
@@ -100,7 +102,7 @@ S6의 `READY` 메시지에서 `{branch}`는 S3이 읽은 요청 base다. 이미 
 
 ### flow-worktree teardown (T3)
 
-T3은 블록 안에서 `MAIN`을 다시 정한다. 그다음 main 상태 파일의 `config.git.baseBranch`를 base로 읽는다. 읽기가 실패하거나 출력이 비면 `develop`이다. 이 값으로 `fetch origin "$BASE"`, `merge-base --is-ancestor ... "origin/$BASE"`, `"$BASE"`를 실행한다. 머지되지 않았으면 `NOT_MERGED_WARN`에 `{base}`로 같은 값을 넣어 경고하고, worktree는 제거하되 브랜치는 남긴다.
+T3은 블록 안에서 `MAIN`을 다시 정한다. 그다음 main 상태 파일의 `config.git.baseBranch`를 base로 읽는다. 읽기가 실패하거나 출력이 비면 `develop`이다. 이 값이 `^[A-Za-z0-9._/-]+$`에 맞지 않거나 `-`로 시작하면 git을 실행하지 않고 `BASE_INVALID=<값>`을 출력하며, T4 전에 중단한다. 맞으면 이 값으로 `fetch origin "$BASE"`, `merge-base --is-ancestor ... "origin/$BASE"`, `"$BASE"`를 실행하고 `BASE`·`MERGED` 값을 출력한다. 머지되지 않았으면 `NOT_MERGED_WARN`에 `{base}`로 같은 값을 넣어 경고하고, worktree는 제거하되 브랜치는 남긴다.
 
 ### 테스트
 
@@ -108,7 +110,7 @@ T3은 블록 안에서 `MAIN`을 다시 정한다. 그다음 main 상태 파일�
 
 | 픽스처 | 케이스 |
 |---|---|
-| 배포 대상 형태 | C(설정 base, 링크·복사본, 격리), D(`develop` 폴백), E(`--base` 우선), E2·E3(잘못된 base 거부), L(`null` 거부), L2(줄바꿈 토픽 거부) |
+| 배포 대상 형태 | C(설정 base, 링크·복사본, 격리), C2(`.harness` 링크 회귀를 격리 확인이 드러냄), D(`develop` 폴백), E(`--base` 우선), E2·E3(잘못된 base 거부), L(`null` 거부), L2(줄바꿈 토픽 거부) |
 | 하네스 원본 저장소 (이 저장소 HEAD의 `src/`·`scripts/`) | A(최초 프로비저닝), B(재실행 건너뜀), B2(기존 HEAD 유지), H(`DEV_CONTEXT_PATH` 미끼), I(`current_topic`만 갱신), F·J(링크 오류), G·G2(`settings.local.json` 교체), K·M(`CLAUDE.md` 추적 여부), N(표식 삭제 뒤 복원) |
 
 하네스 원본 저장소 케이스는 원본 저장소 밖에서 실행하면 SKIP한다.
@@ -119,5 +121,5 @@ T3은 블록 안에서 `MAIN`을 다시 정한다. 그다음 main 상태 파일�
 - `--base`로 지정한 브랜치의 `scripts/deploy-harness.sh`를 실행하므로, base는 신뢰하는 브랜치여야 한다.
 - 수정 전 `provision.sh`로 만든 worktree(하네스 링크가 남은 worktree)는 자동 변환하지 않는다. teardown 뒤 다시 프로비저닝한다.
 - 재실행 시 base는 요청 값을 출력할 뿐이고, 기존 worktree의 base와 비교하지 않는다.
-- teardown T3은 시작 때 쓴 `--base`가 아니라 설정값을 기준으로 머지 여부를 확인한다. 경고만 내고 제거를 막지 않는다.
+- teardown T3은 시작 때 쓴 `--base`가 아니라 설정값을 기준으로 머지 여부를 확인한다. 미머지는 경고만 내고 제거를 막지 않는다. 설정값이 base 규칙에 맞지 않으면 제거 전에 멈춘다.
 - 5단계 쓰기가 실패한 뒤 재실행하면, 이미 주입된 항목은 6단계 exclude 등록 대상에서 빠진다.

@@ -226,7 +226,9 @@ fi
 
 # --- 9. 격리 프로브 + git status 검증 ---
 echo "=== isolation probe (worktree .harness → worktree dev-context) ==="
-DEV_CONTEXT_PATH="$WT/docs/_local/dev-context.json" node "$WT/.harness/scripts/dev-context.js" read --field=current_topic || true
+# 상태 파일을 지정하지 않고 스크립트 위치(__dirname)로 찾게 해, .harness 가 main 링크가 된
+# blocker-2 회귀를 잡는다. 상위 환경의 DEV_CONTEXT_PATH 는 지워 다른 파일을 읽지 않게 한다.
+env -u DEV_CONTEXT_PATH node "$WT/.harness/scripts/dev-context.js" read --field=current_topic || true
 echo "=== worktree git status (expect clean) ==="
 git -C "$WT" status --short || true
 
