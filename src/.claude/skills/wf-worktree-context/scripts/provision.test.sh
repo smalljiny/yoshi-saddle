@@ -12,6 +12,9 @@
 #   (D) config.git.baseBranch 없음                 → base=develop
 #   (E) config.git.baseBranch=integ, --base other-branch → base=other-branch
 #   (L) 토픽 이름 null                              → 종료 코드 2, worktree 디렉토리 없음
+#   (L2) 개행이 든 토픽 이름                        → 종료 코드 2, worktree 디렉토리 없음
+#   (E2) --base 가 - 로 시작                         → 종료 코드 2, worktree 디렉토리 없음
+#   (E3) config.git.baseBranch 에 공백·따옴표         → 종료 코드 2, worktree 디렉토리 없음
 # 하네스 원본 저장소 형태(src/·scripts/ 커밋, 루트 하네스는 self-sync, config.git.baseBranch=integ,
 # main current_topic=other). 이 저장소 밖(배포 대상)에서 실행하면 SKIP 한다:
 #   (A)  최초 프로비저닝                 → 네 항목 실파일·base 의 src/ 내용, main 불변, 공용 exclude 불변,
@@ -157,6 +160,34 @@ run_prov "$WORK/l/out" null "$FIX"
 check "L exit code 2" rc_is "$WORK/l/out" 2
 check "L stderr has invalid topic name" stderr_has "$WORK/l/out" "invalid topic name"
 check "L no worktree directory" test ! -e "$(wt_of "$FIX" null)"
+
+# --- (L2) 개행이 든 토픽 이름: 첫 줄만 보면 유효한 이름 ---
+FIX="$WORK/l2/repo"
+make_deployed_fixture "$FIX" - other
+git -C "$FIX" branch develop
+NL_TOPIC="$(printf 'ok\nevil')"
+run_prov "$WORK/l2/out" "$NL_TOPIC" "$FIX"
+check "L2 exit code 2" rc_is "$WORK/l2/out" 2
+check "L2 stderr has invalid topic name" stderr_has "$WORK/l2/out" "invalid topic name"
+check "L2 no worktrees directory" test ! -e "$FIX.worktrees"
+
+# --- (E2) --base 가 옵션처럼 보이는 값 ---
+FIX="$WORK/e2/repo"
+make_deployed_fixture "$FIX" - other
+git -C "$FIX" branch develop
+run_prov "$WORK/e2/out" "$TOPIC" "$FIX" --base --orphan
+check "E2 exit code 2" rc_is "$WORK/e2/out" 2
+check "E2 stderr has invalid base branch" stderr_has "$WORK/e2/out" "invalid base branch"
+check "E2 no worktree directory" test ! -e "$(wt_of "$FIX" "$TOPIC")"
+
+# --- (E3) 설정의 base 값에 브랜치 이름에 없는 문자 ---
+FIX="$WORK/e3/repo"
+make_deployed_fixture "$FIX" "x'; touch pwned; '" other
+git -C "$FIX" branch develop
+run_prov "$WORK/e3/out" "$TOPIC" "$FIX"
+check "E3 exit code 2" rc_is "$WORK/e3/out" 2
+check "E3 stderr has invalid base branch" stderr_has "$WORK/e3/out" "invalid base branch"
+check "E3 no worktree directory" test ! -e "$(wt_of "$FIX" "$TOPIC")"
 
 # ===================== 하네스 원본 저장소 형태 =====================
 REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"

@@ -63,6 +63,8 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=status
 
 Load `.claude/skills/wf-worktree-context/SKILL.md` and follow its Procedure — Provision Step 1(전제 확인)과 Step 3(검증). Step 2 의 실행은 아래 호출 한 번으로 대신한다 — `provision.sh` 를 두 번 실행하지 않는다.
 
+`--base <branch>` 가 주어졌으면 실행 전에 값이 `^[A-Za-z0-9._/-]+$` 에 맞고 `-` 로 시작하지 않는지 확인한다. 맞지 않으면 실행하지 않고 중단하며, 그 이유를 대화 언어로 알린다.
+
 `provision.sh` 를 한 번만 실행한다. `--base <branch>` 가 주어졌으면 같은 호출 끝에 `--base '<branch>'`(작은따옴표로 감싼 값)를 붙이고, 주어지지 않았으면 붙이지 않는다(그때 base 는 `wf-worktree-context` 의 base 순서로 스크립트가 정한다).
 
 아래 블록을 Bash 호출 한 번으로 실행한다. 셸 변수는 다음 Bash 호출로 이어지지 않으므로 실행·로그 읽기·로그 삭제를 이 호출 안에서 끝낸다. 표준 출력과 표준 오류는 `mktemp` 로 만든 로그 파일 하나에 받고, 종료 코드는 따로 저장한다. 실행이나 검증이 실패하면 블록이 로그 전문을 출력한 뒤 지운다:
@@ -167,7 +169,10 @@ worktree 디렉토리(`$WT`)가 없으면 {{msg:WT_MISSING}}을 출력하고 중
 
 `feature/<topic>` 가 base 에 머지됐는지 확인한다. base 는 main 상태 파일의 `config.git.baseBranch` 값이고, 읽기가 실패하거나 출력이 비면 develop 이다. remote 반영을 위해 먼저 fetch 한다:
 
+이 블록은 T1 과 다른 Bash 호출에서 실행되므로 첫 줄에서 `MAIN` 을 다시 정한다:
+
 ```bash
+MAIN="$(git rev-parse --show-toplevel)"
 BASE="$(DEV_CONTEXT_PATH="$MAIN/docs/_local/dev-context.json" node "$MAIN/.harness/scripts/dev-context.js" read --field=config.git.baseBranch 2>/dev/null || true)"
 [ -n "$BASE" ] || BASE="develop"
 git -C "$MAIN" fetch --quiet origin "$BASE" 2>/dev/null || true

@@ -41,10 +41,12 @@ if [ -z "$TOPIC" ]; then
   echo "usage: provision.sh <topic> [--base <branch>] [--main <path>]" >&2
   exit 2
 fi
-if ! printf '%s' "$TOPIC" | grep -qE '^[A-Za-z0-9_-]+$'; then
-  echo "invalid topic name: $TOPIC (allowed: A-Za-z0-9_-)" >&2
-  exit 2
-fi
+# case 패턴은 값 전체를 본다(줄 단위로 맞추는 grep 은 개행이 든 값을 통과시킨다).
+case "$TOPIC" in
+  -*|*[!A-Za-z0-9_-]*)
+    echo "invalid topic name: $TOPIC (allowed: A-Za-z0-9_-)" >&2
+    exit 2 ;;
+esac
 # 상태 CLI 가 값 null 을 JSON null 로 저장하므로 current_topic 을 이 토픽으로 맞출 수 없다.
 if [ "$TOPIC" = "null" ]; then
   echo "invalid topic name: null (reserved)" >&2
@@ -63,6 +65,12 @@ if [ -z "$BASE" ]; then
   BASE="$(DEV_CONTEXT_PATH="$MAIN/docs/_local/dev-context.json" node "$MAIN/.harness/scripts/dev-context.js" read --field=config.git.baseBranch 2>/dev/null || true)"
   [ -n "$BASE" ] || BASE="develop"
 fi
+# base 는 git 인자로 쓰이므로 옵션처럼 보이는 값과 브랜치 이름에 없는 문자를 거부한다.
+case "$BASE" in
+  -*|*[!A-Za-z0-9._/-]*)
+    echo "invalid base branch: $BASE (allowed: A-Za-z0-9._/-, no leading -)" >&2
+    exit 2 ;;
+esac
 
 # worktree 는 repo 밖 sibling (repo 내부는 부모 CLAUDE.md·rules 이중 로드)
 WT="$(dirname "$MAIN")/$(basename "$MAIN").worktrees/$TOPIC"
