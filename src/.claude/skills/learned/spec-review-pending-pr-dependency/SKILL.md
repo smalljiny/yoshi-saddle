@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 name: spec-review-pending-pr-dependency
 description: Codex spec-review가 미병합 PR의 파일을 "없음"으로 판단해 NOT READY를 반복할 때의 해결 패턴
 origin: learned
@@ -13,7 +13,7 @@ learned_at: 2026-04-25
 ## Pattern
 
 스펙 최상단에 **"구현 선행 조건"** 표를 추가해 현재 미충족 상태를 명시한다.
-`/dev:plan`을 실행하기 전 해당 PR이 병합되어야 함을 선언한다.
+`/flow-plan`을 실행하기 전 해당 PR이 병합되어야 함을 선언한다.
 
 ```markdown
 **구현 선행 조건 — 현재 미충족:**
@@ -23,7 +23,7 @@ learned_at: 2026-04-25
 | `.claude/skills/wf-deep-research/SKILL.md` | 미존재 | PR #15 (`feature/wf-deep-research`) `develop` 병합 |
 | `.claude/skills/skill-registry/SKILL.md`   | 미존재 | 동상 |
 
-`/dev:plan`을 실행하기 전에 PR #15가 병합되어야 한다.
+`/flow-plan`을 실행하기 전에 PR #15가 병합되어야 한다.
 ```
 
 설계 섹션(역할 정의 등)은 **병합 후 존재할 상태를 전제로** 작성하되,

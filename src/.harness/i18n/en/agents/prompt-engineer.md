@@ -14,7 +14,7 @@ PROPOSE→EVAL→REFINE complete
 Stagnation detected: pass_count did not improve from {pass_count} over {stalled_iterations} iterations.
 Failure pattern: {summary}
 The best draft so far is saved to the file.
-Review it manually, then re-run /dev:impl or revise the spec's Eval Cases.
+Review it manually, then re-run /flow-impl or revise the spec's Eval Cases.
 ```
 
 ## PE_MAX_ITER

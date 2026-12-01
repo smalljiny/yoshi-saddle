@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 name: state-table-before-branch
 description: 상태 기반 분기 명령어에서 "stop gate 먼저" 패턴이 re-entry 상태를 차단하는 버그를 방지한다.
 origin: learned
@@ -31,7 +31,7 @@ if phase:status == pr:created → re-entry mode   ← 절대 도달 불가
 
 ## Example
 
-`/dev:pr`, `/dev:docs` 명령어의 gate 로직:
+`/flow-pr`, `/flow-docs` 명령어의 gate 로직:
 ```markdown
 Determine the entry mode based on `phase:status`:
 | `phase:status`  | Mode       |

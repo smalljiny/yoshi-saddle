@@ -1,7 +1,7 @@
 ---
-version: 6
+version: 7
 name: prompt-engineer
-description: LLM prompt engineering specialist for prompt type Stories in /dev:impl.
+description: LLM prompt engineering specialist for prompt type Stories in /flow-impl.
              Runs PROPOSE→EVAL→REFINE cycle by delegating to stack-prompt skill.
              Reports on stagnation or non-acceptance within 5 iterations.
 tools: Read, Write, Edit, Grep, Glob, TaskCreate, TaskUpdate
@@ -41,7 +41,7 @@ Load `.claude/skills/stack-prompt/SKILL.md` and follow its process.
 
 Load `.claude/skills/wf-task-tracking/SKILL.md` and follow its process.
 
-The calling context (`/dev:impl`) provides:
+The calling context (`/flow-impl`) provides:
 - **Story Goal**: what the prompt should accomplish
 - **Eval Cases**: validation criteria (from Story Completion Criteria)
 - **Acceptance**: N/M threshold

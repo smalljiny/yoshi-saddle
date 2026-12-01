@@ -1,7 +1,7 @@
 ---
-version: 2
+version: 3
 name: security-reviewer
-description: Expert in detecting security vulnerabilities. Automatically invoked in parallel with code-reviewer before commits, when making sensitive code changes, and in /dev:review.
+description: Expert in detecting security vulnerabilities. Automatically invoked in parallel with code-reviewer before commits, when making sensitive code changes, and in /flow-review.
 tools: Read, Grep, Glob, Bash
 model: sonnet
 color: red

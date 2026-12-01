@@ -1,7 +1,7 @@
 ---
-version: 15
+version: 16
 name: planner
-description: Implementation planning expert for complex features and refactoring. Use proactively when implementing features, making architecture changes, or handling complex refactoring requests. Automatically invoked by the /dev:plan command.
+description: Implementation planning expert for complex features and refactoring. Use proactively when implementing features, making architecture changes, or handling complex refactoring requests. Automatically invoked by the /flow-plan command.
 tools: Read, Grep, Glob, TaskCreate, TaskUpdate, Write
 model: opus
 color: green
@@ -29,7 +29,7 @@ If the prompt has no `Language:` line, use `en` for all three dimensions. If a d
 
 ## Progress Tracking Protocol
 
-planner는 자체 워크플로우의 5개 마일스톤을 Claude Code Task 도구로 표면화한다. 본 프로토콜은 호출자(`/dev:plan` 또는 직접 Agent 도구 호출)와 무관하게 동일하게 작동한다.
+planner는 자체 워크플로우의 5개 마일스톤을 Claude Code Task 도구로 표면화한다. 본 프로토콜은 호출자(`/flow-plan` 또는 직접 Agent 도구 호출)와 무관하게 동일하게 작동한다.
 
 ### 단계 정의
 
@@ -56,13 +56,13 @@ planner는 자체 워크플로우의 5개 마일스톤을 Claude Code Task 도�
 |----------|------|
 | `TaskCreate` 배치 호출 실패 (권한 거부, 도구 비활성화 등) | 에러를 무음 무시하고 다음 단계(§ 호출 흐름 2)로 진행. 이후 단계의 `TaskUpdate` 호출도 같은 이유로 모두 실패할 가능성이 높지만 동일하게 무음 무시. 본 작업은 끝까지 정상 진행. |
 | `TaskUpdate` 호출 실패 (단일 단계) | 해당 호출만 무음 무시하고 다음 단계로 진행. 다른 Task 항목 상태는 그대로 유지. |
-| planner 본 작업 실패 (필수 파일 부재, 분석 단계 도중 중단 등) | 호출자(`/dev:plan` 또는 직접 Agent 호출)에게 실패 보고. 마지막으로 도달한 Task 상태(`in_progress` 또는 미생성)를 강제로 변경하지 않는다 — 어디서 멈췄는지 사용자가 확인할 수 있게 둔다. |
+| planner 본 작업 실패 (필수 파일 부재, 분석 단계 도중 중단 등) | 호출자(`/flow-plan` 또는 직접 Agent 호출)에게 실패 보고. 마지막으로 도달한 Task 상태(`in_progress` 또는 미생성)를 강제로 변경하지 않는다 — 어디서 멈췄는지 사용자가 확인할 수 있게 둔다. |
 
 § 호출 흐름 4의 정상 종료 마감 호출은 위 실패 유형 중 어느 것도 발생하지 않은 정상 경로에만 적용된다. Task 도구 실패와 planner 본 작업 실패는 별개 사건이며, 호출자에게는 본 작업 실패만 보고된다.
 
 ### 호출자 무관 동작
 
-본 프로토콜은 `/dev:plan` 커맨드를 통한 호출과 사용자가 직접 Agent 도구로 planner를 호출하는 경우 모두 동일한 흐름을 따른다.
+본 프로토콜은 `/flow-plan` 커맨드를 통한 호출과 사용자가 직접 Agent 도구로 planner를 호출하는 경우 모두 동일한 흐름을 따른다.
 
 ## Planning Process
 
@@ -107,7 +107,7 @@ Each phase should include:
 
 Story 내부 `**Tasks**:` 목록의 각 라인은 `- [ ] T<storyN>.<taskM> — <subject>` 형식을 따른다.
 
-- **subject 작성 규칙**: 한 줄 명령형으로 작성한다. 이 subject는 `/dev:impl`이 Story 시작 시점에 호출하는 TaskCreate의 `subject` 필드로 그대로 입력 가능해야 한다.
+- **subject 작성 규칙**: 한 줄 명령형으로 작성한다. 이 subject는 `/flow-impl`이 Story 시작 시점에 호출하는 TaskCreate의 `subject` 필드로 그대로 입력 가능해야 한다.
 - **권장 길이**: subject ≤ 80자
 - **sub-bullet·코드 블록·표**: 구현자 디테일로 허용 — 단, Claude Task 도구의 entry에는 first-line subject만 반영된다.
 - **예시**:
@@ -177,7 +177,7 @@ For each Story, design a commit message that will be executed when the Story is 
 
 Write the plan body (overview, goals, tasks, criteria, rationale) in the `docs` language. Section titles, field keys (`**Type**`, `**Goal**`, `**Tasks**`, `**Completion Criteria**`, `**Commit**`), and table columns stay in English as the contract or template below defines them. `**Commit**` values follow the `commit` language (§5).
 
-**When invoked from `/dev:plan`** (harness workflow): use `.harness/contracts/implementation-plan.md` as the canonical output format. Include a `**Commit**` field in every Story block as specified in that contract. Do NOT use the Phase/Architecture format below. When the plan is complete, save it to `docs/_local/active/<topic>/implementation-plan.md` using the Write tool. The `<topic>` value is the "Current topic name" passed by the caller (flow-plan SKILL Step 4). Do not return the plan as text only — the file must exist on disk before reporting completion.
+**When invoked from `/flow-plan`** (harness workflow): use `.harness/contracts/implementation-plan.md` as the canonical output format. Include a `**Commit**` field in every Story block as specified in that contract. Do NOT use the Phase/Architecture format below. When the plan is complete, save it to `docs/_local/active/<topic>/implementation-plan.md` using the Write tool. The `<topic>` value is the "Current topic name" passed by the caller (flow-plan SKILL Step 4). Do not return the plan as text only — the file must exist on disk before reporting completion.
 
 **When invoked for general planning** (not harness workflow): use the format below. Return the plan as text in the assistant response; do not write to disk.
 
