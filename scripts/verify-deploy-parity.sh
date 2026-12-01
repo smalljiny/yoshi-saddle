@@ -29,7 +29,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd -P)"
-HARNESS_ITEMS=(AGENTS.md CLAUDE.md .claude .codex .harness)
+HARNESS_ITEMS=(AGENTS.md CLAUDE.md .claude .agents .harness)
 SCENARIOS=(S1 S2 S3 S4 S5)
 
 WORK="$(mktemp -d)"

@@ -19,7 +19,7 @@ Claude Code를 이용한 소프트웨어 개발을 체계화하는 **개발 환�
 ### 1. 이 저장소를 새 프로젝트에 적용
 
 ```bash
-# CLAUDE.md, AGENTS.md, .claude/, .codex/, .harness/ 를 대상 프로젝트에 배포
+# CLAUDE.md, AGENTS.md, .claude/, .agents/, .harness/ 를 대상 프로젝트에 배포
 # (--dry-run 으로 복사 대상을 미리 확인할 수 있다)
 scripts/deploy-harness.sh /path/to/your-project
 
@@ -59,12 +59,12 @@ vi /path/to/your-project/.harness/commit-scopes.md
 src/            하네스 원본 — 아래 세 디렉토리와 CLAUDE.md·AGENTS.md 를 담는다
   .claude/      에이전트, 커맨드, 스킬, 규칙 — Claude Code 전용
   .harness/     공유 규칙, 계약, 스크립트 — Claude Code + Codex 공유
-  .codex/       Codex 스킬 (spec-review, plan-review, eval-harness)
+  .agents/      리뷰 엔진 스킬 (spec-review, plan-review, eval-harness)
 scripts/        배포 스크립트 (deploy-harness.sh, undeploy-harness.sh)
 docs/specs/     harness 구성 요소 동작 명세 (/flow-docs 가 생성·갱신)
 ```
 
-루트의 `.claude/`, `.harness/`, `.codex/`는 `src/`를 자기 동기화한 사본이다 (`scripts/deploy-harness.sh`를 인자 없이 실행).
+루트의 `.claude/`, `.harness/`, `.agents/`는 `src/`를 자기 동기화한 사본이다 (`scripts/deploy-harness.sh`를 인자 없이 실행).
 
 상세 구성은 [CLAUDE.md](CLAUDE.md)를 참조한다.
 

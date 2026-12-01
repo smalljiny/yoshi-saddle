@@ -191,7 +191,7 @@ else
   info "removed manifest: .harness/.deploy-manifest.json"
 fi
 
-# 3. 빈 부모 디렉토리 정리 (깊은 순; 최상위 .claude/.codex/.harness 는 4단계에서 처리)
+# 3. 빈 부모 디렉토리 정리 (깊은 순; 최상위 .claude/.agents/.codex/.harness 는 4단계에서 처리)
 if [ -s "$COMBINED_LIST" ]; then
   awk -F/ '{
     for (i = NF - 1; i >= 1; i--) {
@@ -202,7 +202,7 @@ if [ -s "$COMBINED_LIST" ]; then
   }' "$COMBINED_LIST" | sort -u | awk '{ print length, $0 }' | sort -rn | cut -d" " -f2- |
   while IFS= read -r dir; do
     case "$dir" in
-      .claude|.codex|.harness) continue ;;
+      .claude|.agents|.codex|.harness) continue ;;
     esac
     full="$TARGET_DIR/$dir"
     [ -d "$full" ] || continue
@@ -223,8 +223,8 @@ if [ -s "$COMBINED_LIST" ]; then
   done
 fi
 
-# 4. 최상위 디렉토리 정리 (.claude/.codex/.harness, 빈 경우만)
-for top_dir in .claude .codex .harness; do
+# 4. 최상위 디렉토리 정리 (.claude/.agents/.codex/.harness, 빈 경우만)
+for top_dir in .claude .agents .codex .harness; do
   full="$TARGET_DIR/$top_dir"
   [ -d "$full" ] || continue
 

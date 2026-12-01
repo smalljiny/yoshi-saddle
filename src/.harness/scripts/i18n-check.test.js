@@ -93,6 +93,13 @@ describe('missing-catalog', () => {
     expectOnly(r, 'missing-catalog', 1)
     assert.match(r.lines[0], /^\.claude\/skills\/demo\/SKILL\.md:0: missing-catalog: /)
   })
+
+  test('리뷰 엔진 스킬(.agents/skills)도 카탈로그가 없으면 missing-catalog 1건', () => {
+    tree({ '.agents/skills/plan-review/SKILL.md': '{{msg:A}}\n' })
+    const r = run()
+    expectOnly(r, 'missing-catalog', 1)
+    assert.match(r.lines[0], /^\.agents\/skills\/plan-review\/SKILL\.md:0: missing-catalog: /)
+  })
 })
 
 describe('id-mismatch', () => {
@@ -348,10 +355,10 @@ describe('정상 fixture (위반 0, exit 0)', () => {
       ...pair('.harness/i18n/en/commands/harness/audit.md', '.harness/i18n/ko/commands/harness/audit.md', {
         B: 'b',
       }),
-      '.codex/skills/plan-review/SKILL.md': '{{msg:C}}\n',
+      '.agents/skills/plan-review/SKILL.md': '{{msg:C}}\n',
       ...pair(
-        '.codex/skills/plan-review/templates/messages.en.md',
-        '.codex/skills/plan-review/templates/messages.ko.md',
+        '.agents/skills/plan-review/templates/messages.en.md',
+        '.agents/skills/plan-review/templates/messages.ko.md',
         { C: 'c {name}' },
         { C: '씨 {name}' },
       ),
@@ -658,7 +665,7 @@ describe('실제 하네스 트리', { skip: !IS_HARNESS_SOURCE }, () => {
     'script-messages-en',
     'parsed data token',
   ])
-  const COMPONENT_BASES = ['.claude/skills', '.claude/agents', '.claude/commands', '.codex/skills']
+  const COMPONENT_BASES = ['.claude/skills', '.claude/agents', '.claude/commands', '.agents/skills']
   const CATALOG_FILE = /[\\/]templates[\\/]messages\.(en|ko)\.md$/
 
   // 스킬은 디렉토리 단위(.claude/skills/<name>), 에이전트·커맨드는 파일 경로 단위로 센다.

@@ -1,0 +1,14 @@
+{
+  "agentMode": "accept-edits",
+  "toolPermission": "request-review",
+  "enableTerminalSandbox": true,
+  "allowNonWorkspaceAccess": false,
+  "permissions": {
+    "allow": [
+      "command(node .harness/scripts/dev-context.js)",
+      "command(node .harness/scripts/lang.js)",
+      "command(grep)",
+      "command(date)"
+    ]
+  }
+}

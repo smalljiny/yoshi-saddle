@@ -30,7 +30,7 @@ const LANG_MARK = '<lang>'
 const COMMON_KEY = 'common'
 const COMMON_TEMPLATE = `.harness/i18n/${LANG_MARK}/common.md`
 const I18N_DIR = '.harness/i18n'
-const SKILL_ROOTS = ['.claude/skills', '.codex/skills']
+const SKILL_ROOTS = ['.claude/skills', '.agents/skills']
 const EXCLUDED_SKILL = (name) => name.startsWith('stack-') || name === 'learned'
 const FILE_COMPONENT_ROOTS = [
   { dir: '.claude/agents', kind: 'agents' },

@@ -1,5 +1,5 @@
 ---
-version: 13
+version: 14
 name: flow-init
 description: Initialize or update project section of CLAUDE.md and AGENTS.md.
 origin: harness
@@ -341,9 +341,30 @@ Step 1에서 두 파일(`CLAUDE.md`, `AGENTS.md`) 모두 `ABORT`(중단)를 선�
 
 `scripts/deploy-harness.sh` 파일 존재 여부로 저장소 유형을 감지하고 `config.docs.sourceFilter`를 설정한다.
 
-**보존 정책 (선결 조건)**: 기존 `config.docs.sourceFilter`가 **존재하면서 빈 배열·null·미설정이 아닌 경우** 감지 결과를 적용하지 않고 기존 값을 그대로 유지한다. `/flow-init`은 imports 재생성을 위해 재실행될 수 있으므로 (`/add-language-rules` 안내), 사용자가 명시적으로 설정한 sourceFilter를 재실행마다 덮어쓰지 않는다. 보존이 발동하면 Step 7에 {{msg:SOURCEFILTER_KEPT}}를 출력한다.
+**보존 정책 (선결 조건)**: 먼저 다음 명령으로 현재 값을 조회한다. `dev-context.js read`는 배열 원소를 저장 순서대로 한 줄당 하나씩 출력하고, 빈 배열·null·미설정은 빈 stdout을 낸다.
 
-기존 값이 부재(미설정·빈 배열·null)일 때만 아래 감지 로직을 적용한다.
+```bash
+node .harness/scripts/dev-context.js read --field=config.docs.sourceFilter
+```
+
+기존 `config.docs.sourceFilter`가 **존재하면서 빈 배열·null·미설정이 아닌 경우**(stdout에 한 줄 이상) 감지 결과를 적용하지 않고 기존 값을 유지한다. `/flow-init`은 imports 재생성을 위해 재실행될 수 있으므로 (`/add-language-rules` 안내), 사용자가 명시적으로 설정한 sourceFilter를 재실행마다 덮어쓰지 않는다. 보존 분기에서는 아래 `.codex/` 치환 단계만 실행한다.
+
+**`.codex/` 치환 (보존 분기 전용)**: 리뷰 엔진 스킬 경로가 `.codex/`에서 `.agents/`로 옮겨졌으므로, 보존한 값의 원소 중 정확히 `.codex/`인 원소만 `.agents/`로 바꾼다.
+
+1. 조회한 stdout의 줄을 순서대로 원소 목록으로 삼는다.
+2. 원소 전체가 정확히 `.codex/`와 같은 원소마다 `.agents/`로 바꾼다. 부분 일치(`.codex`, `./.codex/`, `.codex/skills/`, `src/.codex/` 등)는 바꾸지 않는다. 다른 원소는 값과 위치를 그대로 둔다. 원소를 추가·삭제·재정렬하지 않는다.
+3. 정확히 `.codex/`인 원소가 하나도 없으면 `set-field`를 호출하지 않고 Step 7에 {{msg:SOURCEFILTER_KEPT}}를 출력한다.
+4. 하나 이상 바꿨으면 바꾼 목록 전체를 원래 순서의 JSON 문자열 배열로 직렬화해 기록하고, Step 7에 {{msg:SOURCEFILTER_MIGRATED}}를 출력한다 (`{value}`는 기록한 JSON 배열). 이 경우 {{msg:SOURCEFILTER_KEPT}}는 출력하지 않는다.
+
+   ```bash
+   node .harness/scripts/dev-context.js set-field \
+     --field=config.docs.sourceFilter --value='<JSON array>'
+   ```
+
+   예: 기존 `[".claude/",".codex/",".harness/","CLAUDE.md","AGENTS.md","src/custom/"]` → 기록 `[".claude/",".agents/",".harness/","CLAUDE.md","AGENTS.md","src/custom/"]`.
+5. `read` 또는 `set-field`가 비-0 exit으로 끝나면 값을 바꾸지 않은 것으로 보고 Step 7에 {{msg:SOURCEFILTER_DETECT_FAILED}}를 출력한다.
+
+기존 값이 부재(미설정·빈 배열·null, 즉 빈 stdout)일 때만 아래 감지 로직을 적용한다. 감지 로직이 기록한 값에는 치환 단계를 실행하지 않는다.
 
 **감지 로직** (기존 값 부재 시):
 
@@ -351,7 +372,7 @@ Step 1에서 두 파일(`CLAUDE.md`, `AGENTS.md`) 모두 `ABORT`(중단)를 선�
 ```bash
 node .harness/scripts/dev-context.js set-field \
   --field=config.docs.sourceFilter \
-  --value='[".claude/",".codex/",".harness/","CLAUDE.md","AGENTS.md"]'
+  --value='[".claude/",".agents/",".harness/","CLAUDE.md","AGENTS.md"]'
 ```
 Output {{msg:HARNESS_REPO_DETECTED}}.
 
@@ -399,7 +420,7 @@ node .harness/scripts/dev-context.js read --field=config.graphify.targets
   for d in src packages apps lib; do test -d "$d" && printf './%s\n' "$d"; done
   ```
 
-  - 하네스 인프라 디렉토리(`./.claude`, `./.harness`, `./.codex`)는 추천 후보에 넣지 않는다. 프로젝트를 진행하는 도구이며 분석 대상인 프로젝트 본체가 아니다.
+  - 하네스 인프라 디렉토리(`./.claude`, `./.harness`, `./.agents`)는 추천 후보에 넣지 않는다. 프로젝트를 진행하는 도구이며 분석 대상인 프로젝트 본체가 아니다.
   - 네 경로가 모두 없으면 추천 후보가 없다. 이 경우 아래 확정 질문과 `set-field`를 호출하지 않고 Step 7에 {{msg:GRAPHIFY_UNSET_KEPT}}를 출력한다.
 
 **확정 (`AskUserQuestion`)**: 추천 후보가 하나 이상이면 그 후보를 {{ask:GRAPHIFY_TARGETS|USE|SKIP}} 2개 옵션으로 사용자에게 제시한다 (`{targets}`는 추천 후보 배열). `AskUserQuestion` 도구는 자동으로 "Other" 옵션을 추가하므로, 사용자가 자유 텍스트로 JSON 배열을 직접 작성하는 흐름은 "Other" 입력으로 처리한다. Answer-required IDs: `GRAPHIFY_TARGETS_Q`, `GRAPHIFY_TARGETS_HEADER`, `GRAPHIFY_TARGETS_USE_LABEL`, `GRAPHIFY_TARGETS_USE_DESC`, `GRAPHIFY_TARGETS_SKIP_LABEL`, `GRAPHIFY_TARGETS_SKIP_DESC`. Apply the answer-required check before the first call; if it stops, do not run `set-field` and do not run Step 7.
@@ -423,7 +444,7 @@ node .harness/scripts/dev-context.js set-field --field=config.graphify.targets -
 
 1. {{msg:RESULT_TITLE}}
 2. 파일마다(`CLAUDE.md`, `AGENTS.md` 순서) 한 줄: 두 칸 들여쓰기, 그 파일의 상태 메시지, 공백 하나, 파일 이름. 상태 메시지는 {{msg:STATUS_NEW}}, {{msg:STATUS_UPDATED}}, {{msg:STATUS_UNCHANGED}}, {{msg:STATUS_ABORTED}}, {{msg:WRITE_STOP_UNRECOGNIZED}}, {{msg:WRITE_STOP_CONFLICT}}, {{msg:WRITE_STOP_CHECK_FAILED}}, {{msg:WRITE_STOP_CHANGED}}, {{msg:WRITE_STOP_RECHECK_FAILED}}, {{msg:WRITE_STOP_BACKUP_FAILED}} 중 하나다. 쓰기 중단 상태이면 그 줄 바로 아래에 네 칸 들여쓰기로 진단 줄을 출력한다 (아래 종류별 진단).
-3. config 줄(두 칸 들여쓰기), 해당하는 것만 이 순서로: {{msg:SOURCEFILTER_DETECTED}} (`{value}`는 설정한 배열, 예: `[".claude/",".codex/",".harness/","CLAUDE.md","AGENTS.md"]`) 또는 {{msg:SOURCEFILTER_DETECTED_EMPTY}}(일반 프로젝트) 또는 {{msg:SOURCEFILTER_KEPT}} 또는 {{msg:SOURCEFILTER_DETECT_FAILED}}; {{msg:RULES_ABSENT_EMPTY}}; {{msg:GRAPHIFY_DETECTED}} (`{targets}`는 확정해 기록한 배열) 또는 {{msg:GRAPHIFY_KEPT}} 또는 {{msg:GRAPHIFY_UNSET_KEPT}} 또는 {{msg:GRAPHIFY_DETECT_FAILED}}.
+3. config 줄(두 칸 들여쓰기), 해당하는 것만 이 순서로: {{msg:SOURCEFILTER_DETECTED}} (`{value}`는 설정한 배열, 예: `[".claude/",".agents/",".harness/","CLAUDE.md","AGENTS.md"]`) 또는 {{msg:SOURCEFILTER_DETECTED_EMPTY}}(일반 프로젝트) 또는 {{msg:SOURCEFILTER_KEPT}} 또는 {{msg:SOURCEFILTER_MIGRATED}} (`{value}`는 치환 후 기록한 배열) 또는 {{msg:SOURCEFILTER_DETECT_FAILED}}; {{msg:RULES_ABSENT_EMPTY}}; {{msg:GRAPHIFY_DETECTED}} (`{targets}`는 확정해 기록한 배열) 또는 {{msg:GRAPHIFY_KEPT}} 또는 {{msg:GRAPHIFY_UNSET_KEPT}} 또는 {{msg:GRAPHIFY_DETECT_FAILED}}.
 4. 아래 "언어 적용값 안내".
 
 상태·config 줄의 뜻 (감지 표기는 {{msg:DETECTED}}):
@@ -441,7 +462,8 @@ node .harness/scripts/dev-context.js set-field --field=config.graphify.targets -
   - `WRITE_STOP_BACKUP_FAILED`: 백업 명령 exit ≠ 0 — {{msg:CAUSE_LINE}} (`{cause}`는 백업 경로와 오류) 다음 {{msg:FIX_BACKUP}}
 - 멱등성: 두 파일이 모두 `STATUS_NEW`·`STATUS_UPDATED`·`STATUS_UNCHANGED` 중 하나로 끝난 뒤 같은 입력으로 재실행하면 두 파일 모두 `STATUS_UNCHANGED`이다.
 - `SOURCEFILTER_DETECTED`·`SOURCEFILTER_DETECTED_EMPTY`: 기존 sourceFilter가 부재해 자동 감지값을 set한 경우
-- `SOURCEFILTER_KEPT`: 기존 sourceFilter가 존재(빈 배열·null·미설정 아님)해 감지값을 적용하지 않고 보존한 경우. 감지 줄과 상호 배타.
+- `SOURCEFILTER_KEPT`: 기존 sourceFilter가 존재(빈 배열·null·미설정 아님)하고 정확히 `.codex/`인 원소가 없어 값을 바꾸지 않고 보존한 경우. 감지 줄·`SOURCEFILTER_MIGRATED`와 상호 배타.
+- `SOURCEFILTER_MIGRATED`: 기존 sourceFilter를 보존하면서 정확히 `.codex/`인 원소만 `.agents/`로 바꿔 기록한 경우. 감지 줄·`SOURCEFILTER_KEPT`와 상호 배타.
 - `RULES_ABSENT_EMPTY`: `.harness/rules/` 디렉토리가 없거나 glob 결과가 0건이어서 begin/end 마커 사이에 import 라인을 생성하지 않은 경우 추가 출력한다 (마커 자체는 유지). 그 외 경우 본 라인을 출력하지 않는다.
 - `GRAPHIFY_DETECTED`: 기존 `config.graphify.targets`가 부재(빈 배열·null·미설정)해 추천값을 사용자 확정 후 set한 경우. 출력 배열은 `AskUserQuestion`으로 확정된 최종 값.
 - `GRAPHIFY_KEPT`: 기존 `config.graphify.targets`가 비어 있지 않은 배열이어서 추천을 건너뛰고 보존한 경우. 감지 줄과 상호 배타.
@@ -487,7 +509,7 @@ node .harness/scripts/dev-context.js set-field --field=config.graphify.targets -
 | 백업 명령 exit ≠ 0 | 대상 파일 쓰기 없이 `WRITE_STOP_BACKUP_FAILED` + 오류 |
 | 쓰기 중단된 파일 (위 6종) | 그 파일은 건드리지 않고 다른 파일은 계속 진행 |
 | 쓰기 권한 없음 | 오류 메시지 출력 후 종료 |
-| Step 5: `dev-context.js` 미존재 또는 `set-field` 실패 | 경고 출력 + Step 5 스킵, Step 7에서 `SOURCEFILTER_DETECT_FAILED` 표기 |
+| Step 5: `dev-context.js` 미존재 또는 `read`·`set-field` 실패 | 경고 출력 + Step 5 스킵, Step 7에서 `SOURCEFILTER_DETECT_FAILED` 표기 |
 | Step 6: `dev-context.js` 미존재 또는 `set-field` 실패 | 경고 출력 + Step 6 스킵, Step 7에서 `GRAPHIFY_DETECT_FAILED` 표기 |
 
 ## Key Principles
@@ -498,5 +520,5 @@ node .harness/scripts/dev-context.js set-field --field=config.graphify.targets -
 - **검사·재확인을 통과한 조립본만 쓴다** — Step 1 스냅숏이 판정·조립 입력과 기준 해시를 함께 제공하고, 쓰기 단계가 `lang.js check` → 재확인 → 변경 감지 → 백업 → 쓰기 순서를 지킨다.
 - **harness-guide 블록 갱신** — 업데이트 시 AGENTS.md의 harness-guide 블록을 현재 `.harness/harness-guide.md` 내용으로 최신화.
 - **graphify 중복 섹션 제거** — CLAUDE.md 본문과 AGENTS.md의 end 마커 외부에 별도 `## graphify` 섹션이 있으면 삭제한다. canonical 위치는 `@.harness/harness-guide.md` import 또는 begin/end 마커 내부 임베드 본문이다.
-- **저장소 유형 자동 감지** — `scripts/deploy-harness.sh` 존재 여부로 `config.docs.sourceFilter` 기본값을 결정한다 (하네스: prefix 목록 / 일반: 빈 배열). **기존 non-empty 값은 보존**한다 — `/flow-init`은 imports 재생성을 위해 재실행 가능하므로, 사용자 명시 설정을 재실행마다 덮어쓰지 않는다 (빈 배열·null·미설정일 때만 감지값 적용).
+- **저장소 유형 자동 감지** — `scripts/deploy-harness.sh` 존재 여부로 `config.docs.sourceFilter` 기본값을 결정한다 (하네스: prefix 목록 / 일반: 빈 배열). **기존 non-empty 값은 보존**한다 — `/flow-init`은 imports 재생성을 위해 재실행 가능하므로, 사용자 명시 설정을 재실행마다 덮어쓰지 않는다 (빈 배열·null·미설정일 때만 감지값 적용). 보존한 값에서는 정확히 `.codex/`인 원소만 `.agents/`로 바꾼다.
 - **graphify targets 추천** — 배포 직후 `config.graphify.targets`가 미설정·빈 배열일 때 추천값을 `AskUserQuestion`으로 확정한다. 비어 있지 않은 기존 값은 보존한다 (멱등).

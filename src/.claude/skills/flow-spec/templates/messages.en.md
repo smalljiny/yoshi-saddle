@@ -105,10 +105,16 @@ There is no research result file, so the work continues without research context
 ```text
 The spec draft has been written: docs/_local/backlog/{topic}/spec.md
 
-Run the Codex review:
-  codex "run the spec-review skill on docs/_local/backlog/{topic}/spec.md"
+Run the review:
+  {manual_command}
 
 When the review is done and a spec-review-*.md file exists, run /flow-spec again.
+```
+
+## DRAFT_WRITTEN_NO_COMMAND
+
+```text
+The spec draft has been written: docs/_local/backlog/{topic}/spec.md
 ```
 
 ## AUTO_REVIEW_MAX
@@ -116,16 +122,14 @@ When the review is done and a spec-review-*.md file exists, run /flow-spec again
 ```text
 Auto-review Stopped at attempt 3. Maximum attempts reached.
 Continue manually:
-  codex "run the spec-review skill on docs/_local/backlog/{topic}/spec.md"
+  {manual_command}
 ```
 
-## MANUAL_FALLBACK
+## AUTO_REVIEW_MAX_NO_COMMAND
 
 ```text
-Codex is not available, so continue manually:
-  codex "run the spec-review skill on docs/_local/backlog/{topic}/spec.md"
-
-When the review is done and a spec-review-*.md file exists, run /flow-spec again.
+Auto-review Stopped at attempt 3. Maximum attempts reached.
+A new review round is open. Run /flow-spec again to review it.
 ```
 
 ## SPEC_CONFIRMED
@@ -305,4 +309,11 @@ Stopped without applying the review for {topic}. The state stays spec:reviewing;
 ```text
 The decision record for {topic} is incomplete. Missing: {missing}
 Fix spec-decisions.md in the topic folder directly (add the missing decision rows or Anchor blocks), then run /flow-spec again.
+```
+
+## REPORT_NO_DECISION
+
+```text
+Cannot read a decision from the selected review report: {report}
+Check the report's `- Decision:` line, then run /flow-spec again.
 ```

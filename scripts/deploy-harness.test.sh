@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# deploy-harness.test.sh — 대상 배포 뒤 언어 블록 부재 업그레이드 안내 검증
+# deploy-harness.test.sh — 대상 배포 시나리오 검증 (언어 블록 안내, 리뷰 스킬 위치)
 #
 # Usage: bash scripts/deploy-harness.test.sh
 #
@@ -11,6 +11,12 @@
 #   (4) --dry-run                                    → explain 미실행 (dry-run 은 lang.js 를 복사하지 않으므로 핵심 단언은 미실행)
 #   (5) 블록 없는 디렉토리에서 블록 있는 대상으로 배포 → 안내 없음 (판정은 cwd 가 아니라 대상 기준)
 #   (6) self-sync (임시 저장소 사본)                  → explain 미실행 (self-sync 는 루트 CLAUDE.md 를 블록 있는 src/ 판으로 덮으므로 핵심 단언은 미실행)
+#   (a) 신규 배포                                     → .agents/skills 에 세 리뷰 스킬 설치, 사용자 스킬 보존
+#   (b) .codex/skills 가 기록된 매니페스트 위 업그레이드 → 옛 세 디렉토리 삭제, 새 매니페스트는 .agents/skills 기록
+#   (c) 매니페스트 없는 대상의 옛 .codex/skills 리뷰 스킬      → 지우지 않고 경로별 경고
+#   (d)–(f) 이전 매니페스트에 없는 .agents/skills/spec-review → 백업/무백업/dry-run 별 덮어쓰기 경고
+#   (g) 보존되는 AGENTS.md 에 .codex/skills/ 문자열      → 파일 보존 + 경고
+#   (h) .agents/skills 를 기록한 매니페스트 위 재배포            → 예약 이름 경고 없음
 # FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -126,6 +132,136 @@ if [ "$(rc_of s6)" = 0 ] && ! has_notice s6 && ! explain_called s6; then
   pass "(6) self-sync -> no notice"
 else
   fail "(6) self-sync -> no notice (rc=$(rc_of s6))"; sed 's/^/    /' "$WORK/s6.out"
+fi
+
+REVIEW_SKILLS="spec-review plan-review eval-harness"
+
+# 대상에 세 리뷰 스킬이 .agents/skills 아래 설치됐는지 확인한다.
+review_skills_installed() {
+  local skill
+  for skill in $REVIEW_SKILLS; do
+    [ -f "$1/.agents/skills/$skill/SKILL.md" ] || return 1
+  done
+}
+
+# (a) 신규 배포 → .agents/skills 에 세 리뷰 스킬, .codex/skills 없음, 사용자 스킬 보존
+TA="$WORK/ta"; mkdir -p "$TA/.agents/skills/my-skill"
+printf 'user skill\n' > "$TA/.agents/skills/my-skill/SKILL.md"
+run_deploy sa "$WORK" pass -- "$DEPLOY" --no-backup --skip-gitignore "$TA"
+if [ "$(rc_of sa)" = 0 ] && review_skills_installed "$TA" && [ ! -e "$TA/.codex/skills" ] \
+  && [ -f "$TA/.agents/skills/my-skill/SKILL.md" ]; then
+  pass "(a) fresh deploy -> review skills in .agents/skills, user skill kept"
+else
+  fail "(a) fresh deploy -> review skills in .agents/skills (rc=$(rc_of sa))"; sed 's/^/    /' "$WORK/sa.out"
+fi
+
+# (b) 이전 배포(.codex/skills 가 기록된 매니페스트 + 그 파일들) 위에 재배포
+#     → exit 0, source item is missing 없음, .agents/skills 설치, 옛 세 디렉토리 삭제, 사용자 소유 보존
+TB="$WORK/tb"; mkdir -p "$TB/.harness" "$TB/.codex/skills/other" "$TB/.agents/skills/my-skill"
+printf 'user skill\n' > "$TB/.codex/skills/other/SKILL.md"
+printf 'user skill\n' > "$TB/.agents/skills/my-skill/SKILL.md"
+: > "$WORK/tb.files"
+for skill in $REVIEW_SKILLS; do
+  mkdir -p "$TB/.codex/skills/$skill"
+  printf 'legacy\n' > "$TB/.codex/skills/$skill/SKILL.md"
+  printf '.codex/skills/%s/SKILL.md\n' "$skill" >> "$WORK/tb.files"
+done
+"$REAL_NODE" "$REPO_DIR/src/.harness/scripts/deploy-manifest.js" write \
+  "$TB/.harness/.deploy-manifest.json" "$WORK/tb.files" --commit=legacy --branch=legacy > /dev/null
+run_deploy sb "$WORK" pass -- "$DEPLOY" --no-backup --skip-gitignore "$TB"
+legacy_left=0
+for skill in $REVIEW_SKILLS; do
+  [ -e "$TB/.codex/skills/$skill" ] && legacy_left=1
+done
+"$REAL_NODE" "$REPO_DIR/src/.harness/scripts/deploy-manifest.js" read-files "$TB/.harness/.deploy-manifest.json" > "$WORK/tb.manifest" 2>/dev/null || true
+manifest_ok=0
+grep -qx '.agents/skills/spec-review/SKILL.md' "$WORK/tb.manifest" && ! grep -q '^\.codex/skills/' "$WORK/tb.manifest" && manifest_ok=1
+if [ "$(rc_of sb)" = 0 ] && ! grep -qF 'source item is missing' "$WORK/sb.out" \
+  && review_skills_installed "$TB" && [ "$legacy_left" = 0 ] && [ "$manifest_ok" = 1 ] \
+  && [ -f "$TB/.codex/skills/other/SKILL.md" ] && [ -f "$TB/.agents/skills/my-skill/SKILL.md" ]; then
+  pass "(b) manifest upgrade -> legacy review skills removed, .agents/skills installed"
+else
+  fail "(b) manifest upgrade (rc=$(rc_of sb), legacy_left=$legacy_left, manifest_ok=$manifest_ok)"; sed 's/^/    /' "$WORK/sb.out"
+fi
+
+# (c) 매니페스트 없는 대상의 옛 .codex/skills 리뷰 스킬 → 지우지 않고 경로별 경고, 사용자 스킬 보존
+TC="$WORK/tc"; mkdir -p "$TC/.agents/skills/my-skill"
+printf 'user skill\n' > "$TC/.agents/skills/my-skill/SKILL.md"
+for skill in $REVIEW_SKILLS; do
+  mkdir -p "$TC/.codex/skills/$skill"; printf 'legacy\n' > "$TC/.codex/skills/$skill/SKILL.md"
+done
+run_deploy sc "$WORK" pass -- "$DEPLOY" --no-backup --skip-gitignore "$TC"
+legacy_kept=1
+for skill in $REVIEW_SKILLS; do
+  [ -f "$TC/.codex/skills/$skill/SKILL.md" ] || legacy_kept=0
+  grep -qF "warning: legacy review skill left in place: .codex/skills/$skill" "$WORK/sc.out" || legacy_kept=0
+done
+if [ "$(rc_of sc)" = 0 ] && [ "$legacy_kept" = 1 ] && [ -f "$TC/.agents/skills/my-skill/SKILL.md" ]; then
+  pass "(c) no manifest -> legacy review skills kept with warning"
+else
+  fail "(c) no manifest -> legacy review skills kept with warning (rc=$(rc_of sc))"; sed 's/^/    /' "$WORK/sc.out"
+fi
+
+# 이전 매니페스트(.agents/skills/spec-review 미기록) + 사용자 소유 .agents/skills/spec-review 를 가진 대상
+make_reserved_target() {
+  mkdir -p "$1/.harness" "$1/.agents/skills/spec-review"
+  printf 'user copy\n' > "$1/.agents/skills/spec-review/SKILL.md"
+  printf 'CLAUDE.md\n' > "$WORK/$2.files"
+  "$REAL_NODE" "$REPO_DIR/src/.harness/scripts/deploy-manifest.js" write \
+    "$1/.harness/.deploy-manifest.json" "$WORK/$2.files" --commit=old --branch=old > /dev/null
+}
+RESERVED_WARN='warning: overwriting user-owned reserved review skill: .agents/skills/spec-review'
+
+# (d) 백업 켜짐 → 덮어쓰기 + 백업 경로가 든 경고, 원본은 백업에 남음
+TD="$WORK/td"; make_reserved_target "$TD" td
+run_deploy sd "$WORK" pass -- "$DEPLOY" --skip-gitignore "$TD"
+warned_backup="$(sed -n 's/.*reserved review skill: \.agents\/skills\/spec-review (backup: \(.*\))$/\1/p' "$WORK/sd.out")"
+if [ "$(rc_of sd)" = 0 ] && grep -qF "$RESERVED_WARN (backup: $(cd "$TD" && pwd -P)/.harness-backups/" "$WORK/sd.out" \
+  && [ -n "$warned_backup" ] && grep -qx 'user copy' "$warned_backup/SKILL.md" \
+  && ! grep -qx 'user copy' "$TD/.agents/skills/spec-review/SKILL.md"; then
+  pass "(d) reserved skill overwrite -> warning with backup path"
+else
+  fail "(d) reserved skill overwrite with backup (rc=$(rc_of sd))"; sed 's/^/    /' "$WORK/sd.out"
+fi
+
+# (e) --no-backup → 덮어쓰기 + overwritten without backup 경고
+TE="$WORK/te"; make_reserved_target "$TE" te
+run_deploy se "$WORK" pass -- "$DEPLOY" --no-backup --skip-gitignore "$TE"
+if [ "$(rc_of se)" = 0 ] && grep -qF "$RESERVED_WARN (overwritten without backup)" "$WORK/se.out" \
+  && ! grep -qx 'user copy' "$TE/.agents/skills/spec-review/SKILL.md"; then
+  pass "(e) reserved skill overwrite --no-backup -> warning"
+else
+  fail "(e) reserved skill overwrite --no-backup (rc=$(rc_of se))"; sed 's/^/    /' "$WORK/se.out"
+fi
+
+# (f) --dry-run → 파일 무변경 + 덮어쓸 경로 경고
+TF="$WORK/tf"; make_reserved_target "$TF" tf
+run_deploy sf "$WORK" pass -- "$DEPLOY" --dry-run "$TF"
+if [ "$(rc_of sf)" = 0 ] && grep -qF "$RESERVED_WARN (dry run)" "$WORK/sf.out" \
+  && grep -qx 'user copy' "$TF/.agents/skills/spec-review/SKILL.md"; then
+  pass "(f) reserved skill --dry-run -> warning, no change"
+else
+  fail "(f) reserved skill --dry-run (rc=$(rc_of sf))"; sed 's/^/    /' "$WORK/sf.out"
+fi
+
+# (h) 매니페스트가 .agents/skills 를 기록한 대상((a) 결과)에 재배포 → 예약 이름 덮어쓰기 경고 없음
+run_deploy sh "$WORK" pass -- "$DEPLOY" --no-backup --skip-gitignore "$TA"
+if [ "$(rc_of sh)" = 0 ] && ! grep -qF 'warning: overwriting user-owned reserved review skill' "$WORK/sh.out"; then
+  pass "(h) redeploy over recorded manifest -> no reserved-skill warning"
+else
+  fail "(h) redeploy over recorded manifest (rc=$(rc_of sh))"; sed 's/^/    /' "$WORK/sh.out"
+fi
+
+# (g) 보존되는 기존 AGENTS.md 에 .codex/skills/ 문자열 → 파일 보존 + 경고
+TG="$WORK/tg"; mkdir -p "$TG"
+printf '# AGENTS.md\n\nUse .codex/skills/spec-review for reviews.\n' > "$TG/AGENTS.md"
+cp "$TG/AGENTS.md" "$WORK/tg.agents.orig"
+run_deploy sg "$WORK" pass -- "$DEPLOY" --no-backup --skip-gitignore "$TG"
+if [ "$(rc_of sg)" = 0 ] && cmp -s "$TG/AGENTS.md" "$WORK/tg.agents.orig" \
+  && grep -qF "warning: $(cd "$TG" && pwd -P)/AGENTS.md still mentions .codex/skills/" "$WORK/sg.out"; then
+  pass "(g) preserved AGENTS.md with legacy path -> warning, file kept"
+else
+  fail "(g) preserved AGENTS.md with legacy path (rc=$(rc_of sg))"; sed 's/^/    /' "$WORK/sg.out"
 fi
 
 if [ "$FAILS" -gt 0 ]; then

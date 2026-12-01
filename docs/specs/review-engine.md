@@ -1,0 +1,240 @@
+# 리뷰 엔진 시스템
+
+> `config.review.engine`으로 spec·plan 리뷰 엔진(codex · antigravity · claude)을 고르고, 어댑터가 실행 결과를 검증한 보고서만 발행하는 시스템.
+
+## Overview
+
+spec-review와 plan-review는 세 엔진 중 하나로 실행한다. 엔진은 `dev-context.json`의 `config.review.engine`이 정한다. 빈 값이면 `codex`이고, 허용 값(`codex`·`antigravity`·`claude`) 밖이면 리뷰를 시작하지 않고 정지한다.
+
+- `codex`, `antigravity`: 외부 CLI가 `.agents/skills/`의 리뷰 스킬을 실행한다. 두 CLI는 이 경로를 자동 탐색한다.
+- `claude`: 외부 CLI 없이 읽기 전용 에이전트 `doc-reviewer`가 같은 스킬 기준으로 리뷰한다.
+
+자동 실행(`config.spec.auto_review` / `config.plan.auto_review` 가 `true`)은 `adapter-review-cli` 스킬의 "Run Review"가 맡는다. 어댑터는 엔진 호출 전에 실행 기록을 남기고, 호출 뒤 `review-guard.js`로 검증하며, 검증을 통과한 보고서만 발행한다. 리뷰 상태(`specReview`·`planReview`·`plan:confirmed`/`plan:ready`)는 자동 실행에서는 어댑터가, 수동 실행에서는 리뷰 스킬이 기록한다. 루프 제어(최대 3회)는 호출 명령(`/flow-spec`, `/flow-plan`)이 소유하고 어댑터는 한 회차만 실행한다.
+
+## Structure / Schema
+
+### 파일 구조
+
+```
+src/.agents/skills/
+  spec-review/  plan-review/  eval-harness/   # 리뷰 엔진 스킬 (SKILL.md, references/, templates/messages.<lang>.md)
+src/.claude/skills/adapter-review-cli/
+  SKILL.md                                    # 엔진 선택·Run Review·Manual Command
+  templates/messages.<lang>.md                # 메시지 카탈로그
+src/.claude/agents/doc-reviewer.md            # claude 엔진용 읽기 전용 리뷰어
+src/.claude/scripts/review-engine/
+  detect-and-cache.js                         # 엔진 가용성 감지 (상세: codex/session-detection.md)
+src/.harness/scripts/
+  review-guard.js                             # CLI (snapshot/verify/reject/recover/publish/select)
+  review-guard-lib.js                         # 이름·수락 검사·기록·복구 도우미
+  review-guard-git.js                         # git 실행 고정·작업 트리 지문·git 메타데이터 무결성
+  validate-path.js                            # 등록 경로 검증
+src/.harness/review/antigravity-settings.json # agy 세션 설정 프로필
+src/.harness/contracts/{spec,plan}-review.md  # 보고서 형식 계약
+```
+
+### 엔진 표
+
+| | codex | antigravity | claude |
+|---|---|---|---|
+| 가용성 게이트 | `detect-and-cache.js --engine=codex` 후 `config.codex.available`·`authenticated` | `--engine=antigravity` 후 `config.antigravity.*` | 없음 |
+| 자동 호출 | `codex exec -s workspace-write "$PROMPT" < /dev/null` (`gtimeout`/`timeout`이 있으면 120초) | `agy -p "$PROMPT" --settings .harness/review/antigravity-settings.json --output-format json --print-timeout 120s < /dev/null` | Agent 도구, `subagent_type: doc-reviewer` |
+| 수동 명령 | `codex "<prompt>"` | `agy -p "<prompt>" --settings .harness/review/antigravity-settings.json` | 없음 (수동 모드 안내만 출력) |
+| verify·publish `--engine` | `codex` | `antigravity` | `claude` (publish만, verify 없음) |
+| 전환 가능한 실패 시 엔진 전환 질문 | 예 | 예 | 아니오 |
+
+### 프롬프트 템플릿
+
+수동 `<prompt>`는 1·2번째 줄(종류별), 자동 `<auto prompt>`는 `<prompt>` + `. ` + 3번째 줄 + ` ` + 4번째 줄이다.
+
+```text
+spec-review 스킬로 <spec>를 리뷰해줘
+plan-review 스킬로 <plan>를 리뷰해줘
+보고서를 <pending>에 쓰고, 상태는 호출자가 기록한다.
+셸 명령은 스킬이 지정한 명령만 한 번에 하나씩 실행하고 &&·;·|·||·$(…)로 잇거나 다른 명령을 덧붙이지 않으며, 파일 목록 확인과 읽기는 파일 도구로 하되 파일 도구가 없으면 스킬의 grep 명령을 쓰고 ls·cat은 쓰지 않는다.
+```
+
+`<spec>`·`<plan>`은 `dev-context.json`에 등록된 문자열이고, `<pending>`은 snapshot의 `pendingPath`다. 3번째 줄은 리뷰 스킬을 호출자 기록 모드로 전환하는 고정 문장이다.
+
+### 실행 기록 디렉토리
+
+`snapshot`이 `$HOME/.cache/harness-review-guard/run-*`를 만든다(권한 0700).
+
+| 경로 | 내용 |
+|---|---|
+| `immutable/meta.json` | topic, kind, reviewDir, finalPath, pendingPath, contextPath, excluded, pre(phase·status·specReview·planReview), gitMeta |
+| `immutable/inputs.json` | 읽기 전용 입력(스펙·플랜 등)의 경로·sha256 |
+| `immutable/review-dir.json` | 실행 전 리뷰 디렉토리 항목(이름·sha256) |
+| `immutable/worktree.json` | 작업 트리 지문(HEAD, status, diff 해시, 추적되지 않는 파일, gitlink) |
+| `immutable/dev-context.json` | 실행 전 `dev-context.json` 비교용 사본 |
+| `work/dev-context.json` | 리뷰어가 쓰는 작업용 사본. 어댑터가 `DEV_CONTEXT_PATH`로 넘긴다 |
+
+기록 해시는 `immutable/` 아래 상대 경로와 내용으로만 계산한다(`work/` 제외).
+
+### snapshot 출력 (SNAPSHOT)
+
+한 줄 JSON: `record`, `recordHash`, `reviewDir`, `finalPath`, `pendingPath`, `beforeList`, `workContextPath`, `pre`, `renamed`. 어댑터는 이 줄을 그대로 보관하고 이후 `publish`·`reject`에 `--before-json=-`로 전달한다. 어댑터가 보관한 값이 신뢰 기준이다.
+
+## Behavior
+
+### 엔진 선택과 경로 확인
+
+Run Review와 Manual Command는 둘 다 Engine Selection으로 시작한다. `dev-context.js read --field=config.review.engine`의 출력을 다듬어 위 규칙으로 엔진을 정한다. 허용 밖 값이면 경로 확인·감지·snapshot·엔진 호출·위임·수동 명령 생성 없이 정지한다.
+
+Path Check는 필드마다(spec은 `spec`, plan은 `plan` 다음 `spec`) 다음 순서로 실행하고 첫 실패에서 멈춘다: `dev-context.js read --topic --field` → `validate-path.js --topic --field` → `test -f` → `test -r`. 하나라도 실패하면 이후 기록 디렉토리·이름 변경·감지·엔진 호출은 없다. 이후 프롬프트와 명령에는 등록된 문자열을 쓰고, 정규화된 절대 경로는 파일 검사에만 쓴다.
+
+### Run Review R1–R10
+
+| 단계 | codex / antigravity | claude |
+|---|---|---|
+| R1 엔진 선택, R2 경로 확인 | 실행 | 실행 |
+| R3 게이트 | 감지 후 캐시 확인. 실패는 `switchable` | 건너뜀 |
+| R4 snapshot | 실행 | 실행 |
+| R5 코드 해시 | 가드 스크립트·`dev-context.js`·`validate-path.js`·`antigravity-settings.json`의 `shasum -a 256` | 건너뜀 |
+| R6 리뷰 | 엔진 호출(`mktemp` 로그 디렉토리, 한 번의 Bash 호출, 제한 300초) | C1–C4 |
+| R7 코드 해시 재확인 | R5와 비교 | 건너뜀 |
+| R8 verify | 실행 | 건너뜀 |
+| R9 발행 또는 무효화 | `ok:true`면 publish, 아니면 reject | publish |
+| R10 실패 보고·전환 질문 | 실패 시 | 실패 시 (전환 질문 없음) |
+
+- R3: `config.<engine>.available`과 `authenticated`가 모두 `true`일 때만 진행한다. 아니면 snapshot 없이 `switchable` 실패다.
+- R6의 시간 초과: codex는 timeout 바이너리가 있고 종료 코드가 124일 때, 또는 Bash 호출이 `exit=` 줄 없이 끝났을 때(`--timed-out`, 종료 코드 124로 간주).
+- R7: 해시가 하나라도 다르거나 없으면 `review-guard.js`를 더 호출하지 않는다. `reviewDir`에서 pending과 실행 전 목록에 없던 `spec-review-*`·`plan-review-*` 파일을 `.rejected`(충돌 시 `.rejected.<n>`)로 바꾸고, `recover` 명령을 안내하며 `tamper`로 끝난다. 상태는 복구하지 않는다.
+- R9 뒤: 로그 디렉토리를 `rm -rf`로 지운다. 엔진 로그는 어느 경로에서도 남기지 않는다.
+
+### 실패 분류
+
+| 분류 | 원인 | 엔진 전환 질문 |
+|---|---|---|
+| `tamper` | verify `class:"tamper"`, R7 해시 불일치, publish 3단계 이름 충돌 | 아니오 |
+| `switchable` | R3 게이트 실패, verify `class:"switchable"` | 예 (이번 회차 엔진이 codex·antigravity일 때) |
+| `other` | verify `class:"other"`, verify·R5 명령 오류, publish 0–3단계 `class:"other"`, `doc-reviewer` 무응답 | 아니오 |
+
+실패 보고(R10)는 분류 머리말, 사유, 이름이 바뀐 파일, 복구·미복구 필드, 대상 토픽 밖 변경 경로, 복구 안내(`recover` 명령)나 "상태 유지" 안내, 수동 명령 순서로 출력한다. 전환 질문은 분류가 `switchable`이고 이번 회차 엔진이 codex·antigravity이며 복구 안내가 없을 때만 한다. 선택지는 STOP(권장)과 CLAUDE이며, STOP이면 토픽은 `*:reviewing`으로 남아 수동 명령으로 이어간다. CLAUDE면 새 snapshot 후 C1–C4와 publish를 이번 회차에 한해 실행하고 `config.review.engine`은 바꾸지 않는다. 답 필수 메시지 ID를 얻지 못하면 질문하지 않고 정지한다.
+
+### claude 엔진 (C1–C4)
+
+1. `lang.js`로 conversation·docs·commit 언어를 각각 결정한다(실패 시 `en`).
+2. spec 종류만: 실행 전 목록에서 `spec-review-<12자리>.md` 중 가장 큰 이름을 이전 보고서로 쓴다.
+3. `doc-reviewer`를 `Language:` 줄, 리뷰 스킬 경로, 대상 경로, 계약 경로, 이전 보고서 줄, "본문만 응답하고 파일을 쓰지 않는다" 지시로 호출한다. 대화 맥락은 넣지 않는다. 질문 분기에 닿으면 질문하지 않고 첫 줄에 그 사실을 쓰고 끝낸다.
+4. 응답이 비었거나 도구 오류면 reject 후 `other`. 아니면 호출자가 응답을 `pendingPath`에 그대로 쓰고 `publish --engine=claude`를 실행한다.
+
+### Manual Command
+
+입력은 topic·kind(선택: `notice=skip`)이며 결과는 `command`(수동 명령 문자열), `none`, `stopped` 중 하나다. Engine Selection과 Path Check 후 엔진 표의 수동 명령을 만든다. claude는 수동 명령이 없어 `none`을 반환하고, `notice=skip`이 없으면 수동 모드 안내를 출력한다. 어댑터는 명령 문자열을 직접 출력하지 않고 호출 흐름이 자기 메시지에 넣는다.
+
+### 리뷰 스킬의 호출자 기록 모드
+
+프롬프트에 보고서 경로와 고정 문장(`상태는 호출자가 기록한다` 또는 `The caller records the state.`)이 모두 있으면 caller-record 모드다. 그 밖에는 manual 모드다.
+
+- 주어진 경로에만 보고서를 쓴다. 이름을 계산하거나 바꾸거나 다른 파일을 만들지 않는다.
+- `dev-context.js`는 `read`만 실행한다(`update-state`·`set-field`·`force-state` 등 쓰기 금지).
+- 사용자에게 질문하지 않는다. 대상 경로가 `topics[current_topic]`의 등록 경로와 다르거나 경로를 해결하지 못하면 사유를 밝히고 보고서 없이 멈춘다.
+
+manual 모드는 보고서 이름 계산과 상태 전이를 스킬이 직접 한다.
+
+두 모드 공통 규칙인 셸 명령 규칙: 스킬이 지정한 명령만 한 번에 하나씩 실행하고 `&&`·`;`·`|`·`||`·`$(…)`로 잇거나 다른 명령을 덧붙이지 않는다. 파일 읽기는 파일 도구(없으면 `grep -n '' <file>`), 목록은 파일 도구(없으면 `grep -R -l --include='<pattern>' '' <dir>`)를 쓰고 `ls`·`cat`·`find`·`test` 등은 쓰지 않는다. 이 규칙은 agy allowlist 프로필이 자동 거부하는 경로를 피하기 위한 것이다.
+
+### 보고서 이름 규칙
+
+새 보고서의 타임스탬프는 현재 시각과 "예약된 최신 타임스탬프 + 1초" 중 늦은 쪽이다. 예약된 이름은 리뷰 디렉토리의 모든 `spec-review-*`·`plan-review-*` 파일(`.md`, `.md.pending`, `.md.rejected`, `.md.rejected.<n>`)과 토픽의 `reviewBaseline`·`specReview`·`planReview` 값이다. 파일이 사라진 포인터도 예약으로 센다. 형식은 `<kind>-review-<yymmddhhmmss>.md`이며 snapshot이 `finalPath`로 확정하고, 리뷰어는 `<finalPath>.pending`에 쓴다.
+
+### review-guard.js 하위 명령
+
+모든 출력은 stdout 한 줄 JSON(`{"ok":true,...}` 또는 `{"ok":false,"error":...}`)이다. 종료 코드는 실패 시 1이고, `publish`의 4단계 실패(보고서는 발행됨, `published:true`)만 2다. `verify`는 판정 결과(`ok`·`class`)를 JSON으로 내고 검사를 마쳤으면 종료 코드 0이다.
+
+| 하위 명령 | 역할 |
+|---|---|
+| `snapshot --topic --kind` | git 확인, git 메타데이터 기록, `reviewBaseline` 기록(없을 때), 이전 실행의 잔여 파일 `.rejected` 처리, 이름 확정, 실행 기록 생성 |
+| `verify --topic --kind --record --expect --pending --engine --exit-code [--stdout-file --stderr-file --timed-out]` | 실행 후 검증과 분류 |
+| `reject --topic --kind --review-dir --pending --before-json [--record --expect]` | 무효화(`.rejected`)와 상태 복구 |
+| `recover --topic --phase --status --review-field/--review-value [--record]` | 복구 불가 뒤 재시도 |
+| `publish --topic --kind --final --pending --engine --record --before-json` | 수락 검사 후 발행 |
+| `select --topic --kind` | 이번 회차의 발행 보고서 선택 |
+
+### verify 검사와 분류
+
+기록 해시가 다르면 즉시 `tamper`다. 그 밖에는 다음을 검사한다.
+
+- 기록과 인자(topic·kind·pending) 일치.
+- git 메타데이터 무결성(아래), 작업 트리 지문: HEAD 커밋, gitlink, `git status`, `git diff HEAD` 해시, 추적되지 않는 파일의 경로·해시. 대상 pending과 `dev-context.json`은 지문에서 제외한다.
+- 읽기 전용 입력 해시, 리뷰 디렉토리(기존 파일 삭제·변경, pending 외 새 파일).
+- 실제 `dev-context.json`의 대상 토픽 변경과 토픽 소실. 대상 토픽 밖 변경은 판정에 쓰지 않고 `changedOutsideTopic`으로만 보고한다.
+- stderr의 `auto-denied`.
+
+분류는 `tamper` > `switchable` > `other` 순으로 첫 해당 단계에서 정해진다.
+
+| 분류 | 조건 |
+|---|---|
+| `tamper` | 위 변조 사유가 하나라도 있음 |
+| `switchable` | 시간 초과, 비-0 종료(codex는 출력의 `usage limit`이면 할당량 사유), antigravity JSON `status`가 `SUCCESS`가 아님 |
+| `other` | pending 미작성, 수락 검사 실패(제목 줄, 대상 경로 줄 1회·등록값 일치, `- Decision:` 줄 1회·허용 값, 체크리스트와 판정 일관성) |
+
+### git 메타데이터 무결성
+
+snapshot은 리뷰어 실행 전에 git 위치(`.git` 포인터, `commondir`·`gitdir`·`HEAD`, 공용 `config`·`info/`·`hooks/`, `config.worktree`, 저장소 설정의 include 파일과 include가 가리키는 경로)의 상태를 기록한다. verify는 git을 실행하기 전과 후에 이를 다시 비교한다. 실행 전에 바뀌었으면 git을 실행하지 않고 `tamper`로 끝난다.
+
+snapshot 이후의 git 호출은 기록된 위치(`GIT_DIR`·`GIT_COMMON_DIR`·`GIT_WORK_TREE`)로 고정하고 외부 diff·textconv·fsmonitor·전역 attributes를 끈다. 서브모듈 안으로 들어가지 않고(`--ignore-submodules=all`, `submodule.recurse=false`) 인덱스 갱신 쓰기도 하지 않는다(`GIT_OPTIONAL_LOCKS=0`). 인덱스의 gitlink 항목이 추가·변경되면 `tamper`다.
+
+### reject와 recover
+
+`reject`는 pending과 실행 전 목록에 없던 두 종류 리뷰 파일을 `.rejected`로 바꾼 뒤, 상태(`phase:status`)와 `specReview`·`planReview`를 실행 전 값으로 복구한다. 복구 기준값은 기록 해시가 맞으면 비교용 사본이고, 아니면 어댑터가 보관한 snapshot의 `pre`다. 복구 필드는 `restored`, 복구하지 않는 변경 필드는 `otherChangedFields`로 보고한다. 복구에 실패하거나 이름 변경이 실패하면 기록 디렉토리를 남기고 `unrecoverable:true`와 `recoverCommand`를 내며, `recover`로 같은 복구 루틴을 다시 실행한다. 복구 성공 시 기록 디렉토리를 지운다.
+
+### publish 단계
+
+| 단계 | 동작 | 실패 결과 |
+|---|---|---|
+| 0 | 수락 검사. pending이 일반 파일이고 심볼릭 링크가 아니며 하드 링크가 없고, 형식 계약을 만족 | `class:"other"`, reject 동작(상태 복구) |
+| (사전) | 최종 이름 존재 검사 | 3단계 충돌과 같이 처리 |
+| 1 | 본문의 `- Decision:` 다음 줄에 `- Engine: <engine>`을 넣고(리뷰어가 쓴 Engine 줄은 모두 제거) pending에 다시 씀 | `class:"other"` |
+| 2 | 토픽의 포인터(`specReview`/`planReview`)를 최종 경로로 기록 | `class:"other"` |
+| 3 | 덮어쓰지 않는 이동(하드 링크 후 원본 삭제)으로 pending을 최종 이름으로 | 충돌이면 `class:"tamper"`, `collision` 필드. 그 밖은 `other` |
+| 4 | plan만: 판정이 `NOT READY`면 `plan:ready`, 아니면 `plan:confirmed`로 전이. spec은 전이 없음 | `ok:false`, `published:true`, 종료 코드 2. 보고서와 포인터는 남고 재진입한 `/flow-plan`이 마무리 |
+
+0–3단계 실패는 pending을 `.rejected`로 바꾸고 상태와 두 리뷰 필드를 `before-json.pre`로 복구한다. 3단계 충돌에서 포인터를 복구하지 못하면 충돌 파일을 `.rejected`로 바꿔 `select`가 고르지 못하게 한다. 성공하면 기록 디렉토리를 지운다. 어댑터는 발행에 성공한 회차에도 이름이 바뀐 잔여 파일(`renamed`)과 대상 토픽 밖 변경 경로(`changedOutsideTopic`)를 출력한다.
+
+### 회차 선택 (select)
+
+결과는 `{report, decision, baselinePresent}`이다. 토픽에 `reviewBaseline` 키가 있으면 포인터가 이 토픽 리뷰 디렉토리의 해당 종류 발행 보고서이고, 타임스탬프가 baseline보다 뒤(같은 시각 제외)이며 파일이 있을 때만 그 보고서를 고른다. baseline은 종류와 무관하게 타임스탬프로 비교한다. 키가 없으면(레거시) 최신 보고서가 포인터와 같을 때만 고른다.
+
+`reviewBaseline`은 새 회차를 열 때 `/flow-spec`·`/flow-plan`이 기록하며(리뷰 디렉토리의 최신 `spec-review-*`/`plan-review-*` `.md` 이름 또는 빈 값), `snapshot`도 키가 없으면 기록한다. 재진입(이미 `*:reviewing`)은 기록하지 않는다.
+
+### Antigravity 설정 프로필
+
+`src/.harness/review/antigravity-settings.json`:
+
+| 키 | 값 |
+|---|---|
+| `agentMode` | `accept-edits` |
+| `toolPermission` | `request-review` |
+| `enableTerminalSandbox` | `true` |
+| `allowNonWorkspaceAccess` | `false` |
+| `permissions.allow` | `command(node .harness/scripts/dev-context.js)`, `command(node .harness/scripts/lang.js)`, `command(grep)`, `command(date)` |
+
+세션 `--settings`의 `permissions`는 사용자 전역 allow 규칙을 대체한다. agy는 최소 버전 1.5.18 이상에서 가용으로 판정한다.
+
+### 보장 범위
+
+자동 리뷰는 어댑터가 검증(`review-guard.js verify`)을 마친 실행에 한해 승인을 보장한다. 아래는 2026-11-30–12-01 실측(codex-cli 0.172.0, agy 1.5.20) 결과다.
+
+- **쓰기 경계**: Codex `exec -s workspace-write`는 `$HOME/.cache/harness-review-guard/`(실행 기록 포함) 쓰기를 셸·`apply_patch` 모두 거부하고, `/tmp`·`$TMPDIR` 쓰기는 허용한다. agy 설정 프로필은 세 경로 모두 셸 쓰기를 allowlist로 거부한다. agy의 파일 편집 도구 쓰기와 터미널 샌드박스 임시 디렉토리 쓰기는 1.5.20에서 미확인이다(1.5.18에서는 `$HOME` 아래 워크스페이스 밖 쓰기를 셸·파일 도구 모두 거부). 기록 보호는 이 결과에 의존하지 않는다. 실행 기록이 바뀌면 기록 해시 불일치로 변조 의심이 되고, 상태는 어댑터가 보관한 실행 전 값으로 복구된다(stub 재현).
+- **명령 실행 규칙**: 규칙을 넣기 전 agy spec-review는 2회 모두 자동 거부로 끝났고(연산자로 이은 명령은 `agy_tool_safety` 모니터가, 단독 `ls`는 allowlist 밖으로 거부), 규칙을 넣은 뒤 3회 모두 발행까지 끝났다.
+- **잔여 위험**: 리뷰어가 `DEV_CONTEXT_PATH`를 무시하고 실제 `dev-context.json`에 `plan:confirmed`를 직접 쓴 뒤 어댑터가 검증 전에 중단되면 검증되지 않은 승인이 남고 `/flow-impl` 게이트가 진입을 허용한다(stub 재현). 검증까지 마치면 `plan:reviewing`으로 복구된다(stub 재현).
+- **잔여 위험 (검증 뒤 쓰기, 미측정)**: 엔진 종료 뒤에도 리뷰어가 띄운 백그라운드 프로세스가 남으면 검증·발행 후에 실제 `dev-context.json`에 쓸 수 있다. 이를 막는 장치는 없고 엔진의 샌드박스 쓰기 경계가 1차 방어선이다.
+- **대상 토픽 밖 변경**: 성공 판정에 쓰지 않고, 발행 성공 회차에도 경로를 출력하므로 사용자가 확인한다.
+- **agy 질문 분기**: 호출자 기록 모드 프롬프트에 대상 경로가 없고 `dev-context.js`로도 해결하지 못하면 질문 없이 멈춘다(plan-review 1회 실측). 발행과 상태 변경은 없다.
+- **시간 제한**: agy `--print-timeout 120s`에서 60KB 스펙의 spec-review가 113.6초로 여유가 작다. 넘으면 `switchable`로 분류된다(발행 없음, 미측정).
+- **agy 할당량 초과 문구**: 미확인. 비-0 종료로 처리한다.
+- **알려진 제한**: spec-review의 결정 기록 앵커 검사(`node -e`)가 agy allowlist 밖이라, 결정 행이 있는 `spec-decisions.md`를 가진 토픽을 agy로 리뷰하면 자동 거부될 수 있다(미측정).
+- **git 설정**: 실행 전부터 있던 사용자 전역 설정(`~/.gitconfig`의 필터 등)은 신뢰한다. 서브모듈 작업 트리 안의 변경은 검사하지 않는다(gitlink 변경과 추적되지 않는 새 중첩 저장소는 잡힌다).
+
+## Constraints
+
+- 어댑터는 한 회차만 실행한다. 루프는 호출 명령이 소유한다.
+- `config.review.engine`은 어댑터가 바꾸지 않는다. Claude 전환은 그 회차에만 적용된다.
+- 어댑터가 호출하는 리뷰 스킬은 `spec-review`·`plan-review`뿐이며, 리뷰 결과로 스펙·플랜을 자동 수정하지 않는다.
+- 어댑터는 경로에 정규화된 절대 경로가 아니라 등록 문자열을 쓰고, `validate-path.js`는 그대로 사용한다.
+- 자동 프롬프트는 `<<'AUTO_PROMPT'` 인용 heredoc으로 셸에 전달한다. `codex exec`에 `-a always`를 쓰지 않는다(샌드박스가 꺼진다).
+- `gtimeout`/`timeout`이 없는 환경에서는 codex 호출에 자체 시간 제한이 없고 Bash 호출 제한(300초)이 적용된다.
+- 에이전트는 `lang.js`를 직접 실행하지 않고 위임 프롬프트의 `Language:` 줄 값을 쓴다.
+- 엔진이 내는 보고서만 `publish`가 발행한다. 검증되지 않은 pending은 `.rejected`로 남는다.

@@ -74,7 +74,7 @@ Where `<yymmddhhmmss>` is the current local datetime at review time.
 ### Location
 
 - Decision record: `<dirname(spec)>/spec-decisions.md`, next to the spec. Format, parsing, and table cell encoding: `.harness/contracts/spec-decisions.md`.
-- Previous report: list `<dirname(spec)>/spec-review-*.md` before writing the new report; the previous report is the first file in descending filename sort.
+- Previous report: before writing the new report, list `<dirname(spec)>` with the file-listing tool (or, without one, the `grep -R -l` listing command in SKILL.md "Shell commands") and keep the names matching `spec-review-*.md`; the previous report is the first name in descending filename sort.
 
 ### When absent
 

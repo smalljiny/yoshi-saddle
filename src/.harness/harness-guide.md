@@ -1,5 +1,5 @@
 ---
-version: 17
+version: 22
 ---
 
 # 하네스 가이드
@@ -39,7 +39,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 │   ├── wf-tdd/             TDD 사이클 단위 로직
 │   ├── wf-verification/    검증 게이트 체크리스트
 │   ├── wf-*/               그 외 wf-* 단위 로직 (총 8개)
-│   ├── adapter-codex-review/      Codex spec/plan 리뷰 어댑터
+│   ├── adapter-review-cli/      선택 엔진(codex·antigravity·claude) spec/plan 리뷰 어댑터
 │   ├── adapter-deep-research/     다중 검색 어댑터 조합 워크플로우
 │   ├── adapter-dependency-analysis/  JS/TS 의존성 분석 어댑터
 │   ├── adapter-exa/        Exa REST 검색 어댑터
@@ -72,7 +72,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 
 | 스킬 | 역할 |
 |------|------|
-| `/flow-spec <name>` | 스펙 초안 작성 (brainstorming 스킬) → `backlog/`에 저장, Codex 리뷰 루프 실행 |
+| `/flow-spec <name>` | 스펙 초안 작성 (brainstorming 스킬) → `backlog/`에 저장, 선택 엔진 리뷰 루프 실행 |
 | `/flow-plan [<name>]` | backlog에서 선택 또는 토픽 지정 → `active/`로 이동, dev-context.json 등록, planner 에이전트 → implementation-plan.md 생성 (`**Commit**` 필드 포함) |
 | `/flow-impl` | Story 하나 실행 (tdd-specialist + code-reviewer 자동 호출). 각 Story 완료 후 플랜의 `**Commit**` 필드로 커밋. |
 | `/flow-review` | 최종 전체 리뷰 (code-reviewer + security-reviewer 병렬). 리뷰 수정은 별도 커밋. |
@@ -96,6 +96,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 | architect | opus | 아키텍처 결정 시 |
 | build-error-resolver | sonnet | 빌드 실패 시 |
 | doc-updater | sonnet | 구현 완료 후 |
+| doc-reviewer | opus | 리뷰 엔진이 `claude`이거나 한 회차만 Claude로 전환할 때 (읽기 전용) |
 | refactor-cleaner | sonnet | 코드 유지보수 중 |
 
 ## 자동화 훅
@@ -138,31 +139,33 @@ version: 1          # 정수, 1에서 시작, 각 편집마다 1씩 증가
 - 선택이 포함된 경우 일반 텍스트로 질문하지 않음
 - 자연스러운 답변이 하나뿐인 경우에도 권장 옵션으로 제시하고 간략한 대안을 함께 제공
 
-## Codex 스킬
+## 리뷰 엔진 스킬
 
-Codex 스킬은 `.codex/skills/`에 위치한다. 각 스킬은 다음을 포함한다:
+리뷰 엔진 스킬(`spec-review`·`plan-review`·`eval-harness`)은 `.agents/skills/`에 위치한다. Codex CLI와 Antigravity CLI가 이 경로를 자동 탐색한다. 각 스킬은 다음을 포함한다:
 - `SKILL.md` — 상세 지침 및 워크플로우
 - `references/` — 지원 템플릿 및 입력 정의
 
-ECC 스타일 하네스와 달리, 스킬은 **명시적으로 참조**해야 한다(`.agents/skills/`에서 자동 로드되지 않음). Codex에 사용할 스킬 이름을 지정하여 호출한다.
+두 CLI는 `.agents/skills/`의 스킬을 자동으로 찾는다. 프롬프트에 사용할 스킬 이름을 지정하여 호출한다. 어느 엔진으로 리뷰할지는 `config.review.engine`(`codex`·`antigravity`·`claude`)이 정한다. `claude` 엔진은 외부 CLI 대신 읽기 전용 에이전트 `doc-reviewer`가 같은 스킬 기준으로 리뷰한다.
 
 ### 사용 가능한 스킬
 
 | 스킬 | 경로 | 사용 시점 |
 |------|------|----------|
-| `spec-review` | `.codex/skills/spec-review/` | 플래닝 시작 전 스펙 문서 리뷰 |
-| `plan-review` | `.codex/skills/plan-review/` | 구현 시작 전 구현 계획 리뷰 |
+| `spec-review` | `.agents/skills/spec-review/` | 플래닝 시작 전 스펙 문서 리뷰 |
+| `plan-review` | `.agents/skills/plan-review/` | 구현 시작 전 구현 계획 리뷰 |
 
-### 스킬 호출 방법
+### 스킬 호출 방법 (수동 리뷰)
 
-경로를 명시해서 호출 (권장):
+엔진별 수동 명령(경로 명시, 권장). `/flow-spec`·`/flow-plan`이 자동 리뷰를 끈 상태에서 선택 엔진의 명령을 안내한다:
 
 ```
 codex "spec-review 스킬로 docs/_local/backlog/<topic>/spec.md를 리뷰해줘"
-codex "plan-review 스킬로 docs/_local/active/<topic>/implementation-plan.md를 리뷰해줘"
+agy -p "plan-review 스킬로 docs/_local/active/<topic>/implementation-plan.md를 리뷰해줘" --settings .harness/review/antigravity-settings.json
 ```
 
-경로 없이 호출 — Codex가 `dev-context.json`에서 경로를 자동 해결:
+`claude` 엔진은 수동 명령이 없다. 자동 리뷰(`config.<spec|plan>.auto_review=true`)로 실행한다.
+
+경로 없이 호출 — 리뷰 엔진이 `dev-context.json`에서 경로를 자동 해결:
 
 ```
 codex "spec-review 스킬을 실행해줘"
@@ -170,6 +173,22 @@ codex "plan-review 스킬을 실행해줘"
 ```
 
 명시적 경로가 항상 우선된다.
+
+### 보장 범위
+
+자동 리뷰는 어댑터가 검증(`review-guard.js verify`)을 마친 실행에 한해 승인을 보장한다. 아래는 2026-11-30–12-01 실측(codex-cli 0.172.0, agy 1.5.20) 결과다.
+
+- **쓰기 경계**: Codex `exec -s workspace-write`는 `$HOME/.cache/harness-review-guard/`(실행 기록 포함) 쓰기를 셸·`apply_patch` 모두 거부하고, `/tmp`·`$TMPDIR` 쓰기는 허용한다. agy 설정 프로필(`.harness/review/antigravity-settings.json`)은 세 경로 모두 셸 쓰기를 allowlist로 거부한다. agy의 파일 편집 도구 쓰기와 터미널 샌드박스 임시 디렉토리 쓰기는 1.5.20에서 미확인이다(1.5.18에서는 `$HOME` 아래 워크스페이스 밖 쓰기를 셸·파일 도구 모두 거부). 기록 보호는 이 결과에 의존하지 않는다 — 실행 기록이 바뀌면 기록 해시 불일치로 변조 의심이 되고, 상태는 메인 세션이 보관한 실행 전 값으로 복구된다(stub 재현).
+- **세션 설정과 전역 allow**: agy 세션 `--settings`의 `permissions`는 사용자 전역 allow 규칙을 대체한다(전역 `command(cmux)`가 세션에서 자동 거부됨).
+- **명령 실행 규칙**: 리뷰 스킬은 스킬이 지정한 셸 명령만 하나씩 실행한다(`&&`·`;`·`|` 연결 금지, 파일 목록·읽기는 파일 도구 또는 스킬의 `grep` 형식). 이 규칙을 넣기 전에는 agy spec-review가 2회 모두 자동 거부로 끝났다(연산자로 이은 명령은 `agy_tool_safety` 모니터가, 단독 `ls`는 allowlist 밖으로 거부). 규칙을 넣은 뒤 3회 모두 발행까지 끝났다.
+- **잔여 위험**: 리뷰어가 `DEV_CONTEXT_PATH`를 무시하고 실제 `dev-context.json`에 `plan:confirmed`를 직접 쓴 뒤 어댑터가 검증 전에 중단되면, 검증되지 않은 승인이 남고 `/flow-impl` 게이트가 진입을 허용한다(stub 리뷰어로 재현). 어댑터가 검증까지 마치면 `plan:reviewing`으로 복구된다(stub 재현).
+- **잔여 위험 (검증 뒤 쓰기, 미측정)**: 엔진 프로세스가 끝난 뒤에도 리뷰어가 띄운 백그라운드 프로세스가 남아 있으면, 검증·발행이 끝난 뒤에 실제 `dev-context.json`에 쓸 수 있다(예: 발행 뒤 `plan:confirmed` 기록). 검증은 실행 시점의 상태만 보고, 이 경우를 막는 장치는 없다. 엔진의 샌드박스 쓰기 경계(위 쓰기 경계)가 1차 방어선이다. 근본 대책(발행만 쓰는 승인 원장과 `/flow-impl` 게이트의 원장 확인)은 후속 과제다.
+- **대상 토픽 밖 변경**: 검증은 다른 토픽·`config`의 변경을 성공 판정에 쓰지 않는다(다른 세션의 정상 쓰기와 구분할 수 없음). 대신 어댑터는 발행에 성공한 회차에도 바뀐 경로를 출력하니, 사용자가 확인한다.
+- **git 메타데이터**: snapshot은 리뷰어 실행 전에 git 위치(`.git` 포인터, `commondir`·`gitdir`·`HEAD`, 공용 `config`·`info/`·`hooks/`, `config.worktree`, 저장소 설정의 include 파일과 include가 가리키는 경로)의 상태를 기록한다. 검증은 git을 실행하기 전과 후에 이를 다시 비교하고, 실행 전에 바뀌었으면 git을 실행하지 않고 변조 의심으로 끝낸다. snapshot 이후의 git 호출은 기록된 위치(`GIT_DIR`·`GIT_COMMON_DIR`·`GIT_WORK_TREE`)로 고정하고 외부 diff·textconv·fsmonitor·전역 attributes를 끈다. HEAD 커밋이 바뀌어도 변조 의심이다. git 호출은 서브모듈 안으로 들어가지 않고(`--ignore-submodules=all`, `submodule.recurse=false`) 인덱스 갱신 쓰기도 하지 않으며(`GIT_OPTIONAL_LOCKS=0`), 인덱스의 gitlink 항목(경로·커밋)이 추가·변경되면 변조 의심이다. 서브모듈 작업 트리 안의 변경은 검사하지 않는다(gitlink 변경이나 추적되지 않는 새 중첩 저장소는 잡힌다). 실행 전부터 있던 사용자 설정(전역 `~/.gitconfig`에 정의된 필터 등)은 신뢰하며, 워크스페이스의 `.gitattributes`가 그런 필터를 발동시킬 수 있다.
+- **agy 질문 분기**: 호출자 기록 모드 프롬프트에 대상 경로가 빠지고 `dev-context.js`로도 경로를 해결하지 못하면 리뷰 스킬은 질문하지 않고 멈춘다(plan-review 1회 실측). 보고서 발행과 상태 변경은 없다(헤드리스 빈 답 버그가 발현될 질문 호출 자체가 일어나지 않음).
+- **시간 제한**: agy는 `--print-timeout 120s`다. 60KB 스펙의 spec-review가 113.6s(벽시계 120s)로 여유가 작다. 넘으면 변조 신호가 없는 한 전환 가능한 실패로 분류되어 그 회차만 Claude 전환을 묻는다(발행 없음, 설계 동작이며 미측정).
+- **agy 할당량 초과 문구**: 미확인. 확인 전까지 "그 밖의 비-0 종료"로 처리한다.
+- **알려진 제한**: spec-review의 결정 기록 앵커 검사(`node -e`)는 agy allowlist 밖이라, 결정 행이 있는 `spec-decisions.md`를 가진 토픽을 agy로 리뷰하면 자동 거부될 수 있다(미측정).
 
 ### spec-review 스킬
 
@@ -215,8 +234,9 @@ codex "plan-review 스킬을 실행해줘"
 
 | 키 | 기본값 | 동작 |
 |----|--------|------|
-| `config.spec.auto_review` | `false` | `/flow-spec` Step 4에서 `adapter-codex-review` 스킬을 자동 실행 (최대 3회 루프, READY/READY WITH NOTE 시 종료). `false` 또는 빈 출력이면 기존 수동 안내를 출력하고 정지. |
-| `config.plan.auto_review` | `false` | `/flow-plan` Step 7에서 `adapter-codex-review` 스킬을 자동 실행 (최대 3회 루프, READY/READY WITH NOTE 시 종료). `false` 또는 빈 출력이면 기존 수동 안내를 출력하고 정지. |
+| `config.spec.auto_review` | `false` | `/flow-spec` Step 4에서 `adapter-review-cli` 스킬을 "Run Review"로 자동 실행(선택 엔진으로 리뷰하고 검증한 보고서만 발행) (최대 3회 루프, READY/READY WITH NOTE 시 종료). `false` 또는 빈 출력이면 기존 수동 안내를 출력하고 정지. |
+| `config.plan.auto_review` | `false` | `/flow-plan` Step 7에서 `adapter-review-cli` 스킬을 "Run Review"로 자동 실행(선택 엔진으로 리뷰하고 검증한 보고서만 발행) (최대 3회 루프, READY/READY WITH NOTE 시 종료). `false` 또는 빈 출력이면 기존 수동 안내를 출력하고 정지. |
+| `config.review.engine` | `codex` (빈 값) | spec·plan 리뷰 엔진: `codex`·`antigravity`·`claude`. 허용 밖 값이면 리뷰를 시작하지 않고 정지한다. 자동 실행에서는 어댑터가 리뷰 상태(`specReview`·`planReview`·`plan:confirmed`/`plan:ready`)를 기록하고, 수동 실행에서는 리뷰 스킬이 기록한다. 외부 엔진이 전환 가능한 실패로 멈추면 그 회차만 Claude로 바꿀지 묻는다. |
 | `config.graphify.targets` | `[]` (빈 배열) | graphify 분석 대상 디렉토리 배열. 미설정·빈 배열이면 풀 빌드를 거부하고 사용자에게 명시 설정을 요구(hard error). 본 하네스 권장값 `["./src", "./docs/specs", "scripts"]`. |
 
 **관례**: 빈 출력(`""`)은 `false`로 처리한다. `true` 문자열과 정확히 일치할 때만 자동 루프가 실행된다.
@@ -238,7 +258,7 @@ node .harness/scripts/dev-context.js set-field --field=config.graphify.targets -
 | 기능 | Claude Code | Codex CLI |
 |------|------------|-----------|
 | 컨텍스트 파일 | `CLAUDE.md` | `AGENTS.md` |
-| 스킬 | `.claude/skills/` (관례 기반, 자동 로드) | `.codex/skills/` (AGENTS.md를 통해 명시적 참조) |
+| 스킬 | `.claude/skills/` (관례 기반, 자동 로드) | `.agents/skills/` (Codex·Antigravity 자동 탐색) |
 | 훅 | 지원됨 | 미지원 |
 | 커맨드 | `/slash` 커맨드 | 지침 기반 |
 

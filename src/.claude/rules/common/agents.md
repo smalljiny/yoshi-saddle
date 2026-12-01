@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 ---
 # Agent Coordination Rules
 
@@ -17,6 +17,7 @@ Located in `.claude/agents/`:
 | build-error-resolver | Build error resolution | Build/type errors |
 | doc-updater | Documentation sync | After implementation is complete |
 | refactor-cleaner | Dead code cleanup | Code maintenance |
+| doc-reviewer | Read-only spec/plan review (returns the report body only) | Delegated by the review adapter when the review engine is `claude` or the user picks Claude for one round |
 
 ## Immediate Agent Activation
 

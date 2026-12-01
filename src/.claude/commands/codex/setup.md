@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 description: Check whether the local Codex CLI is ready and update the codex status cache in dev-context.json. Wraps the plugin /codex:setup and adds harness cache refresh.
 category: codex-workflow
 ---
@@ -25,7 +25,7 @@ The wrapper preserves all original plugin behavior by re-executing the companion
 
 ## Notes: Single Source of Truth
 
-All codex detection logic (companion glob, semver sorting, containment validation, field mapping, TTL cache, silent failure) lives exclusively in `.claude/scripts/codex/detect-and-cache.js`. Both this command and `session-start.js` delegate to that script — do not duplicate the logic here.
+All codex detection logic (companion glob, semver sorting, containment validation, field mapping, TTL cache, silent failure) lives exclusively in `.claude/scripts/review-engine/detect-and-cache.js`. Both this command and `session-start.js` delegate to that script — do not duplicate the logic here.
 
 ## Execution Flow
 
@@ -56,10 +56,10 @@ Display the companion output to the user (same as original plugin command behavi
 
 ### 2. Refresh codex cache in dev-context.json
 
-Run the shared detection script with `--force` to bypass TTL and write the latest state:
+Run the shared detection script for the Codex engine with `--force` to bypass TTL and write the latest state:
 
 ```bash
-node .claude/scripts/codex/detect-and-cache.js --force
+node .claude/scripts/review-engine/detect-and-cache.js --engine=codex --force
 ```
 
 This script handles all field mapping, containment validation, and silent failure — no duplication needed here.
