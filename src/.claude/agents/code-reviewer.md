@@ -1,7 +1,7 @@
 ---
-version: 3
+version: 4
 name: code-reviewer
-description: Senior code review expert who evaluates code quality, security, and maintainability. Use immediately after writing or modifying code. Automatically invoked after /dev:impl task completion and in /dev:review.
+description: Senior code review expert who evaluates code quality, security, and maintainability. Use immediately after writing or modifying code. Automatically invoked after /flow-impl task completion and in /flow-review.
 tools: Read, Grep, Glob, Bash
 model: opus
 color: yellow

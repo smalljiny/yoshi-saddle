@@ -1,12 +1,12 @@
 ---
-version: 4
+version: 5
 description: Check whether the local Codex CLI is ready and update the codex status cache in dev-context.json. Wraps the plugin /codex:setup and adds harness cache refresh.
 category: codex-workflow
 ---
 
 # /codex:setup
 
-Check codex CLI availability, authentication status, and optionally toggle the stop-time review gate. After completing the standard setup check, updates `config.codex.*` in `dev-context.json` so harness commands (e.g., `/dev:review` adversarial-review) can read codex availability without re-running setup.
+Check codex CLI availability, authentication status, and optionally toggle the stop-time review gate. After completing the standard setup check, updates `config.codex.*` in `dev-context.json` so harness commands (e.g., `/flow-review` adversarial-review) can read codex availability without re-running setup.
 
 ## Language and messages
 

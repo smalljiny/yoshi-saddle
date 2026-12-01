@@ -1,7 +1,7 @@
 ---
-version: 5
+version: 6
 name: tdd-specialist
-description: TDD methodology expert who writes tests first. Use proactively when writing new features, fixing bugs, or refactoring. Guarantees 80%+ test coverage. Automatically invoked by the /dev:impl command.
+description: TDD methodology expert who writes tests first. Use proactively when writing new features, fixing bugs, or refactoring. Guarantees 80%+ test coverage. Automatically invoked by the /flow-impl command.
 tools: Read, Write, Edit, Bash, Grep, TaskCreate, TaskUpdate
 model: opus
 color: cyan

@@ -1,5 +1,5 @@
 ---
-version: 13
+version: 14
 name: flow-init
 description: Initialize or update project section of CLAUDE.md and AGENTS.md.
 origin: harness
@@ -189,7 +189,7 @@ Replies to the user follow the Claude Code `language` setting.
 **`.harness/rules/` 부재 시**:
 
 - `.harness/rules/` 디렉토리가 없거나 glob 결과가 0건이면 begin/end 마커 사이를 **빈 상태**로 둔다 (마커 자체는 유지 — 차후 실행이 marker 기반 업데이트 모드로 진입하도록 idempotency 보장).
-- Step 7 결과 안내에 {{msg:RULES_ABSENT_SKIPPED}} 1줄을 추가한다.
+- Step 7 결과 안내의 config 줄에 {{msg:RULES_ABSENT_EMPTY}} 1줄을 추가한다.
 
 **Step 3 작성 흐름** (§3.4):
 
@@ -414,9 +414,16 @@ node .harness/scripts/dev-context.js read --field=config.graphify.targets
 `scripts/deploy-harness.sh` 존재 여부로 저장소 유형을 감지해 추천 후보를 결정한다.
 
 - 존재 (본 하네스 저장소): 추천 후보 `["./src", "./docs/specs", "scripts"]`
-- 미존재 (배포된 하네스 또는 일반 프로젝트): 추천 후보 `["./.claude", "./.harness", "./docs"]`
+- 미존재 (하네스를 배포한 프로젝트): 프로젝트 자신의 소스 루트만 추천한다. `./src`, `./packages`, `./apps`, `./lib` 네 경로를 이 순서로 각각 검사해, 프로젝트 루트에 디렉토리로 존재하는 경로 전부를 같은 순서로 담은 배열이 추천 후보다.
 
-**확정 (`AskUserQuestion`)**: 위 추천 후보를 {{ask:GRAPHIFY_TARGETS|USE|SKIP}} 2개 옵션으로 사용자에게 제시한다 (`{targets}`는 추천 후보 배열). `AskUserQuestion` 도구는 자동으로 "Other" 옵션을 추가하므로, 사용자가 자유 텍스트로 JSON 배열을 직접 작성하는 흐름은 "Other" 입력으로 처리한다. Answer-required IDs: `GRAPHIFY_TARGETS_Q`, `GRAPHIFY_TARGETS_HEADER`, `GRAPHIFY_TARGETS_USE_LABEL`, `GRAPHIFY_TARGETS_USE_DESC`, `GRAPHIFY_TARGETS_SKIP_LABEL`, `GRAPHIFY_TARGETS_SKIP_DESC`. Apply the answer-required check before the first call; if it stops, do not run `set-field` and do not run Step 7.
+  ```bash
+  for d in src packages apps lib; do test -d "$d" && printf './%s\n' "$d"; done
+  ```
+
+  - 하네스 인프라 디렉토리(`./.claude`, `./.harness`, `./.agents`)는 추천 후보에 넣지 않는다. 프로젝트를 진행하는 도구이며 분석 대상인 프로젝트 본체가 아니다.
+  - 네 경로가 모두 없으면 추천 후보가 없다. 이 경우 아래 확정 질문과 `set-field`를 호출하지 않고 Step 7에 {{msg:GRAPHIFY_UNSET_KEPT}}를 출력한다.
+
+**확정 (`AskUserQuestion`)**: 추천 후보가 하나 이상이면 그 후보를 {{ask:GRAPHIFY_TARGETS|USE|SKIP}} 2개 옵션으로 사용자에게 제시한다 (`{targets}`는 추천 후보 배열). `AskUserQuestion` 도구는 자동으로 "Other" 옵션을 추가하므로, 사용자가 자유 텍스트로 JSON 배열을 직접 작성하는 흐름은 "Other" 입력으로 처리한다. Answer-required IDs: `GRAPHIFY_TARGETS_Q`, `GRAPHIFY_TARGETS_HEADER`, `GRAPHIFY_TARGETS_USE_LABEL`, `GRAPHIFY_TARGETS_USE_DESC`, `GRAPHIFY_TARGETS_SKIP_LABEL`, `GRAPHIFY_TARGETS_SKIP_DESC`. Apply the answer-required check before the first call; if it stops, do not run `set-field` and do not run Step 7.
 
 - `USE` (Recommended) — 추천 후보를 그대로 사용
 - `SKIP` — 건너뛰기 (값 미설정 유지, 추후 `/graphify` 호출 시 hard error로 안내)

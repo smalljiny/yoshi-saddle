@@ -50,10 +50,10 @@ graphify는 세 계층이 협력한다.
 graphify ./src
 ```
 
-배포된 하네스를 사용하는 다른 프로젝트 (`src/` 없음):
+배포된 하네스를 사용하는 다른 프로젝트 (그 프로젝트 자신의 소스 루트. 하네스 인프라 디렉토리 `./.claude`·`./.harness`는 대상이 아니다):
 
 ```
-graphify ./.claude ./.harness
+graphify ./src
 ```
 
 ### self-sync 메커니즘

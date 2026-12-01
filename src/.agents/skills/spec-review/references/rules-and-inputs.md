@@ -10,7 +10,7 @@ Load and apply where relevant:
 ## Topic states and input sources
 
 All topics — whether in backlog or active — are registered in `dev-context.json` from the moment
-`/dev:spec` saves the draft. There is no distinction between "registered" and "unregistered" topics.
+`/flow-spec` saves the draft. There is no distinction between "registered" and "unregistered" topics.
 
 ### Spec path resolution
 
@@ -46,7 +46,7 @@ Resolve spec path using priority order:
 }
 ```
 
-Phase/status at review time is typically `spec:reviewing` (set by `/dev:spec` before invoking Codex).
+Phase/status at review time is typically `spec:reviewing` (set by `/flow-spec` before invoking Codex).
 
 ### specReview update responsibility
 
@@ -60,7 +60,7 @@ node .harness/scripts/dev-context.js set-field \
 ```
 
 Do NOT set `specConfirmed` — that field no longer exists. State transitions are handled by
-Claude `/dev:spec` via `update-state`, not by Codex.
+Claude `/flow-spec` via `update-state`, not by Codex.
 
 ### Report path
 

@@ -1,7 +1,7 @@
 ---
-version: 2
+version: 3
 name: build-error-resolver
-description: Expert in resolving build errors, type errors, and lint errors. Automatically activated immediately on build failure. Invoked by the /dev:build-fix command.
+description: Expert in resolving build errors, type errors, and lint errors. Automatically activated immediately on build failure.
 tools: Read, Write, Edit, Bash, Grep, Glob
 model: sonnet
 color: orange

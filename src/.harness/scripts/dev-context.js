@@ -289,7 +289,7 @@ switch (subcommand) {
       const val = hasKey ? nsObj[parsed.key] : undefined
       if (Array.isArray(val)) {
         // 빈 배열과 미설정은 모두 빈 출력을 낸다.
-        // 호출자(예: /dev:docs)는 "빈 출력 = 필터 없음"으로 동일하게 처리해야 한다.
+        // 호출자(예: /flow-docs)는 "빈 출력 = 필터 없음"으로 동일하게 처리해야 한다.
         process.stdout.write(val.length > 0 ? val.join('\n') + '\n' : '\n')
       } else {
         process.stdout.write((val === null || val === undefined ? '' : String(val)) + '\n')

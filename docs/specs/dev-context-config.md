@@ -156,8 +156,8 @@ graphify 풀 빌드의 분석 대상 디렉토리 배열.
 - `[]` (빈 배열) 또는 미설정: 풀 빌드를 거부하고 사용자에게 명시 설정을 요구 (hard error). 글로벌 기본값 없음
 - 비어 있지 않은 배열: 1개면 단일 호출, 2개 이상이면 디렉토리별 빌드 + `merge-graphs` 패턴
 
-본 하네스 권장값 `["./src", "./docs/specs", "scripts"]`. 배포된 하네스 권장값 `["./.claude", "./.harness", "./docs"]`. 자세한 호출 형태는 `harness-guide.md`의 graphify 절 참조.
-배포된 하네스의 권장값 확정 흐름은 `/flow-init` Step이 담당한다 — 배포 직후 미설정·빈 배열 감지 시 추천하고 `AskUserQuestion`으로 확정한다.
+본 하네스 권장값 `["./src", "./docs/specs", "scripts"]`. 하네스를 배포한 프로젝트의 권장값은 그 프로젝트 자신의 소스 루트다 — `./src`, `./packages`, `./apps`, `./lib` 중 존재하는 디렉토리. 하네스 인프라 디렉토리(`./.claude`, `./.harness`, `./.agents`)는 프로젝트를 진행하는 도구이지 프로젝트 본체가 아니므로 targets에 넣지 않는다. 자세한 호출 형태는 `harness-guide.md`의 graphify 절 참조.
+배포된 하네스의 권장값 확정 흐름은 `/flow-init` Step이 담당한다 — 배포 직후 미설정·빈 배열 감지 시 추천하고 `AskUserQuestion`으로 확정한다. 위 네 경로가 모두 없으면 추천 없이 미설정으로 둔다.
 
 ### `config.review.adversarial_enabled` — adversarial-review opt-in
 
