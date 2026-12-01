@@ -532,12 +532,6 @@ graphify
 [감지 실패] config.graphify.targets
 ```
 
-## RULES_ABSENT_SKIPPED
-
-```text
-[정보] .harness/rules/ 부재로 룰 import 생략
-```
-
 ## RULES_ABSENT_EMPTY
 
 ```text

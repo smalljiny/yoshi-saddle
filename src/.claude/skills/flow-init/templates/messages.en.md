@@ -532,12 +532,6 @@ Done:
 [detection failed] config.graphify.targets
 ```
 
-## RULES_ABSENT_SKIPPED
-
-```text
-[info] .harness/rules/ is absent, so rule imports were skipped
-```
-
 ## RULES_ABSENT_EMPTY
 
 ```text
