@@ -17,14 +17,15 @@
 #   provision.sh <topic> [--base <branch>] [--main <path>]
 #
 #   <topic>   dev-context.json 에 등록된 토픽명(^[A-Za-z0-9_-]+$)
-#   --base    worktree base 브랜치 (기본: develop). 없으면 --base 로 지정.
+#   --base    worktree base 브랜치. 생략하면 main docs/_local/dev-context.json 의
+#             config.git.baseBranch, 그 값도 없으면 develop.
 #   --main    메인 리포 경로 (기본: 이 스크립트에서 git 루트 자동 탐지)
 #
 # 각 주입 단계는 대상이 이미 있으면 skip 한다(멱등). 재실행하면 누락분만 채운다.
 set -euo pipefail
 
 TOPIC=""
-BASE="develop"
+BASE=""
 MAIN=""
 
 while [ $# -gt 0 ]; do
@@ -44,12 +45,24 @@ if ! printf '%s' "$TOPIC" | grep -qE '^[A-Za-z0-9_-]+$'; then
   echo "invalid topic name: $TOPIC (allowed: A-Za-z0-9_-)" >&2
   exit 2
 fi
+# 상태 CLI 가 값 null 을 JSON null 로 저장하므로 current_topic 을 이 토픽으로 맞출 수 없다.
+if [ "$TOPIC" = "null" ]; then
+  echo "invalid topic name: null (reserved)" >&2
+  exit 2
+fi
 
 # MAIN 리포 루트 확정
 if [ -z "$MAIN" ]; then
   MAIN="$(git rev-parse --show-toplevel)"
 fi
 MAIN="$(cd "$MAIN" && pwd)"
+
+# base 결정 순서는 머리말 --base 설명을 따른다.
+# 상태 파일은 DEV_CONTEXT_PATH 로 호출마다 고정한다(상위 환경 값 무시).
+if [ -z "$BASE" ]; then
+  BASE="$(DEV_CONTEXT_PATH="$MAIN/docs/_local/dev-context.json" node "$MAIN/.harness/scripts/dev-context.js" read --field=config.git.baseBranch 2>/dev/null || true)"
+  [ -n "$BASE" ] || BASE="develop"
+fi
 
 # worktree 는 repo 밖 sibling (repo 내부는 부모 CLAUDE.md·rules 이중 로드)
 WT="$(dirname "$MAIN")/$(basename "$MAIN").worktrees/$TOPIC"
@@ -136,6 +149,11 @@ if [ ! -f "$WT/docs/_local/dev-context.json" ] && [ -f "$MAIN/docs/_local/dev-co
 elif [ ! -f "$MAIN/docs/_local/dev-context.json" ]; then
   echo "[5] WARN: main docs/_local/dev-context.json not found — re-provision after /flow-spec" >&2
 fi
+# current_topic 은 복사 여부와 무관하게 실행마다 대상 토픽으로 쓴다(실패하면 set -e 로 종료).
+if [ -f "$WT/docs/_local/dev-context.json" ]; then
+  DEV_CONTEXT_PATH="$WT/docs/_local/dev-context.json" node "$WT/.harness/scripts/dev-context.js" set-field --field=current_topic --value="$TOPIC"
+  echo "[5] current_topic set: $TOPIC"
+fi
 
 # --- 6. git status 누출 처리: 공용 $MAIN/.git/info/exclude 에 실제 주입분만 등록.
 #         공용 exclude 는 브랜치 독립·전 worktree 적용이라 커밋된 .gitignore 상태와
@@ -167,7 +185,7 @@ fi
 
 # --- 9. 격리 프로브 + git status 검증 ---
 echo "=== isolation probe (worktree .harness → worktree dev-context) ==="
-node "$WT/.harness/scripts/dev-context.js" read --field=current_topic || true
+DEV_CONTEXT_PATH="$WT/docs/_local/dev-context.json" node "$WT/.harness/scripts/dev-context.js" read --field=current_topic || true
 echo "=== worktree git status (expect clean) ==="
 git -C "$WT" status --short || true
 
