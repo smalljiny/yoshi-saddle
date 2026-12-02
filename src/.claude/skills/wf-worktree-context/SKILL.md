@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 name: wf-worktree-context
 description: Provision an isolated sibling git worktree for a confirmed topic and inject the git-untracked harness context (shared tooling symlinks, .harness copy, per-worktree docs/_local, spec/plan handoff copy, env, dev-context isolation), then tear it down with a docs/_local/done sync-back. Use when a topic moves to worktree-rooted implementation so /flow-* runs isolated from the main hub's dev-context, or when removing such a worktree. Not for browser/cmux control — pane targeting stays with the caller.
 origin: harness
@@ -78,16 +78,45 @@ worktree 프로비저닝 후 그 토픽의 `/flow-*` 는 **worktree-rooted 세�
 
 ## Procedure — Teardown
 
-worktree 제거 전 아카이브를 메인으로 sync-back 한다. `docs/_local` 이 per-worktree 실디렉토리라, `/flow-done` 이 만든 `docs/_local/done/<topic>/`(spec·plan·review-report·spec-review·plan-review)가 worktree 에만 존재한다. 제거 시 유실되므로 sync-back 이 선행한다.
-
-sync-back 성공 시 main 의 stale 원본 핸드오프본(`docs/_local/{backlog,active}/<topic>`)을 폐기한다 — done 아카이브가 정본이므로 원본 스펙을 남기지 않는다(`--keep-original` 로 보존).
+worktree 제거 전 아카이브를 메인으로 sync-back 한다. `docs/_local` 이 per-worktree 실디렉토리라, `/flow-done` 이 만든 `docs/_local/done/<topic>/`(spec·plan·review-report·spec-review·plan-review)가 worktree 에만 존재한다. `docs/_local` 은 gitignored 라 `git worktree remove` 가 `--force` 없이도 함께 지우므로, 제거 여부는 스크립트가 판정한다(호출자가 done 디렉토리를 직접 보고 판정하지 않는다).
 
 ```bash
 bash .claude/skills/wf-worktree-context/scripts/teardown.sh <topic>
-# 옵션: --force(미커밋 변경 있어도 제거) --keep-worktree(sync-back 만) --keep-original(원본 폐기 안 함)
+# options: --main <path>          (main hub root; default: git rev-parse --show-toplevel)
+#          --force                (remove even with uncommitted changes; does NOT bypass the archive guard)
+#          --discard-unarchived   (bypass the archive guard only; discards unarchived backlog/active files)
+#          --keep-worktree        (sync-back only, keep the worktree; archive guard not applied)
+#          --keep-original        (keep main's original backlog/active handoff copies)
 ```
 
-스크립트가 수행: `docs/_local/done/<topic>` 를 메인으로 copy → main 원본 backlog/active 폐기 → `git worktree remove`. 브랜치 `feature/<topic>` 는 남으므로 필요 시 `git branch -D` 로 별도 삭제한다.
+아카이브가 있다는 것은 `docs/_local/done/<topic>/` 아래 일반 파일(`find -type f`, 숨김 포함, 빈 하위 디렉토리 제외)이 1개 이상이라는 뜻이다. 디렉토리만 있는 빈 `done/` 은 아카이브가 아니다.
+
+스크립트는 다음 순서로 실행한다. 단계 1·2 는 판정만 하고 아무것도 바꾸지 않는다:
+
+1. **worktree 경로 판정** — worktree 의 `docs/_local/{done,backlog,active}/<topic>` 를 판정하고 일반 파일 수를 센다. 경로가 심볼릭 링크이거나 디렉토리가 아니거나, 상위가 심볼릭 링크·디렉토리 아님·탐색 불가이거나, 탐색이 실패하면 판정 불가다.
+2. **main 경로 판정** (done 파일 1개 이상일 때) — main 의 원본 `backlog/<topic>`·`active/<topic>` 와 sync-back 목적지 `done/<topic>` 를 같은 규칙으로 판정한다. 목적지(`docs/_local`, 없으면 가장 깊은 기존 상위)의 물리 경로가 worktree 안이거나 물리 경로를 얻지 못하면 판정 불가다. 1·2 중 하나라도 판정 불가면 종료 코드 4 다.
+3. **아카이브 가드** (`--keep-worktree` 없을 때) — (a) done 파일이 0개이거나 (b) worktree 의 backlog·active 에 파일이 1개 이상이면, `--discard-unarchived` 가 없는 한 해당 조건(파일 수 포함)을, (b) 이면 유실될 파일 목록도 함께 stderr 에 쓰고 종료 코드 3 이다. `--force` 는 이 가드를 넘지 않는다.
+4. **sync-back** (done 파일 1개 이상일 때만, `--keep-worktree` 포함) → **원본 폐기**(sync-back 을 했고 `--keep-original` 이 없을 때, 단계 2 에서 디렉토리로 판정한 원본만) → `--keep-worktree` 면 종료 → `--discard-unarchived` 로 넘겼고 버릴 파일이 1개 이상이면 `[discard]` 헤더 줄과 그 backlog·active 파일 목록을 stdout 에 출력 → `git worktree remove`(`--force` 면 `--force`).
+
+목록은 파일마다 bash `printf '  %q\n'` 형식 한 줄이다. 브랜치 `feature/<topic>` 는 남으므로 필요 시 `git branch -D` 로 별도 삭제한다.
+
+| 종료 코드 | 뜻 |
+|---|---|
+| 0 | 성공. stdout 마지막 줄이 `[result]` 줄이다 |
+| 1 | worktree 없음, 또는 `cp`·`rm`·`git worktree remove` 실패(그때까지 한 변경은 되돌리지 않는다) |
+| 2 | 사용법 오류 |
+| 3 | 아카이브 가드 거부. main 과 worktree 를 바꾸지 않았다 |
+| 4 | 판정 불가. main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다 |
+
+종료 코드 0 인 모든 실행의 stdout 마지막 줄:
+
+```text
+[result] synced=<yes|no> originals=<purged|kept|absent|untouched> discarded=<N>
+```
+
+- `synced`: sync-back 수행 여부.
+- `originals`: 첫 일치 값 — sync-back 안 함 → `untouched`, 단계 2 에서 두 원본 모두 부재 → `absent`, `--keep-original` → `kept`, 그 밖 → `purged`.
+- `discarded`: `--discard-unarchived` 로 제거하며 버린 backlog·active 일반 파일 수. 그 밖(`--keep-worktree` 포함)은 0.
 
 ## Notes
 
