@@ -1,5 +1,5 @@
 ---
-version: 8
+version: 9
 name: wf-worktree-context
 description: Provision an isolated sibling git worktree for a confirmed topic and inject the git-untracked harness context (shared tooling symlinks, .harness copy, per-worktree docs/_local, spec/plan handoff copy, env, dev-context isolation), then tear it down with a docs/_local/done sync-back. Use when a topic moves to worktree-rooted implementation so /flow-* runs isolated from the main hub's dev-context, or when removing such a worktree. Not for browser/cmux control — pane targeting stays with the caller.
 origin: harness
@@ -97,7 +97,7 @@ bash .claude/skills/wf-worktree-context/scripts/teardown.sh <topic>
 2. **main 경로 판정** (done 파일 1개 이상일 때) — main 의 원본 `backlog/<topic>`·`active/<topic>` 와 아카이브마다 같은 이름의 sync-back 목적지 `done/<name>` 를 같은 규칙으로 판정한다. 목적지(`docs/_local`, 없으면 가장 깊은 기존 상위)의 물리 경로가 worktree 안이거나 물리 경로를 얻지 못하면 판정 불가다. 1·2 중 하나라도 판정 불가면 종료 코드 4 다.
    이어서 **sync-back 가능 판정** — 원본 항목이 특수 파일(일반 파일·디렉토리·링크 밖)이거나, 읽을 수 없는 파일이거나, 읽거나 탐색할 수 없는 디렉토리면 거부한다. 그다음 아카이브의 모든 항목(아카이브 루트·하위 디렉토리·일반 파일·심볼릭 링크 등, 복사로 옮겨지는 전부)에 대해 main 목적지의 같은 경로를 본다. 디렉토리는 목적지가 없거나 탐색 가능한 실디렉토리면, 일반 파일은 목적지가 없거나 내용이 같은 일반 파일이면, 심볼릭 링크는 목적지가 없거나 같은 대상을 가리키는 링크면 통과한다. 목적지가 없어 새로 만들 항목은 가장 가까운 기존 상위가 쓸 수 있는 실디렉토리여야 한다(같은 상위는 한 번만 보고). 내용 비교가 읽기 오류로 실패해도 충돌이다. 충돌한 디렉토리 아래 항목은 다시 보고하지 않는다. 거부·충돌이 하나라도 있으면 경로와 사유를 stderr 에 쓰고 종료 코드 5 다. main 의 기존 아카이브를 덮어쓰지 않는다.
 3. **아카이브 가드** (`--keep-worktree` 없을 때) — (a) done 파일이 0개이거나 (b) worktree 의 backlog·active 에 파일이 1개 이상이면, `--discard-unarchived` 가 없는 한 해당 조건(파일 수 포함)을, (b) 이면 유실될 파일 목록도 함께 stderr 에 쓰고 종료 코드 3 이다. `--force` 는 이 가드를 넘지 않는다.
-4. **sync-back** (done 파일 1개 이상일 때만, `--keep-worktree` 포함, 아카이브마다 main 의 같은 이름 디렉토리에 항목별로 병합 복사. 이미 있는 항목은 다시 쓰지 않고, 새 항목은 이름이 이미 있으면 따라가지 않고 실패하는 방식(perl `sysopen` `O_CREAT|O_EXCL|O_NOFOLLOW`·`symlink`, 디렉토리는 `mkdir`)으로 만들며, 링크는 대상 원문을 그대로 쓴다 — 재실행과 읽기 전용 파일에 안전하다) → **검증**(main 의 모든 항목이 원본과 같은지 다시 보고, 다르면 원본 폐기·제거 전에 종료 코드 1) → **원본 폐기**(sync-back 을 했고 `--keep-original` 이 없을 때, 단계 2 에서 디렉토리로 판정한 원본만) → `--keep-worktree` 면 종료 → `git worktree remove`(`--force` 면 `--force`) → 제거에 성공했고 `--discard-unarchived` 로 넘겼고 버린 파일이 1개 이상이면 `[discard]` 헤더 줄과 그 backlog·active 파일 목록을 stdout 에 출력.
+4. **sync-back** (done 파일 1개 이상일 때만, `--keep-worktree` 포함, 아카이브마다 main 의 같은 이름 디렉토리에 항목별로 병합 복사. 이미 있는 항목은 다시 쓰지 않고, 복사와 검증은 perl 이 main 루트부터 상위 디렉토리를 구성요소마다 고정(`lstat`·`chdir`·dev/inode 비교)한 뒤 상대 이름으로 하므로 판정 뒤 상위가 링크로 바뀌어도 main 밖에 쓰지 않고, 새 항목은 이름이 이미 있으면 따라가지 않고 실패하는 방식(`sysopen` `O_CREAT|O_EXCL|O_NOFOLLOW`·`symlink`·`mkdir`)으로 만들고 쓰기 오류면 만들던 파일을 지우며, 링크는 대상 원문을 그대로 쓴다 — 재실행과 읽기 전용 파일에 안전하다) → **검증**(main 의 모든 항목이 원본과 같은지 다시 보고, 다르면 원본 폐기·제거 전에 종료 코드 1) → **원본 폐기**(sync-back 을 했고 `--keep-original` 이 없을 때, 단계 2 에서 디렉토리로 판정한 원본만) → `--keep-worktree` 면 종료 → `git worktree remove`(`--force` 면 `--force`) → 제거에 성공했고 `--discard-unarchived` 로 넘겼고 버린 파일이 1개 이상이면 `[discard]` 헤더 줄과 그 backlog·active 파일 목록을 stdout 에 출력.
 
 목록은 파일마다 bash `printf '  %q\n'` 형식 한 줄이다. 브랜치 `feature/<topic>` 는 남으므로 필요 시 `git branch -D` 로 별도 삭제한다.
 

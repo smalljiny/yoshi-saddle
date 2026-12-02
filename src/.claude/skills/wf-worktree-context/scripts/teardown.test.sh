@@ -832,28 +832,74 @@ else
   chmod 755 "$WT/docs/_local/done"
 fi
 
-# --- Z21: 새 항목 생성은 기존 이름(디렉토리·링크·끊긴 링크)을 따라가지 않고 실패한다 ---
-Z21="$WORK/Z21"
-mkdir -p "$Z21/out" "$Z21/d"
-printf 'src\n' > "$Z21/src"
-chmod 640 "$Z21/src"
-ln -s "$Z21/out" "$Z21/lnk"
-ln -s "$Z21/out/created" "$Z21/dang"
-z21() {
-  ( source "$TEARDOWN"; "$@" ) >/dev/null 2>&1
+# --- Z21: 복사·검증은 main 루트부터 상위를 고정한다 — 바뀐 상위·기존 이름을 따라 main 밖에 쓰지 않는다 ---
+# z21_run <copy|verify> — source 한 뒤 현재 WT·REPO 의 아카이브 목록으로 copy_archives/verify_archives 를 부른다.
+z21_run() {
+  (
+    source "$TEARDOWN"
+    MAIN="$REPO"
+    LIST_ENTRIES="$(mktemp)"
+    find "$WT/docs/_local/done/$TOPIC" -print0 > "$LIST_ENTRIES"
+    if [ "$1" = copy ]; then copy_archives; else verify_archives; fi
+  ) >/dev/null 2>&1
 }
-check "Z21 file into existing dir fails" eval '! z21 create_file "$Z21/src" "$Z21/d"'
-check "Z21 nothing written inside the dir" absent "$Z21/d/src"
-check "Z21 file onto link to dir fails" eval '! z21 create_file "$Z21/src" "$Z21/lnk"'
-check "Z21 file onto dangling link fails" eval '! z21 create_file "$Z21/src" "$Z21/dang"'
-check "Z21 nothing written outside" eval '[ -z "$(ls -A "$Z21/out")" ]'
-check "Z21 link onto existing dir fails" eval '! z21 create_link "t" "$Z21/d"'
-check "Z21 nothing created inside the dir by link" absent "$Z21/d/t"
-check "Z21 new file created" eval 'z21 create_file "$Z21/src" "$Z21/new" && cmp -s "$Z21/src" "$Z21/new"'
-check "Z21 new file keeps the mode" eval '[ "$(stat -f %Lp "$Z21/new")" = 640 ]'
-check "Z21 new link keeps a trailing newline" eval 'z21 create_link "t
-" "$Z21/newlink" && [ "$(readlink -n "$Z21/newlink"; printf x)" = "t
-x" ]'
+# A: main done/<topic> 가 바깥 디렉토리로 가는 링크 (판정 뒤 바뀐 상위)
+new_case Z21A
+put "$(wt_stage done)/a.md"
+mkdir -p "$CASE/out" "$REPO/docs/_local/done"
+ln -s "$CASE/out" "$(main_stage done)"
+check "Z21A copy fails when a parent is a link" eval '! z21_run copy'
+check "Z21A nothing written outside main" eval '[ -z "$(ls -A "$CASE/out")" ]'
+check "Z21A verify fails too" eval '! z21_run verify'
+# B: 목적지 이름이 바깥으로 가는 끊긴 링크
+new_case Z21B
+put "$(wt_stage done)/a.md"
+mkdir -p "$CASE/out" "$(main_stage done)"
+ln -s "$CASE/out/created" "$(main_stage done)/a.md"
+z21_run copy
+check "Z21B dangling link not followed" absent "$CASE/out/created"
+check "Z21B verify fails" eval '! z21_run verify'
+# C: 목적지 이름이 디렉토리
+new_case Z21C
+put "$(wt_stage done)/a.md"
+mkdir -p "$(main_stage done)/a.md"
+z21_run copy
+check "Z21C nothing written inside the dir" eval '[ -z "$(ls -A "$(main_stage done)/a.md")" ]'
+check "Z21C verify fails" eval '! z21_run verify'
+# D: 새 파일은 내용·모드 보존
+new_case Z21D
+put "$(wt_stage done)/a.md"
+chmod 640 "$(wt_stage done)/a.md"
+check "Z21D copy succeeds" z21_run copy
+check "Z21D content copied" cmp -s "$(wt_stage done)/a.md" "$(main_stage done)/a.md"
+check "Z21D mode kept" eval '[ "$(stat -f %Lp "$(main_stage done)/a.md")" = 640 ]'
+check "Z21D verify succeeds" z21_run verify
+
+# E: 쓰기 도중 실패(파일 크기 제한)하면 잘린 파일을 남기지 않고 원인을 보고한다
+new_case Z21E
+mkdir -p "$(wt_stage done)"
+dd if=/dev/zero of="$(wt_stage done)/big" bs=1024 count=3072 2>/dev/null
+(
+  trap '' XFSZ
+  ulimit -f 1000
+  source "$TEARDOWN"
+  MAIN="$REPO"
+  LIST_ENTRIES="$(mktemp)"
+  find "$WT/docs/_local/done/$TOPIC" -print0 > "$LIST_ENTRIES"
+  copy_archives
+) >/dev/null 2>"$CASE/stderr"
+printf '%s\n' "$?" > "$CASE/rc"
+check "Z21E copy fails" rc_not "$CASE" 0
+check "Z21E no truncated file left in main" absent "$(main_stage done)/big"
+check "Z21E stderr names the I/O error" stderr_has "$CASE" "too large"
+
+# --- Z22: 대상이 - 로 시작하는 링크 ---
+new_case Z22
+put "$(wt_stage done)/-draft.md"
+ln -s -- -draft.md "$(wt_stage done)/current"
+run_td "$CASE/r"
+check "Z22 exit 0" rc_is "$CASE/r" 0
+check "Z22 link copied with the same target" eval '[ "$(readlink -n "$(main_stage done)/current")" = -draft.md ]'
 
 # --- Z4: 파일 계수가 로케일에 의존하지 않는다 (LC_ALL=C) ---
 check "Z4 NUL count uses LC_ALL=C" grep -qF "LC_ALL=C tr -cd" "$TEARDOWN"

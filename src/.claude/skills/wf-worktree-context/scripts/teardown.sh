@@ -217,74 +217,134 @@ check_conflicts() {
   done < "$LIST_ENTRIES"
 }
 
-# create_file <src> <dest> — <dest> 를 새로 만들어 <src> 내용과 모드를 쓴다. 이름이 이미 있으면
-# (파일·디렉토리·링크·끊긴 링크 무엇이든) 따라가지 않고 실패한다 (O_CREAT|O_EXCL|O_NOFOLLOW).
-create_file() {
-  perl -e '
-    use strict; use warnings; use Fcntl;
-    my ($src, $dest) = @ARGV;
-    open(my $in, "<:raw", $src) or exit 1;
-    my $mode = (stat($in))[2] & 07777;
-    sysopen(my $out, $dest, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, $mode) or exit 1;
-    binmode $out;
-    my $buf;
-    while (1) {
-      my $n = sysread($in, $buf, 65536);
-      exit 1 unless defined $n;
-      last if $n == 0;
-      my $off = 0;
-      while ($off < $n) {
-        my $w = syswrite($out, $buf, $n - $off, $off);
-        exit 1 unless defined $w;
-        $off += $w;
+# SYNC_PL — sync-back 의 복사(copy)와 검증(verify). 인자: <copy|verify> <worktree done 루트> <main 루트>,
+# stdin: 아카이브 항목의 NUL 목록(find 전위 순서). 경로가 아니라 고정한 디렉토리를 기준으로 쓰고 읽는다:
+# main 루트부터 docs/_local/done/<상위...> 의 각 구성요소를 lstat 으로 실디렉토리인지 보고 chdir 한 뒤
+# 들어간 디렉토리의 dev·inode 가 lstat 결과와 같은지 확인한다. 그래서 판정 뒤 상위가 링크로 바뀌어도
+# 따라가지 않는다. 마지막 이름은 이미 있으면 copy 가 건너뛰고(verify 가 판정), 새로 만들 때는
+# O_CREAT|O_EXCL|O_NOFOLLOW·symlink·mkdir 로 기존 이름을 따라가지 않는다. 실패하면 exit 1.
+SYNC_PL='
+use strict; use warnings; use Fcntl;
+my ($mode, $wroot, $main) = @ARGV;
+my $copy = $mode eq "copy";
+my $bad = 0;
+sub esc { my $t = shift; $t =~ s/([^\x20-\x7e])/sprintf("\\x%02x", ord $1)/ge; return $t; }
+sub report {
+  my ($path, $why) = @_;
+  if (!$bad) {
+    print STDERR $copy
+      ? "sync-back failed; main originals and the worktree were kept (exit 1):\n"
+      : "sync-back verification failed: these main entries do not match the worktree archive; main originals and the worktree were kept (exit 1):\n";
+  }
+  print STDERR "  ", esc($path), ": $why\n";
+  $bad = 1;
+}
+sub pin {
+  my @comps = @_;
+  chdir($main) or return 0;
+  for my $c (@comps) {
+    my @l = lstat($c);
+    if (!@l) {
+      return 0 unless $copy;
+      mkdir($c) or return 0;
+      @l = lstat($c) or return 0;
+    }
+    return 0 if -l _ || !-d _;
+    chdir($c) or return 0;
+    my @h = stat(".") or return 0;
+    return 0 unless $h[0] == $l[0] && $h[1] == $l[1];
+  }
+  return 1;
+}
+our $err = "";
+sub copy_file {
+  my ($src, $name) = @_;
+  open(my $in, "<:raw", $src) or do { $err = "cannot read the source: $!"; return 0; };
+  my $perm = (stat($in))[2] & 07777;
+  sysopen(my $out, $name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, $perm)
+    or do { $err = "$!"; return 0; };
+  binmode $out;
+  my $ok = 1;
+  my $buf;
+  COPY: while (1) {
+    my $n = sysread($in, $buf, 65536);
+    if (!defined $n) { $err = "read failed: $!"; $ok = 0; last; }
+    last if $n == 0;
+    my $off = 0;
+    while ($off < $n) {
+      my $w = syswrite($out, $buf, $n - $off, $off);
+      if (!defined $w) { $err = "write failed: $!"; $ok = 0; last COPY; }
+      $off += $w;
+    }
+  }
+  if ($ok && !close($out)) { $err = "close failed: $!"; $ok = 0; }
+  if ($ok && !chmod($perm, $name)) { $err = "chmod failed: $!"; $ok = 0; }
+  if (!$ok) { close($out); unlink($name); }
+  return $ok;
+}
+sub same_file {
+  my ($src, $name) = @_;
+  open(my $a, "<:raw", $src) or return 0;
+  sysopen(my $b, $name, O_RDONLY | O_NOFOLLOW) or return 0;
+  binmode $b;
+  my ($x, $y);
+  while (1) {
+    my $n = sysread($a, $x, 65536);
+    my $m = sysread($b, $y, 65536);
+    return 0 unless defined $n && defined $m;
+    return 0 unless $n == $m && $x eq $y;
+    return 1 if $n == 0;
+  }
+}
+local $/ = "\0";
+while (my $e = <STDIN>) {
+  chomp $e;
+  my $rel = substr($e, length($wroot) + 1);
+  my @parts = split m{/}, $rel, -1;
+  my $name = pop @parts;
+  my $dest = "$main/docs/_local/done/$rel";
+  my $type = -l $e ? "link" : -d _ ? "dir" : "file";
+  if (!pin("docs", "_local", "done", @parts)) {
+    report($dest, "a parent directory is not a real directory or changed during sync-back");
+    last if $copy;
+    next;
+  }
+  my $exists = (lstat($name)) ? 1 : 0;
+  if ($copy) {
+    next if $exists;
+    my $ok;
+    $err = "";
+    if ($type eq "link") { my $t = readlink($e); $ok = defined $t && symlink($t, $name); $err = "$!" unless $ok; }
+    elsif ($type eq "dir") { $ok = mkdir($name); $err = "$!" unless $ok; }
+    else { $ok = copy_file($e, $name); }
+    if (!$ok) { report($dest, "cannot create it: $err"); last; }
+  } else {
+    my $ok = 0;
+    if ($exists) {
+      if ($type eq "link") {
+        my ($t, $u) = (readlink($e), readlink($name));
+        $ok = -l $name && defined $t && defined $u && $t eq $u;
+      } elsif ($type eq "dir") {
+        $ok = !-l $name && -d _;
+      } else {
+        $ok = !-l $name && -f _ && same_file($e, $name);
       }
     }
-    close($out) or exit 1;
-    chmod($mode, $dest) or exit 1;
-  ' "$1" "$2"
+    report($dest, "does not match the worktree archive") unless $ok;
+  }
 }
+exit($bad ? 1 : 0);
+'
 
-# create_link <target> <dest> — 대상 원문 그대로 링크 <dest> 를 새로 만든다. 이름이 이미 있으면 실패한다.
-create_link() {
-  perl -e 'symlink($ARGV[0], $ARGV[1]) or exit 1' "$1" "$2"
-}
-
-# copy_archives — 판정한 항목 목록대로 복사한다. 이미 있는 항목은 건너뛰고(단계 2b 가 같음을 확인),
-# 새 항목은 이름이 이미 있으면 실패하는 방식으로 만든다 — 그사이 생긴 main 항목을 덮거나
-# 그 항목(디렉토리·링크)을 따라 다른 곳에 쓰지 않는다.
+# copy_archives — 판정한 항목 목록대로 main 에 복사한다 (SYNC_PL copy). 실패하면 exit 1.
 # 새 디렉토리는 기본 모드(umask)로 만든다 — 원본 디렉토리 모드는 옮기지 않는다.
 copy_archives() {
-  local wroot="$WT/docs/_local/done" mroot="$MAIN/docs/_local/done" e dest ok
-  mkdir -p "$mroot"
-  while IFS= read -r -d '' e; do
-    dest="$mroot/${e#"$wroot"/}"
-    if [ -e "$dest" ] || [ -L "$dest" ]; then continue; fi
-    ok=1
-    if [ -L "$e" ]; then link_target "$e"; create_link "$LINK_TARGET" "$dest" 2>/dev/null || ok=""
-    elif [ -d "$e" ]; then mkdir "$dest" 2>/dev/null || ok=""
-    else create_file "$e" "$dest" 2>/dev/null || ok=""
-    fi
-    if [ -z "$ok" ]; then
-      printf 'sync-back failed: cannot create %q (it may have appeared after the check); main originals and the worktree were kept (exit 1)\n' "$dest" >&2
-      exit 1
-    fi
-  done < "$LIST_ENTRIES"
+  perl -e "$SYNC_PL" -- copy "$WT/docs/_local/done" "$MAIN" < "$LIST_ENTRIES" || exit 1
 }
 
-# verify_archives — 원본 폐기·제거 전에 main 의 모든 복사 결과가 원본과 같은지 다시 본다.
+# verify_archives — 원본 폐기·제거 전에 main 의 모든 복사 결과가 원본과 같은지 다시 본다 (SYNC_PL verify).
 verify_archives() {
-  local wroot="$WT/docs/_local/done" mroot="$MAIN/docs/_local/done" e dest bad=""
-  while IFS= read -r -d '' e; do
-    dest="$mroot/${e#"$wroot"/}"
-    if ! same_entry "$e" "$dest"; then bad="${bad}$(printf '  %q' "$dest")"$'\n'; fi
-  done < "$LIST_ENTRIES"
-  if [ -n "$bad" ]; then
-    {
-      echo "sync-back verification failed: these main entries do not match the worktree archive; main originals and the worktree were kept (exit 1):"
-      printf '%s' "$bad"
-    } >&2
-    exit 1
-  fi
+  perl -e "$SYNC_PL" -- verify "$WT/docs/_local/done" "$MAIN" < "$LIST_ENTRIES" || exit 1
 }
 
 # print_list <list-file> — NUL 목록을 한 항목 한 줄(%q)로 출력한다.
