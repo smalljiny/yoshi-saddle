@@ -36,7 +36,7 @@ worktree 경로는 `$(dirname "$MAIN")/$(basename "$MAIN").worktrees/<topic>`이
 | 종료 코드 | 뜻 | main·worktree |
 |---|---|---|
 | 0 | 성공. stdout 마지막 줄이 `[result]` 줄 | 바뀜 |
-| 1 | worktree 없음, 또는 `cp`·`rm`·`git worktree remove` 실패 | 실패 전까지 한 변경은 되돌리지 않음 |
+| 1 | worktree 없음, sync-back 복사·검증 실패, 또는 `rm`·`git worktree remove` 실패 | 실패 전까지 한 변경은 되돌리지 않음. 복사·검증 실패면 main 원본과 worktree는 남음 |
 | 2 | 사용법 오류 | 바뀌지 않음 |
 | 3 | 아카이브 가드 거부 | 바뀌지 않음 |
 | 4 | 판정 불가 | 바뀌지 않음. 어떤 플래그도 넘지 않음 |
@@ -60,12 +60,13 @@ worktree 경로는 `$(dirname "$MAIN")/$(basename "$MAIN").worktrees/<topic>`이
 
 단계 1·2는 판정만 하고 아무것도 바꾸지 않는다.
 
-1. **worktree 경로 판정**: `$WT/docs/_local/done`을 열거해 아카이브 디렉토리를 찾는다. 이 디렉토리를 읽을 수 없으면(탐색만 가능해도) 타임스탬프 아카이브를 놓칠 수 있으므로 `cannot list`로 판정 불가다. 모든 아카이브 디렉토리와 `$WT/docs/_local/{backlog,active}/<topic>`마다 경로 판정 규칙을 적용한다. 디렉토리로 존재하면 `find -type f -print0` 결과를 stage별 임시 파일에 받고, NUL 문자 수를 일반 파일 수로 센다. 숨김 파일은 세고 빈 하위 디렉토리와 심볼릭 링크는 세지 않는다. `find`가 실패하면 판정 불가다.
+1. **worktree 경로 판정**: `$WT/docs/_local/done`을 열거해 아카이브 디렉토리를 찾는다. 이 디렉토리를 읽거나 탐색할 수 없으면 아카이브를 놓치거나 없는 것으로 오판할 수 있으므로 `cannot list`로 판정 불가다. 모든 아카이브 디렉토리와 `$WT/docs/_local/{backlog,active}/<topic>`마다 경로 판정 규칙을 적용한다. 디렉토리로 존재하면 `find -type f -print0` 결과를 stage별 임시 파일에 받고, NUL 문자 수를 일반 파일 수로 센다. 숨김 파일은 세고 빈 하위 디렉토리와 심볼릭 링크는 세지 않는다. `find`가 실패하면 판정 불가다.
 2. **main 경로 판정** (done 파일이 1개 이상일 때): main의 `docs/_local/{backlog,active}/<topic>`과 아카이브마다 같은 이름의 sync-back 목적지 `docs/_local/done/<name>`에 같은 규칙을 적용한다. 내부는 탐색하지 않는다. 목적지의 물리 경로(`$MAIN/docs/_local`, 없으면 가장 깊은 기존 상위를 `cd -P`로 푼 경로)가 worktree 물리 경로와 같거나 그 아래이면 `destination inside worktree`로 판정 불가다. 물리 경로를 얻지 못하면 `cannot resolve physical path`로 판정 불가다.
 3. 단계 1·2 중 하나라도 판정 불가면 경로와 사유를 stderr에 쓰고 종료 코드 4로 끝난다. 판정 불가는 가드 거부보다 우선한다.
 4. **sync-back 가능 판정** (done 파일이 1개 이상일 때): 아카이브의 모든 항목(아카이브 루트·하위 디렉토리·일반 파일·심볼릭 링크)마다 복사할 수 있는지와 main 목적지의 같은 경로를 본다(아래 "sync-back 가능 판정" 표). 재실행처럼 목적지가 없거나 같으면 통과한다. 하나라도 걸리면 stderr에 쓰고 종료 코드 5로 끝난다. main의 기존 아카이브는 덮어쓰지 않는다.
 5. **아카이브 가드** (`--keep-worktree`가 없고 `--discard-unarchived`도 없을 때): (a) done 파일이 0개이거나 (b) worktree backlog·active 파일이 1개 이상이면, 해당 조건과 파일 수를 stderr에 쓰고 종료 코드 3으로 끝난다. (b)이면 유실될 파일 목록도 쓴다.
-6. **sync-back** (done 파일이 1개 이상일 때만): 단계 1의 항목 목록대로 main의 같은 이름 디렉토리에 하나씩 복사한다. 디렉토리는 만들고, 링크는 같은 대상의 링크로 만들고, 파일은 복사한다. 목적지에 이미 있는 항목은 단계 4가 같음을 확인했으므로 건너뛴다. 그래서 재실행해도 중첩되거나 읽기 전용 파일 때문에 실패하지 않는다.
+6. **sync-back** (done 파일이 1개 이상일 때만): 단계 1의 항목 목록대로 main의 같은 이름 디렉토리에 하나씩 복사한다. 디렉토리는 만들고, 링크는 대상 원문(끝의 개행 포함, `readlink -n`)을 그대로 쓴 링크로 만들고, 파일은 원본 내용과 모드로 새로 만든다. 파일·링크는 perl `sysopen`(`O_CREAT|O_EXCL|O_NOFOLLOW`)과 `symlink`로 만들어, 이름이 이미 있으면 그것이 디렉토리·링크·끊긴 링크여도 따라가지 않고 실패한다. 목적지에 이미 있는 항목은 건너뛰므로 재실행해도 중첩되거나 읽기 전용 파일 때문에 실패하지 않는다. 새 항목을 만들 수 없으면(판정 뒤 그 경로에 main 항목이 생긴 경우 포함) 종료 코드 1이다.
+   이어서 **검증**: 원본 폐기와 제거 전에 모든 항목이 main에서 원본과 같은지(디렉토리, 같은 내용의 일반 파일, 같은 대상의 링크) 다시 본다. 다르면 `sync-back verification failed`와 경로를 stderr에 쓰고 종료 코드 1이다. main 원본과 worktree는 남는다.
 7. **원본 폐기**: sync-back을 했고 `--keep-original`이 없으면, 단계 2에서 디렉토리로 판정한 원본만 지운다.
 8. `--keep-worktree`면 `[result]` 줄을 쓰고 끝난다.
 9. `git worktree remove`(`--force`면 `--force`)를 실행한다. 실패하면 종료 코드 1이다.
@@ -132,7 +133,10 @@ worktree 경로는 `$(dirname "$MAIN")/$(basename "$MAIN").worktrees/<topic>`이
 | 가드 거부 (exit 3) | A(done 없음), B(빈 done), C(잔여 active 파일), F(`--force`도 거부), N(개행 파일명 `%q` 한 줄), U(backlog·active 경로 각 1번), V(조건 (a)·(b) 동시) |
 | 판정 불가 (exit 4) | I(읽기 불가), K(done이 일반 파일), O(탐색 불가), Q(main 원본이 일반 파일), R(가드 거부보다 우선), T(main `done` 링크가 worktree 안), X·X2(main이 worktree 안 디렉토리), Y1·Y2(물리 경로 해석 실패) |
 | 아카이브 충돌 (exit 5) | Z1(같은 이름·다른 내용, `--force --discard-unarchived`도 거부), Z1c(main 목적지가 디렉토리), Z2c(타임스탬프 아카이브 충돌), Z5(아카이브의 링크 vs main 파일), Z6(빈 디렉토리 vs main 파일), Z7(main 하위 디렉토리 탐색 불가), Z8(상위 충돌은 한 줄), Z9(main 파일 읽기 실패), Z11(다른 대상의 링크), Z13(쓸 수 없는 main 디렉토리에 새 파일), Z14(특수 파일), Z15(읽을 수 없는 아카이브 파일), Z16(main `done/` 없음 + 상위 쓰기 불가), Z17(쓰기 불가 상위는 한 줄) |
-| 재실행 (exit 0) | Z11(링크가 든 아카이브), Z12(읽기 전용 파일), Z13(쓸 수 없는 디렉토리지만 쓸 항목 없음) |
+| 재실행 (exit 0) | Z11(링크가 든 아카이브), Z12(읽기 전용 파일), Z13(쓸 수 없는 디렉토리지만 쓸 항목 없음), Z19(끝에 개행이 든 링크 대상 보존, 개행 없는 대상은 충돌) |
+| 생성 함수 (단위) | Z21(`create_file`·`create_link`가 기존 디렉토리·디렉토리 링크·끊긴 링크를 따라가지 않고 실패, 새 파일은 내용·모드 보존, 새 링크는 끝 개행 보존) |
+| 검증 실패 (exit 1) | Z18(판정 뒤 main에 다른 내용 파일이 생김 — source 후 `check_conflicts`를 감싸 재현. 원본·worktree 유지, `[result]` 없음) |
+| 판정 불가 (exit 4) 추가 | Z20(`done/` 탐색 불가 — 기본 실행과 `--discard-unarchived --keep-worktree` 모두) |
 | 판정 불가 추가 | Z2d(타임스탬프 이름의 일반 파일), Z10(`done/` 열거 불가 — main 원본 유지) |
 | 성공 (exit 0) | Z1b(같은 내용 + main에만 있는 파일 보존), Z2(기본·타임스탬프 아카이브 모두 복사), Z2b(타임스탬프 아카이브만), D, E(`--discard-unarchived`, sync-back 생략), G·J·W(`--keep-worktree`), H(`--force` 재실행, 아카이브 중첩 없음), M, P(`originals=absent`), S(`originals=kept`), U 우회 |
 | 제거 실패 (exit 1) | Z3(`--discard-unarchived` 단독 + 미커밋 변경 — `[discard]` 목록 없음) |
@@ -146,6 +150,8 @@ Y1·Y2는 서브셸에서 스크립트를 source한 뒤 `phys_dir`를 재정의�
 - worktree에 미커밋 변경이 있으면 `flow-worktree` T4가 `--force`를 자동으로 붙이므로, 커밋하지 않은 소스 변경은 확인 없이 지워진다. 아카이브 가드는 이 경로를 막지 않는다.
 - sync-back과 원본 폐기는 `git worktree remove`보다 먼저 한다. git이 제거를 거부하면(종료 코드 1) main은 이미 바뀐 상태로 남는다.
 - 판정 뒤 제거 전에 worktree에 새로 쓴 파일은 가드가 보지 못한다. teardown 전에 worktree 세션을 끝낸다.
+- 판정 뒤 main 아카이브 경로에 생긴 항목은 덮어쓰지 않고, 복사 결과가 원본과 다르면 원본 폐기·제거 전에 멈춘다. 검증과 제거 사이에 main을 바꾸는 경우는 막지 않는다.
 - `teardown.sh`는 토픽 이름을 직접 검증하지 않는다. `flow-worktree`를 거치지 않고 직접 호출할 때는 `A-Za-z0-9_-` 이름만 쓴다.
 - bash `printf '%q'`는 비 ASCII 파일명을 `$'\NNN'` 형태로 이스케이프한다.
-- macOS 전용이다(bash 3.2 호환).
+- macOS 전용이다(bash 3.2 호환). sync-back의 파일·링크 생성에 macOS 기본 `perl`을 쓴다.
+- 복사가 중간에 실패해(디스크 부족 등) main에 일부만 쓰인 파일이 남으면, 재실행 때 그 파일이 내용 불일치로 잡혀 종료 코드 5가 된다. 해당 main 파일을 확인해 지운 뒤 다시 실행한다.
