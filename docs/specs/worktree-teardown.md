@@ -40,7 +40,7 @@ worktree 경로는 `$(dirname "$MAIN")/$(basename "$MAIN").worktrees/<topic>`이
 | 2 | 사용법 오류 | 바뀌지 않음 |
 | 3 | 아카이브 가드 거부 | 바뀌지 않음 |
 | 4 | 판정 불가 | 바뀌지 않음. 어떤 플래그도 넘지 않음 |
-| 5 | 아카이브 충돌 | 바뀌지 않음. 어떤 플래그도 넘지 않음 |
+| 5 | sync-back 불가 (main 충돌, 쓸 수 없는 목적지, 읽을 수 없거나 지원하지 않는 아카이브 항목) | 바뀌지 않음. 어떤 플래그도 넘지 않음 |
 
 종료 코드 0인 모든 실행의 stdout 마지막 줄:
 
@@ -60,22 +60,36 @@ worktree 경로는 `$(dirname "$MAIN")/$(basename "$MAIN").worktrees/<topic>`이
 
 단계 1·2는 판정만 하고 아무것도 바꾸지 않는다.
 
-1. **worktree 경로 판정**: 모든 아카이브 디렉토리와 `$WT/docs/_local/{backlog,active}/<topic>`마다 경로 판정 규칙을 적용한다. 디렉토리로 존재하면 `find -type f -print0` 결과를 stage별 임시 파일에 받고, NUL 문자 수를 일반 파일 수로 센다. 숨김 파일은 세고 빈 하위 디렉토리와 심볼릭 링크는 세지 않는다. `find`가 실패하면 판정 불가다.
+1. **worktree 경로 판정**: `$WT/docs/_local/done`을 열거해 아카이브 디렉토리를 찾는다. 이 디렉토리를 읽을 수 없으면(탐색만 가능해도) 타임스탬프 아카이브를 놓칠 수 있으므로 `cannot list`로 판정 불가다. 모든 아카이브 디렉토리와 `$WT/docs/_local/{backlog,active}/<topic>`마다 경로 판정 규칙을 적용한다. 디렉토리로 존재하면 `find -type f -print0` 결과를 stage별 임시 파일에 받고, NUL 문자 수를 일반 파일 수로 센다. 숨김 파일은 세고 빈 하위 디렉토리와 심볼릭 링크는 세지 않는다. `find`가 실패하면 판정 불가다.
 2. **main 경로 판정** (done 파일이 1개 이상일 때): main의 `docs/_local/{backlog,active}/<topic>`과 아카이브마다 같은 이름의 sync-back 목적지 `docs/_local/done/<name>`에 같은 규칙을 적용한다. 내부는 탐색하지 않는다. 목적지의 물리 경로(`$MAIN/docs/_local`, 없으면 가장 깊은 기존 상위를 `cd -P`로 푼 경로)가 worktree 물리 경로와 같거나 그 아래이면 `destination inside worktree`로 판정 불가다. 물리 경로를 얻지 못하면 `cannot resolve physical path`로 판정 불가다.
 3. 단계 1·2 중 하나라도 판정 불가면 경로와 사유를 stderr에 쓰고 종료 코드 4로 끝난다. 판정 불가는 가드 거부보다 우선한다.
-4. **충돌 판정** (done 파일이 1개 이상일 때): `cp -R`이 옮기는 모든 항목(아카이브 루트·하위 디렉토리·일반 파일·심볼릭 링크 등)에 대해 main 목적지의 같은 경로를 본다. 재실행처럼 목적지가 없거나 같으면 통과한다. 하나라도 충돌하면 stderr에 쓰고 종료 코드 5로 끝난다. main의 기존 아카이브는 덮어쓰지 않는다.
-
-| worktree 항목 | 통과 조건 | 충돌 사유 |
-|---|---|---|
-| 디렉토리 | 목적지 없음, 또는 탐색·쓰기 가능한 실디렉토리 | `exists and is not a directory`, `directory is not searchable or not writable` (그 아래 항목은 다시 보고하지 않음) |
-| 일반 파일 | 목적지 없음, 또는 내용이 같은 일반 파일 | `exists and is not a regular file`, `differs from the main archive`, `cannot compare with the main archive (read error)` |
-| 그 밖(심볼릭 링크 등) | 목적지 없음 | `exists and the archive entry is not a regular file or directory` |
+4. **sync-back 가능 판정** (done 파일이 1개 이상일 때): 아카이브의 모든 항목(아카이브 루트·하위 디렉토리·일반 파일·심볼릭 링크)마다 복사할 수 있는지와 main 목적지의 같은 경로를 본다(아래 "sync-back 가능 판정" 표). 재실행처럼 목적지가 없거나 같으면 통과한다. 하나라도 걸리면 stderr에 쓰고 종료 코드 5로 끝난다. main의 기존 아카이브는 덮어쓰지 않는다.
 5. **아카이브 가드** (`--keep-worktree`가 없고 `--discard-unarchived`도 없을 때): (a) done 파일이 0개이거나 (b) worktree backlog·active 파일이 1개 이상이면, 해당 조건과 파일 수를 stderr에 쓰고 종료 코드 3으로 끝난다. (b)이면 유실될 파일 목록도 쓴다.
-6. **sync-back** (done 파일이 1개 이상일 때만): 아카이브마다 내용물을 main의 같은 이름 디렉토리에 병합 복사한다. 목적지가 이미 있어도(재실행) 중첩되지 않고, 단계 4가 충돌을 막았으므로 덮어쓰는 파일은 내용이 같다.
+6. **sync-back** (done 파일이 1개 이상일 때만): 단계 1의 항목 목록대로 main의 같은 이름 디렉토리에 하나씩 복사한다. 디렉토리는 만들고, 링크는 같은 대상의 링크로 만들고, 파일은 복사한다. 목적지에 이미 있는 항목은 단계 4가 같음을 확인했으므로 건너뛴다. 그래서 재실행해도 중첩되거나 읽기 전용 파일 때문에 실패하지 않는다.
 7. **원본 폐기**: sync-back을 했고 `--keep-original`이 없으면, 단계 2에서 디렉토리로 판정한 원본만 지운다.
 8. `--keep-worktree`면 `[result]` 줄을 쓰고 끝난다.
 9. `git worktree remove`(`--force`면 `--force`)를 실행한다. 실패하면 종료 코드 1이다.
 10. 제거에 성공했고 `--discard-unarchived`로 가드를 넘겼고 버린 파일이 1개 이상이면, `[discard]` 헤더 줄과 backlog·active 파일 목록을 stdout에 쓴다. 이어서 브랜치가 남는다는 안내 줄 뒤에 `[result]` 줄을 쓴다.
+
+### sync-back 가능 판정
+
+원본 항목을 먼저 본다.
+
+| 원본 항목 | 거부 사유 |
+|---|---|
+| 특수 파일(FIFO 등, 일반 파일·디렉토리·링크 밖) | `archive entry is a special file (not supported)` |
+| 읽을 수 없는 일반 파일 | `archive file is not readable` |
+| 읽거나 탐색할 수 없는 디렉토리 | `archive directory is not readable` (그 아래 항목은 다시 보고하지 않음) |
+
+그다음 main 목적지를 본다.
+
+| worktree 항목 | 통과 조건 | 충돌 사유 |
+|---|---|---|
+| 디렉토리 | 목적지 없음, 또는 탐색 가능한 실디렉토리 | `exists and is not a directory`, `directory is not searchable` (그 아래 항목은 다시 보고하지 않음) |
+| 일반 파일 | 목적지 없음, 또는 내용이 같은 일반 파일 | `exists and is not a regular file`, `differs from the main archive`, `cannot compare with the main archive (read error)` |
+| 심볼릭 링크 | 목적지 없음, 또는 같은 대상을 가리키는 링크 | `exists and is not the same symbolic link` |
+
+목적지가 없어 새로 만들 항목은 가장 가까운 기존 상위(main `docs/_local/done`이 없으면 그 위)가 쓸 수 있는 실디렉토리여야 한다(`directory is not writable`, `nearest existing ancestor is not a directory`). 같은 상위는 한 번만 보고한다. 새로 만드는 디렉토리는 기본 모드(umask)로 만들고 원본 디렉토리 모드는 옮기지 않는다.
 
 **경로 판정 규칙**: 상위(`docs`·`docs/_local`·`docs/_local/<stage>`)를 바깥부터 확인한다. 상위가 없으면 부재 확인이다. 상위가 심볼릭 링크이거나, 디렉토리가 아니거나, 탐색 권한이 없으면 판정 불가다. 상위가 모두 정상이면 대상을 본다. 없으면 부재 확인, 심볼릭 링크이거나 디렉토리가 아니면 판정 불가(`not a directory`), 그 밖이면 디렉토리로 존재다.
 
@@ -117,8 +131,9 @@ worktree 경로는 `$(dirname "$MAIN")/$(basename "$MAIN").worktrees/<topic>`이
 |---|---|
 | 가드 거부 (exit 3) | A(done 없음), B(빈 done), C(잔여 active 파일), F(`--force`도 거부), N(개행 파일명 `%q` 한 줄), U(backlog·active 경로 각 1번), V(조건 (a)·(b) 동시) |
 | 판정 불가 (exit 4) | I(읽기 불가), K(done이 일반 파일), O(탐색 불가), Q(main 원본이 일반 파일), R(가드 거부보다 우선), T(main `done` 링크가 worktree 안), X·X2(main이 worktree 안 디렉토리), Y1·Y2(물리 경로 해석 실패) |
-| 아카이브 충돌 (exit 5) | Z1(같은 이름·다른 내용, `--force --discard-unarchived`도 거부), Z1c(main 목적지가 디렉토리), Z2c(타임스탬프 아카이브 충돌), Z5(아카이브의 링크 vs main 파일), Z6(빈 디렉토리 vs main 파일), Z7(main 하위 디렉토리 탐색 불가), Z8(상위 충돌은 한 줄), Z9(main 파일 읽기 실패) |
-| 판정 불가 추가 | Z2d(타임스탬프 이름의 일반 파일) |
+| 아카이브 충돌 (exit 5) | Z1(같은 이름·다른 내용, `--force --discard-unarchived`도 거부), Z1c(main 목적지가 디렉토리), Z2c(타임스탬프 아카이브 충돌), Z5(아카이브의 링크 vs main 파일), Z6(빈 디렉토리 vs main 파일), Z7(main 하위 디렉토리 탐색 불가), Z8(상위 충돌은 한 줄), Z9(main 파일 읽기 실패), Z11(다른 대상의 링크), Z13(쓸 수 없는 main 디렉토리에 새 파일), Z14(특수 파일), Z15(읽을 수 없는 아카이브 파일), Z16(main `done/` 없음 + 상위 쓰기 불가), Z17(쓰기 불가 상위는 한 줄) |
+| 재실행 (exit 0) | Z11(링크가 든 아카이브), Z12(읽기 전용 파일), Z13(쓸 수 없는 디렉토리지만 쓸 항목 없음) |
+| 판정 불가 추가 | Z2d(타임스탬프 이름의 일반 파일), Z10(`done/` 열거 불가 — main 원본 유지) |
 | 성공 (exit 0) | Z1b(같은 내용 + main에만 있는 파일 보존), Z2(기본·타임스탬프 아카이브 모두 복사), Z2b(타임스탬프 아카이브만), D, E(`--discard-unarchived`, sync-back 생략), G·J·W(`--keep-worktree`), H(`--force` 재실행, 아카이브 중첩 없음), M, P(`originals=absent`), S(`originals=kept`), U 우회 |
 | 제거 실패 (exit 1) | Z3(`--discard-unarchived` 단독 + 미커밋 변경 — `[discard]` 목록 없음) |
 | 결과 줄 (L) | D·E·J·M·U 우회·W·P·S·H·G 조합의 마지막 줄이 정확한 문자열이고 `[result]` 줄이 1개 |
