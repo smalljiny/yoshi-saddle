@@ -135,18 +135,12 @@ link_target() {
   LINK_TARGET="${LINK_TARGET%x}"
 }
 
-# same_entry <src> <dest> — 복사 결과가 원본과 같은 항목인지 (디렉토리·같은 내용 일반 파일·같은 대상 링크).
-same_entry() {
+# same_link <link> <dest> — <dest> 가 <link> 와 같은 대상(원문 그대로)을 가리키는 링크인지.
+same_link() {
   local a
-  if [ -L "$1" ]; then
-    [ -L "$2" ] || return 1
-    link_target "$1"; a="$LINK_TARGET"; link_target "$2"
-    [ "$a" = "$LINK_TARGET" ]
-  elif [ -d "$1" ]; then
-    [ ! -L "$2" ] && [ -d "$2" ]
-  else
-    [ ! -L "$2" ] && [ -f "$2" ] && cmp -s "$1" "$2"
-  fi
+  [ -L "$2" ] || return 1
+  link_target "$1"; a="$LINK_TARGET"; link_target "$2"
+  [ "$a" = "$LINK_TARGET" ]
 }
 
 # need_writable <dest> — 새로 만들 <dest> 의 가장 가까운 기존 상위가 쓸 수 있는 실디렉토리인지 본다.
@@ -195,7 +189,7 @@ check_conflicts() {
       continue
     fi
     if [ -L "$e" ]; then
-      if ! same_entry "$e" "$dest"; then
+      if ! same_link "$e" "$dest"; then
         note_conflict "$dest" "exists and is not the same symbolic link"
       fi
     elif [ -d "$e" ]; then
@@ -277,8 +271,8 @@ sub copy_file {
       $off += $w;
     }
   }
+  if ($ok && !chmod($perm, $out)) { $err = "chmod failed: $!"; $ok = 0; }
   if ($ok && !close($out)) { $err = "close failed: $!"; $ok = 0; }
-  if ($ok && !chmod($perm, $name)) { $err = "chmod failed: $!"; $ok = 0; }
   if (!$ok) { close($out); unlink($name); }
   return $ok;
 }
