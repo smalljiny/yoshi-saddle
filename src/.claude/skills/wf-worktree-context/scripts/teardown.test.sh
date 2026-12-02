@@ -20,6 +20,10 @@
 #                                                              --force 있음: exit 0, worktree 제거
 #   (I)  worktree active/<topic> 읽기 불가                     → exit 4 (플래그 없음·--discard-unarchived), 불변
 #   (J)  빈 done + main 원본 + --keep-worktree                 → exit 0, worktree 유지, main done 미생성, 원본 불변
+#   (L)  D·E·J·M·U 우회·W 의 stdout 마지막 줄                → [result] synced=… originals=… discarded=… 정확히 일치
+#   (M)  done 1개 + active 1개 + main 원본 + --discard-unarchived → exit 0, done 복사, worktree 제거, 버린 파일 %q 한 줄
+#   (P)  done 파일 + main 원본 없음 (--keep-original 없음·있음)  → exit 0, originals=absent
+#   (S)  done 파일 + main 원본 + --keep-original (--keep-worktree 없음·있음) → originals=kept, done = 아카이브, 원본 내용 불변
 #   (K)  worktree done/<topic> 이 일반 파일                    → exit 4, `not a directory` (플래그 없음·--discard-unarchived)
 #   (N)  done 파일 + active 에 이름에 개행이 든 파일            → exit 3, %q 한 줄, 파일 수 1
 #   (O)  done 파일 + active 파일 + docs/_local/active 탐색 불가 → exit 4 (플래그 없음·--discard-unarchived), 불변
@@ -132,6 +136,17 @@ stderr_count() { [ "$(grep -cF -- "$2" "$1/stderr")" = "$3" ]; }
 exists() { [ -e "$1" ]; }
 absent() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
 same_tree() { diff -r "$1" "$2" >/dev/null 2>&1; }
+# last_is <outdir> <line> — stdout 마지막 줄이 정확히 <line>.
+last_is() {
+  [ "$(tail -n 1 "$1/stdout")" = "$2" ] && [ "$(grep -c '^\[result\] ' "$1/stdout")" = 1 ]
+}
+# branch_before_result <outdir> — Branch 안내 줄이 마지막 줄([result])보다 앞.
+branch_before_result() {
+  local b total
+  b="$(grep -n "^Branch feature/$TOPIC remains" "$1/stdout" | head -n 1 | cut -d: -f1)"
+  total="$(wc -l < "$1/stdout" | tr -d ' ')"
+  [ -n "$b" ] && [ "$b" -lt "$total" ]
+}
 
 IS_ROOT=""
 [ "$(id -u)" = "0" ] && IS_ROOT=1
@@ -176,6 +191,8 @@ check "D exit 0" rc_is "$CASE/r" 0
 check "D main done copied" same_tree "$(main_stage done)" "$CASE/archive"
 check "D main original purged" absent "$(main_stage backlog)"
 check "D worktree removed" absent "$WT"
+check "L D result line" last_is "$CASE/r" "[result] synced=yes originals=purged discarded=0"
+check "D branch notice before result line" branch_before_result "$CASE/r"
 
 # --- E: 아카이브 없음 + --discard-unarchived ---
 new_case E
@@ -189,6 +206,7 @@ check "E worktree removed" absent "$WT"
 check "E main originals unchanged" eval '[ "$(snap "$REPO/docs")" = "$(cat "$CASE/s/main.snap")" ]'
 check "E no sync-back line" eval '[ "$(grep -c "synced back" "$CASE/r/stdout")" = 0 ]'
 check "E no purge line" eval '[ "$(grep -c "purged stale original" "$CASE/r/stdout")" = 0 ]'
+check "L E result line" last_is "$CASE/r" "[result] synced=no originals=untouched discarded=2"
 
 # --- F: 아카이브 없음 + --force ---
 new_case F
@@ -205,6 +223,8 @@ put "$(wt_stage active)/a.md"
 run_td "$CASE/r" --keep-worktree
 check "G exit 0" rc_is "$CASE/r" 0
 check "G worktree kept" exists "$(wt_stage active)/a.md"
+run_td "$CASE/r2" --discard-unarchived --keep-worktree
+check "G --discard-unarchived --keep-worktree result line" last_is "$CASE/r2" "[result] synced=no originals=untouched discarded=0"
 
 # --- H: done 파일 + 추적 파일 미커밋 수정 ---
 new_case H
@@ -221,6 +241,7 @@ check "H without --force: sync-back already done" exists "$(main_stage done)/spe
 run_td "$CASE/r2" --force
 check "H with --force: exit 0" rc_is "$CASE/r2" 0
 check "H with --force: worktree removed" absent "$WT"
+check "H with --force: result line" last_is "$CASE/r2" "[result] synced=yes originals=absent discarded=0"
 check "H rerun does not nest the archive" absent "$(main_stage done)/$TOPIC"
 check "H rerun keeps the archive at the top level" same_tree "$(main_stage done)" "$CASE/archive"
 
@@ -253,6 +274,48 @@ check "J exit 0" rc_is "$CASE/r" 0
 check "J worktree kept" exists "$WT"
 check "J main done not created" absent "$(main_stage done)"
 check "J main originals unchanged" eval '[ "$(snap "$REPO/docs")" = "$(cat "$CASE/s/main.snap")" ]'
+check "L J result line" last_is "$CASE/r" "[result] synced=no originals=untouched discarded=0"
+
+# --- M: done 1개 + active 1개 + main 원본 + --discard-unarchived ---
+new_case M
+put "$(wt_stage done)/d.md"
+put "$(wt_stage active)/a.md"
+put "$(main_stage backlog)/spec.md"
+cp -R "$(wt_stage done)" "$CASE/archive"
+run_td "$CASE/r" --discard-unarchived
+check "M exit 0" rc_is "$CASE/r" 0
+check "M main done copied" same_tree "$(main_stage done)" "$CASE/archive"
+check "M worktree removed" absent "$WT"
+check "M discarded file listed as one %q line" eval '[ "$(grep -cxF -- "$(printf "  %q" "$(wt_stage active)/a.md")" "$CASE/r/stdout")" = 1 ]'
+check "M done file not listed" stdout_count "$CASE/r" "$(wt_stage done)/d.md" 0
+check "L M result line" last_is "$CASE/r" "[result] synced=yes originals=purged discarded=1"
+check "M branch notice before result line" branch_before_result "$CASE/r"
+
+# --- P: main 원본 backlog·active 모두 없음 ---
+for P_FLAG in none keep-original; do
+  new_case "P-$P_FLAG"
+  put "$(wt_stage done)/spec.md"
+  if [ "$P_FLAG" = none ]; then run_td "$CASE/r"; else run_td "$CASE/r" --keep-original; fi
+  check "P ($P_FLAG) exit 0" rc_is "$CASE/r" 0
+  check "P ($P_FLAG) result line" last_is "$CASE/r" "[result] synced=yes originals=absent discarded=0"
+done
+
+# --- S: main 원본 + --keep-original (--keep-worktree 없음·있음) ---
+for S_FLAG in remove keep-worktree; do
+  new_case "S-$S_FLAG"
+  put "$(wt_stage done)/spec.md"
+  put "$(main_stage backlog)/spec.md" "original handoff"
+  cp -R "$(wt_stage done)" "$CASE/archive"
+  ORIG_SNAP="$(snap "$(main_stage backlog)")"
+  if [ "$S_FLAG" = remove ]; then run_td "$CASE/r" --keep-original
+  else run_td "$CASE/r" --keep-original --keep-worktree; fi
+  check "S ($S_FLAG) exit 0" rc_is "$CASE/r" 0
+  check "S ($S_FLAG) result line" last_is "$CASE/r" "[result] synced=yes originals=kept discarded=0"
+  check "S ($S_FLAG) main done matches archive" same_tree "$(main_stage done)" "$CASE/archive"
+  check "S ($S_FLAG) main original content unchanged" eval '[ "$(snap "$(main_stage backlog)")" = "$ORIG_SNAP" ]'
+  if [ "$S_FLAG" = keep-worktree ]; then check "S ($S_FLAG) worktree kept" exists "$WT"
+  else check "S ($S_FLAG) worktree removed" absent "$WT"; fi
+done
 
 # --- K: worktree done/<topic> 이 일반 파일 ---
 new_case K
@@ -352,6 +415,7 @@ check "U bypass backlog file listed once" stdout_count "$CASE/rb" "$(wt_stage ba
 check "U bypass active file listed once" stdout_count "$CASE/rb" "$(wt_stage active)/a.md" 1
 check "U bypass done file not listed" stdout_count "$CASE/rb" "$(wt_stage done)/d.md" 0
 check "U bypass worktree removed" absent "$WT"
+check "L U bypass result line" last_is "$CASE/rb" "[result] synced=yes originals=absent discarded=2"
 
 # --- V: done 없음 + backlog + active (두 조건 동시) ---
 new_case V
@@ -377,6 +441,7 @@ check "W main done matches archive" same_tree "$(main_stage done)" "$(wt_stage d
 check "W main original purged" absent "$(main_stage backlog)"
 check "W worktree kept" exists "$WT"
 check "W worktree active file kept" exists "$(wt_stage active)/plan.md"
+check "L W result line" last_is "$CASE/r" "[result] synced=yes originals=purged discarded=0"
 
 # --- X: main 이 worktree 안 디렉토리로 가는 링크 (물리 경로 비교) ---
 new_case X

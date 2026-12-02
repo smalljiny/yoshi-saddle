@@ -29,6 +29,9 @@
 #   3  아카이브 가드 거부 — main 과 worktree 를 바꾸지 않았다
 #   4  판정 불가 (토픽 경로 유형 오류·상위 경로 조회 불가·탐색 실패·목적지가 worktree 안) —
 #      main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다
+#
+# 결과 줄: 종료 코드 0 인 모든 실행은 stdout 마지막 줄에 다음 한 줄을 쓴다.
+#   [result] synced=<yes|no> originals=<purged|kept|absent|untouched> discarded=<N>
 
 USAGE="usage: teardown.sh <topic> [--main <path>] [--force] [--discard-unarchived] [--keep-worktree] [--keep-original]"
 
@@ -134,6 +137,21 @@ archive_guard() {
   exit 3
 }
 
+# originals_state <synced> — [result] 의 originals 값. 1b 의 폐기 대상과 같은 단계 2 결과를 쓴다.
+originals_state() {
+  if [ -z "$1" ]; then echo "untouched"
+  elif [ "$ORIG_BACKLOG" = "absent" ] && [ "$ORIG_ACTIVE" = "absent" ]; then echo "absent"
+  elif [ -n "$KEEP_ORIGINAL" ]; then echo "kept"
+  else echo "purged"
+  fi
+}
+
+# print_result <synced> <discarded> — 종료 코드 0 경로의 stdout 마지막 줄.
+print_result() {
+  printf '[result] synced=%s originals=%s discarded=%s\n' \
+    "$([ -n "$1" ] && echo yes || echo no)" "$(originals_state "$1")" "$2"
+}
+
 main() {
   set -euo pipefail
 
@@ -228,6 +246,7 @@ main() {
 
   if [ -n "$KEEP" ]; then
     echo "[keep] keeping worktree: $WT"
+    print_result "$synced" 0
     exit 0
   fi
 
@@ -251,6 +270,9 @@ main() {
   fi
   echo "[2] worktree removed: $WT"
   echo "Branch feature/$TOPIC remains — delete it separately with git branch -D if needed."
+  if [ -n "$DISCARD" ]; then print_result "$synced" $((N_BACKLOG + N_ACTIVE))
+  else print_result "$synced" 0
+  fi
 }
 
 # 테스트가 source 해 함수를 재정의할 수 있게, 직접 실행할 때만 main 을 부른다.
