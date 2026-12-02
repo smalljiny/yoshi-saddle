@@ -51,7 +51,7 @@ or add --force to discard them.
 ## NOT_MERGED_WARN
 
 ```text
-Warning: feature/{topic} is not merged into develop yet.
+Warning: feature/{topic} is not merged into {base} yet.
 The worktree is removed but the branch is kept (docs/specs and code exist only on the branch).
 After the PR is merged, delete it separately with git branch -d feature/{topic}.
 ```

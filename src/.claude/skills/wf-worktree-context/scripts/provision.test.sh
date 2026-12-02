@@ -1,0 +1,434 @@
+#!/usr/bin/env bash
+#
+# provision.test.sh — provision.sh 프로비저닝 시나리오 검증
+#
+# Usage: bash src/.claude/skills/wf-worktree-context/scripts/provision.test.sh
+#        PROVISION=<다른 provision.sh 경로> bash .../provision.test.sh   (수정 전 사본 검증용)
+#
+# 모든 픽스처 저장소는 mktemp -d 아래에 만들고 끝날 때 지운다.
+# 배포 대상 형태(src/ 없음, 무시되는 .claude·.harness):
+#   (C) config.git.baseBranch=integ, --base 생략   → base=integ, .claude 링크, .harness 복사본,
+#                                                    격리 확인이 대상 토픽, main current_topic 불변
+#   (C2) C 뒤 worktree .harness 를 main 링크로 바꿔 재실행 → 격리 확인이 main current_topic(blocker-2 검출)
+#   (D) config.git.baseBranch 없음                 → base=develop
+#   (E) config.git.baseBranch=integ, --base other-branch → base=other-branch
+#   (L) 토픽 이름 null                              → 종료 코드 2, worktree 디렉토리 없음
+#   (L2) 개행이 든 토픽 이름                        → 종료 코드 2, worktree 디렉토리 없음
+#   (E2) --base 가 - 로 시작                         → 종료 코드 2, worktree 디렉토리 없음
+#   (E3) config.git.baseBranch 에 공백·따옴표         → 종료 코드 2, worktree 디렉토리 없음
+# 하네스 원본 저장소 형태(src/·scripts/ 커밋, 루트 하네스는 self-sync, config.git.baseBranch=integ,
+# main current_topic=other). 이 저장소 밖(배포 대상)에서 실행하면 SKIP 한다:
+#   (A)  최초 프로비저닝                 → 네 항목 실파일·base 의 src/ 내용, main 불변, 공용 exclude 불변,
+#                                          격리 확인이 대상 토픽, status clean, settings.local.json 복사, 표식
+#   (B)  A 뒤 재실행                     → 1b 건너뜀
+#   (B2) A 뒤 --base other-branch 재실행 → worktree 와 브랜치 HEAD 유지
+#   (H)  DEV_CONTEXT_PATH 미끼 파일       → base=integ, 미끼 불변
+#   (I)  A 뒤 current_topic·status 변경   → current_topic 만 대상 토픽으로, topics·config 유지
+#   (F)  표식 없는 worktree 의 .claude 링크 → 종료 코드 1, teardown 안내, 표식 없음, main 불변
+#   (G)  worktree 에 다른 settings.local.json 만 있음 → 실파일화, main 것으로 덮어씀
+#   (G2) worktree settings.local.json 이 main 파일 링크 → 실파일로 교체, main 파일 불변
+#   (J)  A 뒤 .agents 만 링크            → 종료 코드 1, teardown 안내, main 불변
+#   (K)  커밋된 루트 CLAUDE.md ≠ src/CLAUDE.md → worktree CLAUDE.md 는 HEAD 내용
+#   (M)  루트 CLAUDE.md 미추적(/CLAUDE.md 무시) → worktree CLAUDE.md 는 src/CLAUDE.md 실파일
+#   (N)  A 뒤 표식 삭제 + CLAUDE.md 스테이징 변경 → HEAD 내용으로 복원, 표식 재생성
+# FAIL 이 하나라도 있으면 exit 1.
+
+set -uo pipefail
+
+# 상위 환경의 상태 파일 지정이 픽스처 판정을 바꾸지 않게 지운다.
+unset DEV_CONTEXT_PATH
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# 하네스 트리 루트(.claude 의 부모): src/ 에서 실행하면 src, self-sync 된 루트 사본에서 실행하면 저장소 루트.
+HARNESS_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
+PROVISION="${PROVISION:-$SCRIPT_DIR/provision.sh}"
+TOPIC="demo-topic"
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+FAILS=0
+
+pass() { printf 'PASS %s\n' "$1"; }
+fail() { printf 'FAIL %s\n' "$1"; FAILS=$((FAILS + 1)); }
+
+# check <name> <command...> — 명령이 0으로 끝나면 PASS.
+check() {
+  local name="$1"; shift
+  if "$@"; then pass "$name"; else fail "$name"; fi
+}
+
+git_q() { git -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
+
+# 픽스처 저장소 초기화 + 커밋 1개.
+init_repo() {
+  local dir="$1"
+  mkdir -p "$dir"
+  git_q -C "$dir" init -q -b main
+  git -C "$dir" config user.name "provision-test"
+  git -C "$dir" config user.email "provision-test@example.invalid"
+}
+
+# write_dev_context <file> <current_topic> <baseBranch|->
+write_dev_context() {
+  local file="$1" current="$2" base="$3"
+  mkdir -p "$(dirname "$file")"
+  node -e '
+    const [file, topic, current, base] = process.argv.slice(1)
+    const ctx = {
+      current_topic: current,
+      topics: { [topic]: { phase: "plan", status: "confirmed", spec: `docs/_local/active/${topic}/spec.md` } },
+      config: {},
+    }
+    if (base !== "-") ctx.config.git = { baseBranch: base }
+    require("fs").writeFileSync(file, JSON.stringify(ctx, null, 2) + "\n")
+  ' "$file" "$TOPIC" "$current" "$base"
+}
+
+# make_deployed_fixture <dir> <baseBranch|-> <current_topic>
+# 배포 대상 형태: .claude·.harness·docs/_local 은 git 무시, 추적 파일은 README 하나.
+make_deployed_fixture() {
+  local dir="$1" base="$2" current="$3"
+  init_repo "$dir"
+  printf '.claude/\n.harness/\ndocs/_local/\n' > "$dir/.gitignore"
+  printf '# fixture\n' > "$dir/README.md"
+  git -C "$dir" add .gitignore README.md
+  git_q -C "$dir" commit -q -m init
+  mkdir -p "$dir/.claude" "$dir/.harness"
+  printf '{}\n' > "$dir/.claude/settings.json"
+  cp -R "$HARNESS_ROOT/.harness/scripts" "$dir/.harness/scripts"
+  write_dev_context "$dir/docs/_local/dev-context.json" "$current" "$base"
+  mkdir -p "$dir/docs/_local/active/$TOPIC"
+  printf '# spec\n' > "$dir/docs/_local/active/$TOPIC/spec.md"
+}
+
+# run_prov <outdir> <topic> <main> [args...] — stdout·stderr·종료 코드를 따로 저장한다.
+run_prov() {
+  local out="$1" topic="$2" main="$3"; shift 3
+  mkdir -p "$out"
+  bash "$PROVISION" "$topic" --main "$main" "$@" >"$out/stdout" 2>"$out/stderr"
+  printf '%s\n' "$?" > "$out/rc"
+}
+
+rc_is() { [ "$(cat "$1/rc")" = "$2" ]; }
+stdout_has() { grep -qF -- "$2" "$1/stdout"; }
+stderr_has() { grep -qF -- "$2" "$1/stderr"; }
+# 격리 확인 출력: `=== isolation probe` 줄 바로 다음 줄.
+probe_is() { [ "$(awk '/^=== isolation probe/{getline; print; exit}' "$1/stdout")" = "$2" ]; }
+main_topic_is() {
+  [ "$(DEV_CONTEXT_PATH="$1/docs/_local/dev-context.json" node "$1/.harness/scripts/dev-context.js" read --field=current_topic)" = "$2" ]
+}
+wt_of() { printf '%s.worktrees/%s' "$1" "$2"; }
+
+# --- (C) 배포 대상, config.git.baseBranch=integ, --base 생략 ---
+# develop 브랜치는 만들지 않는다: 설정을 못 읽고 develop 으로 떨어지면 브랜치 확인에서 실패한다.
+FIX="$WORK/c/repo"
+make_deployed_fixture "$FIX" integ other
+git -C "$FIX" branch integ
+run_prov "$WORK/c/out" "$TOPIC" "$FIX"
+WT="$(wt_of "$FIX" "$TOPIC")"
+check "C exit code 0" rc_is "$WORK/c/out" 0
+check "C base=integ" stdout_has "$WORK/c/out" "[wf-worktree-context] base=integ branch="
+link_to() { [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]; }
+real_dir() { [ -d "$1" ] && [ ! -L "$1" ]; }
+check "C .claude is a symlink to main" link_to "$WT/.claude" "$FIX/.claude"
+check "C .harness is a real directory" real_dir "$WT/.harness"
+check "C isolation probe is the target topic" probe_is "$WORK/c/out" "$TOPIC"
+check "C main current_topic unchanged" main_topic_is "$FIX" other
+
+# --- (C2) C 뒤 worktree .harness 를 main 링크로 바꿔 재실행 (blocker-2 회귀 재현) ---
+# 격리 확인은 상태 파일을 지정하지 않으므로 링크를 거친 스크립트 위치가 main 상태 파일을 읽어야 한다.
+rm -rf "$WT/.harness"
+ln -s "$FIX/.harness" "$WT/.harness"
+run_prov "$WORK/c2/out" "$TOPIC" "$FIX"
+check "C2 exit code 0" rc_is "$WORK/c2/out" 0
+check "C2 isolation probe exposes main state through the .harness link" probe_is "$WORK/c2/out" other
+
+# --- (D) config.git.baseBranch 없음 → develop ---
+FIX="$WORK/d/repo"
+make_deployed_fixture "$FIX" - other
+git -C "$FIX" branch develop
+run_prov "$WORK/d/out" "$TOPIC" "$FIX"
+check "D exit code 0" rc_is "$WORK/d/out" 0
+check "D base=develop" stdout_has "$WORK/d/out" "[wf-worktree-context] base=develop branch="
+
+# --- (E) --base 가 설정값보다 우선 ---
+FIX="$WORK/e/repo"
+make_deployed_fixture "$FIX" integ other
+git -C "$FIX" branch integ
+git -C "$FIX" branch other-branch
+run_prov "$WORK/e/out" "$TOPIC" "$FIX" --base other-branch
+check "E exit code 0" rc_is "$WORK/e/out" 0
+check "E base=other-branch" stdout_has "$WORK/e/out" "[wf-worktree-context] base=other-branch branch="
+
+# --- (L) 토픽 이름 null 거부 ---
+# 이름 외 조건(develop 브랜치, 상태 파일)은 모두 통과하는 픽스처라 실패 원인은 이름 검사뿐이다.
+FIX="$WORK/l/repo"
+make_deployed_fixture "$FIX" - other
+git -C "$FIX" branch develop
+run_prov "$WORK/l/out" null "$FIX"
+check "L exit code 2" rc_is "$WORK/l/out" 2
+check "L stderr has invalid topic name" stderr_has "$WORK/l/out" "invalid topic name"
+check "L no worktree directory" test ! -e "$(wt_of "$FIX" null)"
+
+# --- (L2) 개행이 든 토픽 이름: 첫 줄만 보면 유효한 이름 ---
+FIX="$WORK/l2/repo"
+make_deployed_fixture "$FIX" - other
+git -C "$FIX" branch develop
+NL_TOPIC="$(printf 'ok\nevil')"
+run_prov "$WORK/l2/out" "$NL_TOPIC" "$FIX"
+check "L2 exit code 2" rc_is "$WORK/l2/out" 2
+check "L2 stderr has invalid topic name" stderr_has "$WORK/l2/out" "invalid topic name"
+check "L2 no worktrees directory" test ! -e "$FIX.worktrees"
+
+# --- (E2) --base 가 옵션처럼 보이는 값 ---
+FIX="$WORK/e2/repo"
+make_deployed_fixture "$FIX" - other
+git -C "$FIX" branch develop
+run_prov "$WORK/e2/out" "$TOPIC" "$FIX" --base --orphan
+check "E2 exit code 2" rc_is "$WORK/e2/out" 2
+check "E2 stderr has invalid base branch" stderr_has "$WORK/e2/out" "invalid base branch"
+check "E2 no worktree directory" test ! -e "$(wt_of "$FIX" "$TOPIC")"
+
+# --- (E3) 설정의 base 값에 브랜치 이름에 없는 문자 ---
+FIX="$WORK/e3/repo"
+make_deployed_fixture "$FIX" "x'; touch pwned; '" other
+git -C "$FIX" branch develop
+run_prov "$WORK/e3/out" "$TOPIC" "$FIX"
+check "E3 exit code 2" rc_is "$WORK/e3/out" 2
+check "E3 stderr has invalid base branch" stderr_has "$WORK/e3/out" "invalid base branch"
+check "E3 no worktree directory" test ! -e "$(wt_of "$FIX" "$TOPIC")"
+
+# ===================== 하네스 원본 저장소 형태 =====================
+REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -z "$REPO_ROOT" ] || [ ! -f "$REPO_ROOT/scripts/deploy-harness.sh" ] || [ ! -d "$REPO_ROOT/src/.claude" ]; then
+  printf 'SKIP harness-source cases (not run from the harness source repository)\n'
+else
+
+MARK_LINE="FIXTURE-MAIN-ROOT-ONLY"
+MARK_FILE=".claude/skills/wf-worktree-context/SKILL.md"
+
+# 템플릿: 이 저장소 HEAD 의 src/·scripts/·.gitignore 와 루트 CLAUDE.md(src/CLAUDE.md 사본)를 main 에 커밋,
+# integ 브랜치, 루트 self-sync, main 상태 파일, settings.local.json, main 루트 사본에만 있는 표식 줄.
+make_source_template() {
+  local dir="$1"
+  init_repo "$dir"
+  git -C "$REPO_ROOT" archive HEAD -- src scripts .gitignore | tar -x -C "$dir"
+  cp "$dir/src/CLAUDE.md" "$dir/CLAUDE.md"
+  git -C "$dir" add -A
+  git -C "$dir" add -f src/AGENTS.md
+  git_q -C "$dir" commit -q -m init
+  git -C "$dir" branch integ
+  ( cd "$dir" && bash scripts/deploy-harness.sh --no-backup >/dev/null 2>&1 ) || return 1
+  write_dev_context "$dir/docs/_local/dev-context.json" other integ
+  mkdir -p "$dir/docs/_local/active/$TOPIC"
+  printf '# spec\n' > "$dir/docs/_local/active/$TOPIC/spec.md"
+  printf '{"permissions":{"allow":["main-local-marker"]}}\n' > "$dir/.claude/settings.local.json"
+  printf '%s\n' "$MARK_LINE" >> "$dir/$MARK_FILE"
+}
+
+# new_source_fixture <case> — 템플릿 복제본 경로를 FIX 에, worktree 경로를 WT 에 둔다.
+new_source_fixture() {
+  mkdir -p "$WORK/$1"
+  cp -R "$TPL" "$WORK/$1/repo"
+  FIX="$WORK/$1/repo"
+  WT="$(wt_of "$FIX" "$TOPIC")"
+}
+
+# snapshot_main <fix> <out> — main 의 하네스 네 항목 내용 해시.
+snapshot_main() {
+  ( cd "$1" && find .claude .agents .harness AGENTS.md CLAUDE.md \( -type f -o -type l \) -print | LC_ALL=C sort | while IFS= read -r f; do
+      if [ -L "$f" ]; then printf 'L %s %s\n' "$f" "$(readlink "$f")"; else shasum -a 256 "$f"; fi
+    done ) > "$2"
+}
+same_file() { cmp -s "$1" "$2"; }
+not_link_exists() { [ -e "$1" ] && [ ! -L "$1" ]; }
+four_real() { not_link_exists "$1/.claude" && not_link_exists "$1/.agents" && not_link_exists "$1/.harness" && not_link_exists "$1/AGENTS.md"; }
+wt_clean() { [ -z "$(git -C "$1" status --porcelain)" ]; }
+marker_of() { printf '%s/provision-self-sync.done' "$(git -C "$1" rev-parse --absolute-git-dir)"; }
+exclude_count() { if [ -f "$1/.git/info/exclude" ]; then grep -cxF '.harness' "$1/.git/info/exclude" || true; else printf '0\n'; fi; }
+head_file_matches() { git -C "$1" show "HEAD:$2" | cmp -s - "$1/$2"; }
+wt_topic_is() {
+  [ "$(DEV_CONTEXT_PATH="$1/docs/_local/dev-context.json" node "$1/.harness/scripts/dev-context.js" read --field=current_topic)" = "$2" ]
+}
+run_prov_env() { # run_prov_env <NAME=value> <outdir> <topic> <main> [args...]
+  local assign="$1" out="$2" topic="$3" main="$4"; shift 4
+  mkdir -p "$out"
+  env "$assign" bash "$PROVISION" "$topic" --main "$main" "$@" >"$out/stdout" 2>"$out/stderr"
+  printf '%s\n' "$?" > "$out/rc"
+}
+
+TPL="$WORK/tpl/repo"
+if ! make_source_template "$TPL"; then
+  fail "harness-source template build"
+else
+
+# --- (A) 최초 프로비저닝 ---
+new_source_fixture a
+# main 작업 트리의 src/ 에 base 에 없는 미커밋 줄: main 의 src/ 로 만드는 구현을 걸러낸다.
+printf 'FIXTURE-MAIN-SRC-UNCOMMITTED\n' >> "$FIX/src/$MARK_FILE"
+snapshot_main "$FIX" "$WORK/a/main.before"
+EXC_BEFORE="$(exclude_count "$FIX")"
+run_prov "$WORK/a/out" "$TOPIC" "$FIX"
+snapshot_main "$FIX" "$WORK/a/main.after"
+check "A exit code 0" rc_is "$WORK/a/out" 0
+check "A base=integ" stdout_has "$WORK/a/out" "[wf-worktree-context] base=integ branch="
+check "A four items are real files" four_real "$WT"
+git -C "$FIX" show "integ:src/$MARK_FILE" > "$WORK/a/src-mark" 2>/dev/null
+check "A harness comes from base src/" same_file "$WORK/a/src-mark" "$WT/$MARK_FILE"
+lacks_line() { [ -f "$1" ] && ! grep -qF -- "$2" "$1"; }
+check "A main root-copy marker absent in worktree" lacks_line "$WT/$MARK_FILE" "$MARK_LINE"
+check "A main uncommitted src/ line absent in worktree" lacks_line "$WT/$MARK_FILE" "FIXTURE-MAIN-SRC-UNCOMMITTED"
+check "A main four items unchanged" same_file "$WORK/a/main.before" "$WORK/a/main.after"
+check "A step 3 skipped existing .harness" stdout_has "$WORK/a/out" "[3] .harness exists — skip"
+check "A shared exclude .harness count unchanged" test "$(exclude_count "$FIX")" = "$EXC_BEFORE"
+check "A isolation probe is the target topic" probe_is "$WORK/a/out" "$TOPIC"
+check "A main current_topic unchanged" main_topic_is "$FIX" other
+check "A worktree status clean" wt_clean "$WT"
+check "A settings.local.json copied from main" same_file "$FIX/.claude/settings.local.json" "$WT/.claude/settings.local.json"
+check "A marker exists" test -f "$(marker_of "$WT")"
+
+# --- (B) 재실행: 1b 건너뜀 ---
+run_prov "$WORK/a/out-b" "$TOPIC" "$FIX"
+check "B exit code 0" rc_is "$WORK/a/out-b" 0
+check "B 1b skipped by marker" stdout_has "$WORK/a/out-b" "[1b] self-sync marker exists — skip"
+
+# --- (B2) --base other-branch 재실행: 기존 HEAD 유지 ---
+git_q -C "$FIX" commit -q --allow-empty -m b2
+git -C "$FIX" branch other-branch
+OLD_HEAD="$(git -C "$WT" rev-parse HEAD)"
+check "B2 fixture: other-branch differs from worktree HEAD" test "$(git -C "$FIX" rev-parse other-branch)" != "$OLD_HEAD"
+run_prov "$WORK/a/out-b2" "$TOPIC" "$FIX" --base other-branch
+check "B2 exit code 0" rc_is "$WORK/a/out-b2" 0
+check "B2 worktree exists" stdout_has "$WORK/a/out-b2" "worktree exists"
+check "B2 base=other-branch" stdout_has "$WORK/a/out-b2" "[wf-worktree-context] base=other-branch branch="
+check "B2 worktree HEAD kept" test "$(git -C "$WT" rev-parse HEAD)" = "$OLD_HEAD"
+check "B2 feature branch kept" test "$(git -C "$FIX" rev-parse "feature/$TOPIC")" = "$OLD_HEAD"
+
+# --- (I) worktree 상태 파일의 current_topic·status 변경 뒤 재실행 ---
+WDC="$WT/docs/_local/dev-context.json"
+DEV_CONTEXT_PATH="$WDC" node "$WT/.harness/scripts/dev-context.js" set-field --field=current_topic --value=other >/dev/null
+node -e '
+  const fs = require("fs"); const [f, t] = process.argv.slice(1)
+  const c = JSON.parse(fs.readFileSync(f, "utf8")); c.topics[t].status = "tampered-status"
+  fs.writeFileSync(f, JSON.stringify(c, null, 2) + "\n")
+' "$WDC" "$TOPIC"
+topics_config() { node -e '
+  const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
+  process.stdout.write(JSON.stringify({ topics: c.topics, config: c.config }))
+' "$1"; }
+I_STATUS="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(String(c.topics[process.argv[2]].status))' "$WDC" "$TOPIC")"
+check "I fixture: current_topic changed to other" wt_topic_is "$WT" other
+check "I fixture: status changed" test "$I_STATUS" = "tampered-status"
+topics_config "$WDC" > "$WORK/a/i.before"
+run_prov "$WORK/a/out-i" "$TOPIC" "$FIX"
+topics_config "$WDC" > "$WORK/a/i.after"
+check "I exit code 0" rc_is "$WORK/a/out-i" 0
+check "I current_topic is the target topic" wt_topic_is "$WT" "$TOPIC"
+check "I topics and config unchanged" same_file "$WORK/a/i.before" "$WORK/a/i.after"
+
+# --- (J) 표식이 있는 worktree 에서 .agents 만 main 링크 ---
+snapshot_main "$FIX" "$WORK/a/main.j.before"
+rm -rf "$WT/.agents"
+ln -s "$FIX/.agents" "$WT/.agents"
+run_prov "$WORK/a/out-j" "$TOPIC" "$FIX"
+snapshot_main "$FIX" "$WORK/a/main.j.after"
+check "J exit code 1" rc_is "$WORK/a/out-j" 1
+check "J stderr names .agents" stderr_has "$WORK/a/out-j" ".agents"
+check "J stderr has teardown guidance" stderr_has "$WORK/a/out-j" "teardown"
+check "J main unchanged" same_file "$WORK/a/main.j.before" "$WORK/a/main.j.after"
+
+# --- (N) 표식 삭제 + CLAUDE.md 스테이징 변경 뒤 재실행 (A 를 새로 만든다) ---
+new_source_fixture n
+run_prov "$WORK/n/out-a" "$TOPIC" "$FIX" >/dev/null
+rm -f "$(marker_of "$WT")"
+printf 'local edit\n' >> "$WT/CLAUDE.md"
+git -C "$WT" add CLAUDE.md
+run_prov "$WORK/n/out" "$TOPIC" "$FIX"
+check "N exit code 0" rc_is "$WORK/n/out" 0
+check "N CLAUDE.md restored to HEAD" head_file_matches "$WT" CLAUDE.md
+check "N worktree status clean" wt_clean "$WT"
+check "N marker recreated" test -f "$(marker_of "$WT")"
+
+# --- (H) DEV_CONTEXT_PATH 미끼 파일 ---
+new_source_fixture h
+DECOY="$WORK/h/decoy.json"
+printf '{"current_topic":"decoy","topics":{},"config":{"git":{"baseBranch":"decoy"}}}\n' > "$DECOY"
+cp "$DECOY" "$WORK/h/decoy.before"
+run_prov_env "DEV_CONTEXT_PATH=$DECOY" "$WORK/h/out" "$TOPIC" "$FIX"
+check "H exit code 0" rc_is "$WORK/h/out" 0
+check "H base=integ" stdout_has "$WORK/h/out" "[wf-worktree-context] base=integ branch="
+check "H isolation probe is the target topic" probe_is "$WORK/h/out" "$TOPIC"
+check "H decoy file unchanged" same_file "$WORK/h/decoy.before" "$DECOY"
+check "H main current_topic unchanged" main_topic_is "$FIX" other
+
+# --- (F) 표식 없는 옛 worktree 의 .claude 링크 ---
+new_source_fixture f
+git_q -C "$FIX" worktree add "$WT" -b "feature/$TOPIC" integ
+ln -s "$FIX/.claude" "$WT/.claude"
+snapshot_main "$FIX" "$WORK/f/main.before"
+run_prov "$WORK/f/out" "$TOPIC" "$FIX"
+snapshot_main "$FIX" "$WORK/f/main.after"
+check "F exit code 1" rc_is "$WORK/f/out" 1
+check "F stderr names .claude" stderr_has "$WORK/f/out" ".claude"
+check "F stderr has teardown guidance" stderr_has "$WORK/f/out" "teardown"
+check "F marker not created" test ! -f "$(marker_of "$WT")"
+check "F main unchanged" same_file "$WORK/f/main.before" "$WORK/f/main.after"
+
+# --- (G) worktree 에 다른 settings.local.json 만 있음 ---
+new_source_fixture g
+git_q -C "$FIX" worktree add "$WT" -b "feature/$TOPIC" integ
+mkdir -p "$WT/.claude"
+printf '{"permissions":{"allow":["stale-partial-copy"]}}\n' > "$WT/.claude/settings.local.json"
+run_prov "$WORK/g/out" "$TOPIC" "$FIX"
+check "G exit code 0" rc_is "$WORK/g/out" 0
+check "G four items are real files" four_real "$WT"
+check "G settings.local.json replaced by main's" same_file "$FIX/.claude/settings.local.json" "$WT/.claude/settings.local.json"
+check "G marker exists" test -f "$(marker_of "$WT")"
+
+# --- (G2) worktree settings.local.json 이 main 파일로 가는 링크 ---
+new_source_fixture g2
+git_q -C "$FIX" worktree add "$WT" -b "feature/$TOPIC" integ
+mkdir -p "$WT/.claude"
+ln -s "$FIX/.claude/settings.local.json" "$WT/.claude/settings.local.json"
+cp "$FIX/.claude/settings.local.json" "$WORK/g2/main-settings.before"
+run_prov "$WORK/g2/out" "$TOPIC" "$FIX"
+check "G2 exit code 0" rc_is "$WORK/g2/out" 0
+check "G2 settings.local.json is a real file" not_link_exists "$WT/.claude/settings.local.json"
+check "G2 settings.local.json equals main's" same_file "$FIX/.claude/settings.local.json" "$WT/.claude/settings.local.json"
+check "G2 main settings.local.json unchanged" same_file "$WORK/g2/main-settings.before" "$FIX/.claude/settings.local.json"
+
+# --- (K) 커밋된 루트 CLAUDE.md 가 src/CLAUDE.md 와 다름 ---
+new_source_fixture k
+printf '\nroot-only line for K\n' >> "$FIX/CLAUDE.md"
+git -C "$FIX" add CLAUDE.md
+git_q -C "$FIX" commit -q -m k
+git -C "$FIX" branch -f integ HEAD
+check "K fixture: integ CLAUDE.md differs from src/CLAUDE.md" test "$(git -C "$FIX" show integ:CLAUDE.md)" != "$(git -C "$FIX" show integ:src/CLAUDE.md)"
+run_prov "$WORK/k/out" "$TOPIC" "$FIX"
+check "K exit code 0" rc_is "$WORK/k/out" 0
+check "K CLAUDE.md matches HEAD" head_file_matches "$WT" CLAUDE.md
+check "K worktree status clean" wt_clean "$WT"
+
+# --- (M) 루트 CLAUDE.md 미추적, /CLAUDE.md 무시 ---
+new_source_fixture m
+git -C "$FIX" rm -q --cached CLAUDE.md
+printf '/CLAUDE.md\n' >> "$FIX/.gitignore"
+git -C "$FIX" add .gitignore
+git_q -C "$FIX" commit -q -m m
+git -C "$FIX" branch -f integ HEAD
+absent_in_rev() { ! git -C "$1" cat-file -e "$2" 2>/dev/null; }
+check "M fixture: integ has no root CLAUDE.md" absent_in_rev "$FIX" integ:CLAUDE.md
+run_prov "$WORK/m/out" "$TOPIC" "$FIX"
+check "M exit code 0" rc_is "$WORK/m/out" 0
+check "M CLAUDE.md is a real file" not_link_exists "$WT/CLAUDE.md"
+check "M CLAUDE.md equals src/CLAUDE.md" same_file "$WT/src/CLAUDE.md" "$WT/CLAUDE.md"
+check "M worktree status clean" wt_clean "$WT"
+
+fi
+fi
+
+if [ "$FAILS" -gt 0 ]; then
+  printf '\n%s test(s) failed\n' "$FAILS"
+  exit 1
+fi
+printf '\nall tests passed\n'

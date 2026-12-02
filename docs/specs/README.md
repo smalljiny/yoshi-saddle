@@ -30,6 +30,7 @@ harness 구성 요소의 설계 계약과 동작 명세. 각 파일은 단일 �
 | [message-catalogs.md](message-catalogs.md) | 사용자 대면 메시지의 ko·en 카탈로그 — 카탈로그 위치·형식, `{{msg:…}}`·`{{ask:…}}` 참조 토큰, 로드와 누락 처리(답을 받는 질문은 멈춤), 에이전트 `Language:` 줄 전달, `i18n-check.js` 검사와 `residual-allow.json`, 배포 시 언어 블록 부재 안내 |
 | [doc-format-unification.md](doc-format-unification.md) | 산출물 형식 단일 원본(`.harness/contracts/`·`pr-body.md`), 영어 고정 제목·체크 항목 이름, 형식 복제본 대신 contract 필수 읽기, Codex spec-review 구 한국어 제목 별칭과 섹션 중복 판정 |
 | [wf-task-tracking.md](wf-task-tracking.md) | implementation 에이전트(tdd-specialist·refactor-cleaner·prompt-engineer)의 Task 도구 추적 정형 패턴 |
+| [worktree-provisioning.md](worktree-provisioning.md) | 토픽 sibling worktree 프로비저닝 — 하네스 원본 저장소의 1b self-sync, base 순서(`--base`→`config.git.baseBranch`→`develop`), `current_topic` 고정과 `DEV_CONTEXT_PATH`, 입력 검증, `flow-worktree` S3 판정과 T3 머지 확인, `provision.test.sh` 케이스 |
 
 ### workflows/ — 단계별 워크플로우 (커맨드)
 

@@ -51,7 +51,7 @@ worktree 세션에서 /flow-pr → /flow-done 을 먼저 완료하거나,
 ## NOT_MERGED_WARN
 
 ```text
-경고: feature/{topic} 가 develop 에 아직 머지되지 않았습니다.
+경고: feature/{topic} 가 {base} 에 아직 머지되지 않았습니다.
 worktree 는 제거하지만 브랜치는 보존합니다(docs/specs·코드가 브랜치에만 있음).
 PR 머지 후 git branch -d feature/{topic} 로 별도 삭제하세요.
 ```
