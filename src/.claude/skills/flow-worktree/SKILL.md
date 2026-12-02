@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 8
 name: flow-worktree
 description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session (start), or sync-back documents and remove the worktree (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, completion gate, and main dev-context reconciliation.
 origin: harness
@@ -22,7 +22,8 @@ user-invocable: true
 /flow-worktree teardown <topic>               문서 sync-back + worktree 제거 + main dev-context 정합화
 /flow-worktree teardown <topic> --delete-branch   + 머지된 feature/<topic> 브랜치 삭제
 /flow-worktree teardown <topic> --surface <ref>   + worktree 세션 pane 닫기
-/flow-worktree teardown <topic> --force           done 아카이브 없거나 미커밋 변경 있어도 제거
+/flow-worktree teardown <topic> --force           미커밋 변경이 있어도 제거 (아카이브 가드는 넘지 않음)
+/flow-worktree teardown <topic> --discard-unarchived   아카이브되지 않은 backlog·active 산출물을 버리고 제거 (아카이브 가드만 넘음)
 ```
 
 첫 인자가 `teardown` 이면 Teardown 을, 아니면 Start 를 실행한다. `<topic>` 을 생략하면 `current_topic` 을 쓴다.
@@ -142,7 +143,7 @@ cmux send --surface <TARGET> "cd $WT && claude
 worktree 작업이 끝났을 때(`/flow-pr`·`/flow-done` 후) 문서를 main 으로 이관하고 worktree 를 제거한다. **문서 이관은 두 갈래**다:
 
 - `docs/specs/*.md`·코드(git-tracked) → **PR 머지**로 이관(파일 복사 아님, 브랜치에 커밋됨).
-- `docs/_local/done/<topic>/`(git-ignored, worktree 에만 존재) → **sync-back**(teardown.sh). 이후 main 의 stale 원본 backlog/active 핸드오프본은 폐기된다.
+- `docs/_local/done/<topic>/`와 `docs/_local/done/<topic>-<yyyyMMddHHmmss>/`(git-ignored, worktree 에만 존재) → **sync-back**(teardown.sh). 이후 main 의 stale 원본 backlog/active 핸드오프본은 폐기된다.
 
 ### T1. 실행 위치 가드 — main hub 에서만
 
@@ -161,9 +162,7 @@ worktree 디렉토리(`$WT`)가 없으면 {{msg:WT_MISSING}}을 출력하고 중
 
 ### T2. 완료 게이트 — done 아카이브 확인
 
-`<WT>/docs/_local/done/<topic>/` 존재를 확인한다. 있으면 `/flow-done` 이 실행돼 아카이브가 만들어진 것 → 진행한다.
-
-없으면 worktree 의 `docs/_local/active/<topic>/`(미아카이브 산출물)가 제거로 유실된다. `--force` 없이 실행됐으면 {{msg:NOT_DONE_YET}}을 출력하고 중단한다.
+이 단계는 done 디렉토리를 직접 확인하지 않고 판정하지도 않는다. 토픽 완료 여부(아카이브 유무, 미아카이브 산출물 잔여)는 T4 에서 실행하는 `teardown.sh` 가 판정하고, 그 종료 코드로 T4 의 상태 표가 진행·중단을 정한다(종료 코드 3 = 아카이브 가드 거부). 사용자가 `--discard-unarchived` 를 줬어도 여기서 멈추지 않고 T3·T4 로 진행한다.
 
 ### T3. 브랜치 머지 확인
 
@@ -195,19 +194,56 @@ fi
 
 출력에 `BASE_INVALID=` 줄이 있으면 base 값이 `^[A-Za-z0-9._/-]+$` 에 맞지 않거나 `-` 로 시작하는 것이다. 이때 git 명령은 실행되지 않았다. T4 전에 중단하고, 그 이유와 `config.git.baseBranch` 를 고친 뒤 다시 실행하라는 안내를 대화 언어로 알린다. 그 밖에는 출력의 `BASE`·`MERGED` 값을 이후 단계에 쓴다.
 
-미머지(`MERGED` 비어 있음)면 {{msg:NOT_MERGED_WARN}}으로 경고한다 (`{topic}`은 토픽, `{base}`는 위에서 정한 `BASE` 값) — worktree 제거는 진행(브랜치가 커밋을 보존)하되 브랜치는 삭제하지 않는다.
+이 단계는 경고를 출력하지 않는다. 미머지(`MERGED` 비어 있음)여도 worktree 제거는 진행(브랜치가 커밋을 보존)하되 브랜치는 삭제하지 않는다. 미머지 경고는 T4 가 종료 코드 0 으로 끝난 뒤 T5 처음에 출력한다 — T4 가 제거를 거부하는 실행에서 제거를 예고하는 경고가 먼저 나오지 않게 한다.
 
 ### T4. sync-back + 제거 — wf-worktree-context 위임
 
-Load `.claude/skills/wf-worktree-context/SKILL.md` and follow its Procedure — Teardown. 미커밋 변경이 있거나 `--force` 면 `--force` 를 전달한다:
+Load `.claude/skills/wf-worktree-context/SKILL.md` and follow its Procedure — Teardown. 실행은 아래 블록을 Bash 호출 한 번으로 대신한다 — `teardown.sh` 를 두 번 실행하지 않는다.
+
+플래그 전달은 1:1 이다:
+
+- 사용자 `--force` → 스크립트 `--force` 만. 아카이브 가드는 넘지 않는다.
+- 사용자 `--discard-unarchived` → 스크립트 `--discard-unarchived` 만.
+- worktree 에 미커밋 변경이 있으면 블록이 스크립트에 `--force` 만 자동으로 붙인다(기존 동작). `--force` 는 가드를 넘지 않으므로 안전하다. 자동 부착은 `--discard-unarchived` 를 붙이지 않는다.
+- 사용자 `--keep-original` → 스크립트 `--keep-original`.
+
+블록 첫머리 변수를 채운다: `TOPIC` 은 토픽, `WT` 는 T1 의 `$WT`, `USER_FORCE`·`USER_DISCARD`·`USER_KEEP_ORIGINAL` 은 사용자가 각각 `--force`·`--discard-unarchived`·`--keep-original` 을 줬으면 `1`, 아니면 빈 값이다. 블록은 스크립트의 표준 출력과 표준 오류를 `mktemp` 파일 두 개에 받고, 종료 코드를 `exit=<N>` 줄로 출력한 뒤 두 출력 전문을 구분 줄과 함께 출력하고 임시 파일을 지운다:
 
 ```bash
-bash .claude/skills/wf-worktree-context/scripts/teardown.sh <topic>   # 또는 + --force
+TEARDOWN_SH=".claude/skills/wf-worktree-context/scripts/teardown.sh"
+TOPIC="<topic>"
+WT="<WT>"
+USER_FORCE=""
+USER_DISCARD=""
+USER_KEEP_ORIGINAL=""
+set -- "$TOPIC"
+if [ -n "$USER_FORCE" ] || [ -n "$(git -C "$WT" status --porcelain 2>/dev/null)" ]; then set -- "$@" --force; fi
+if [ -n "$USER_DISCARD" ]; then set -- "$@" --discard-unarchived; fi
+if [ -n "$USER_KEEP_ORIGINAL" ]; then set -- "$@" --keep-original; fi
+OUT="$(mktemp)"
+ERR="$(mktemp)"
+if bash "$TEARDOWN_SH" "$@" >"$OUT" 2>"$ERR"; then RC=0; else RC=$?; fi
+printf 'exit=%s\n' "$RC"
+printf '=== teardown stdout ===\n'
+cat "$OUT"
+printf '=== teardown stderr ===\n'
+cat "$ERR"
+rm -f "$OUT" "$ERR"
 ```
 
-teardown.sh 가 `docs/_local/done/<topic>/` → main sync-back → main 원본 backlog/active 폐기 → `git worktree remove` 한다. 원본을 보존하려면 `--keep-original` 을 전달한다.
+출력된 `exit=` 값으로 판정한다. 첫 일치 행을 적용한다:
+
+| 종료 코드 | 동작 |
+|---|---|
+| `3` (아카이브 가드 거부) | {{msg:NOT_DONE_YET}}을 출력하고, 이어서 블록이 출력한 스크립트 표준 오류(거부 조건·파일 목록)를 그대로 보여 준 뒤 중단한다. T5·T6·T7·T8 을 실행하지 않는다 |
+| 그 밖의 비-0 (`1`·`2`·`4`·`5` 포함) | 블록이 출력한 스크립트 출력을 그대로 보여 주고 중단한다. T5·T6·T7·T8 을 실행하지 않는다 |
+| `0` | T5 로 진행한다. 블록이 출력한 스크립트 표준 출력은 T8 에서 쓴다 |
+
+`teardown.sh` 의 판정 순서(경로 판정 → 아카이브 충돌 → 아카이브 가드 → sync-back → 원본 폐기 → 제거)와 종료 코드의 뜻은 `wf-worktree-context` 소유다. 종료 코드 3·4·5 는 main 과 worktree 를 바꾸지 않은 상태다.
 
 ### T5. 브랜치 삭제 (선택)
+
+T3 에서 미머지(`MERGED` 비어 있음)였으면 먼저 {{msg:NOT_MERGED_WARN}}으로 경고한다 (`{topic}`은 토픽, `{base}`는 T3 의 `BASE` 값).
 
 `--delete-branch` 이고 T3 에서 머지 확인됐으면 안전 삭제(`-d`, 미머지면 자동 거부):
 
@@ -238,7 +274,27 @@ cmux close-surface --workspace "${CMUX_WORKSPACE_ID}" --surface <ref>
 
 ### T8. 보고
 
-{{msg:TEARDOWN_DONE}}을 출력한다. `{topic}`은 토픽, `{wt}`는 제거한 worktree 경로다. `{originals}`는 {{msg:ORIGINALS_PURGED}} 또는 `--keep-original`이면 {{msg:ORIGINALS_KEPT}}, `{merge_state}`는 T3 결과에 따라 {{msg:MERGE_MERGED}} 또는 {{msg:MERGE_NOT_MERGED}}, `{branch_state}`는 T5 결과에 따라 {{msg:BRANCH_DELETED}} 또는 {{msg:BRANCH_KEPT}}, `{context_state}`는 T6 결과에 따라 {{msg:CONTEXT_REMOVED}} 또는 {{msg:CONTEXT_NOT_APPLICABLE}}이다.
+T4 의 종료 코드가 `0` 일 때만 이 단계에 온다. T4 블록이 출력한 스크립트 표준 출력(`=== teardown stdout ===` 과 `=== teardown stderr ===` 사이)의 마지막 줄을 읽는다. 유효한 결과 줄은 정규식 `^\[result\] synced=(yes|no) originals=(purged|kept|absent|untouched) discarded=[0-9]+$` 에 맞는 줄이다. 첫 일치 행을 적용한다:
+
+| 마지막 줄 | 동작 |
+|---|---|
+| 유효한 결과 줄 | {{msg:TEARDOWN_DONE}}을 출력하고 아래 값을 채운다 |
+| 결과 줄이 아니거나 정규식에 맞지 않음 | {{msg:TEARDOWN_DONE}}을 출력하지 않고 값을 추정하지 않는다. 스크립트 표준 출력을 그대로 보여 준 뒤, T3·T5·T6 결과를 아래 `{merge_state}`·`{branch_state}`·`{context_state}` 값 메시지로 알린다 |
+
+`TEARDOWN_DONE` 의 값:
+
+- `{topic}`: 호출 대상 토픽.
+- `{wt}`: T1 에서 정한 `$WT`.
+- `{merge_state}`: T3 결과에 따라 {{msg:MERGE_MERGED}} 또는 {{msg:MERGE_NOT_MERGED}}.
+- `{branch_state}`: T5 결과에 따라 {{msg:BRANCH_DELETED}} 또는 {{msg:BRANCH_KEPT}}.
+- `{context_state}`: T6 결과에 따라 {{msg:CONTEXT_REMOVED}} 또는 {{msg:CONTEXT_NOT_APPLICABLE}}.
+- `{sync_state}`: 결과 줄 `synced=yes` → {{msg:SYNC_DONE}}, `synced=no` → {{msg:SYNC_SKIPPED}}.
+- `{originals}`: 결과 줄 `originals=purged` → {{msg:ORIGINALS_PURGED}}, `kept` → {{msg:ORIGINALS_KEPT}}, `absent` → {{msg:ORIGINALS_ABSENT}}, `untouched` → {{msg:ORIGINALS_UNTOUCHED}}.
+- `{discard_state}`: 결과 줄 `discarded` 값을 정수로 해석해 0 이면 {{msg:DISCARD_NONE}}, 1 이상이면 {{msg:DISCARD_COUNT}} (`{count}` 는 그 정수).
+
+`discarded` 가 1 이상이면 `TEARDOWN_DONE` 뒤에 스크립트 표준 출력의 `[discard]` 줄과 그 아래 파일 목록 줄을 그대로 보여 준다(버린 파일을 사용자가 확인할 수 있게).
+
+결과 줄은 `{sync_state}`·`{originals}`·`{discard_state}` 만 정한다. 이 세 값을 플래그(`--keep-original` 등)나 가정으로 정하지 않는다.
 
 ## Operating Rule
 

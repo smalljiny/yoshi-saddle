@@ -21,7 +21,8 @@ src/.claude/skills/wf-worktree-context/
 └── scripts/
     ├── provision.sh          프로비저닝 (멱등)
     ├── provision.test.sh     임시 git 저장소 기반 셸 테스트
-    └── teardown.sh           done 아카이브 sync-back + worktree 제거
+    ├── teardown.sh           아카이브 가드 + done 아카이브 sync-back + worktree 제거
+    └── teardown.test.sh      teardown 셸 테스트 (docs/specs/worktree-teardown.md)
 src/.claude/skills/flow-worktree/
 ├── SKILL.md                  start(S1–S6)·teardown(T1–T8)
 └── templates/messages.{en,ko}.md
@@ -101,6 +102,8 @@ S3은 `--base` 값이 주어지면 `^[A-Za-z0-9._/-]+$`이고 `-`로 시작하�
 S6의 `READY` 메시지에서 `{branch}`는 S3이 읽은 요청 base다. 이미 있는 worktree를 다시 프로비저닝했다면 처음 만들 때 쓴 base와 다를 수 있다.
 
 ### flow-worktree teardown (T3)
+
+teardown의 아카이브 가드·종료 코드·`[result]` 줄과 T2·T4·T8은 `docs/specs/worktree-teardown.md`에 있다.
 
 T3은 블록 안에서 `MAIN`을 다시 정한다. 그다음 main 상태 파일의 `config.git.baseBranch`를 base로 읽는다. 읽기가 실패하거나 출력이 비면 `develop`이다. 이 값이 `^[A-Za-z0-9._/-]+$`에 맞지 않거나 `-`로 시작하면 git을 실행하지 않고 `BASE_INVALID=<값>`을 출력하며, T4 전에 중단한다. 맞으면 이 값으로 `fetch origin "$BASE"`, `merge-base --is-ancestor ... "origin/$BASE"`, `"$BASE"`를 실행하고 `BASE`·`MERGED` 값을 출력한다. 머지되지 않았으면 `NOT_MERGED_WARN`에 `{base}`로 같은 값을 넣어 경고하고, worktree는 제거하되 브랜치는 남긴다.
 

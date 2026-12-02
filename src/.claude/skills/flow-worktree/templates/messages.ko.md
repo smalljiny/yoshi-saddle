@@ -42,10 +42,12 @@ worktree 가 없습니다: {wt} (이미 제거됐거나 토픽 이름이 틀림)
 ## NOT_DONE_YET
 
 ```text
-아직 /flow-done 전입니다 (done 아카이브 없음).
-worktree 의 active 산출물이 제거로 유실됩니다.
+토픽이 아직 아카이브되지 않아 worktree 를 제거하지 않았습니다:
+  (a) done 아카이브가 없거나 비어 있음, 또는
+  (b) done 아카이브가 있어도 worktree 의 backlog·active 에 파일이 남아 있음.
+worktree 를 제거하면 이 산출물이 유실됩니다.
 worktree 세션에서 /flow-pr → /flow-done 을 먼저 완료하거나,
-버리려면 --force 를 붙이세요.
+버리려면 --discard-unarchived 를 붙이세요.
 ```
 
 ## NOT_MERGED_WARN
@@ -60,8 +62,9 @@ PR 머지 후 git branch -d feature/{topic} 로 별도 삭제하세요.
 
 ```text
 teardown 완료: {topic}
-  문서 sync-back: docs/_local/done/{topic}/ → main
-  원본 폐기: docs/_local/{backlog,active}/{topic} {originals}
+  문서 sync-back: docs/_local/done/{topic}/ → main {sync_state}
+  미아카이브 파일 폐기: {discard_state}
+  원본: docs/_local/{backlog,active}/{topic} {originals}
   docs/specs·코드: PR 머지 경로로 이관 (브랜치 머지 상태: {merge_state})
   worktree 제거: {wt}
   브랜치 feature/{topic}: {branch_state}
@@ -78,6 +81,42 @@ teardown 완료: {topic}
 
 ```text
 보존됨(--keep-original)
+```
+
+## SYNC_DONE
+
+```text
+완료
+```
+
+## SYNC_SKIPPED
+
+```text
+건너뜀(done 아카이브에 파일 없음)
+```
+
+## ORIGINALS_ABSENT
+
+```text
+폐기할 원본 없음(main 에 원본 없음)
+```
+
+## ORIGINALS_UNTOUCHED
+
+```text
+손대지 않음(sync-back 안 함)
+```
+
+## DISCARD_NONE
+
+```text
+없음
+```
+
+## DISCARD_COUNT
+
+```text
+{count}개 폐기됨(--discard-unarchived)
 ```
 
 ## MERGE_MERGED

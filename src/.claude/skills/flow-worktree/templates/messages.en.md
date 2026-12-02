@@ -42,10 +42,12 @@ No worktree: {wt} (already removed, or the topic name is wrong)
 ## NOT_DONE_YET
 
 ```text
-/flow-done has not run yet (no done archive).
-Removing the worktree would lose its active artifacts.
+The topic is not archived yet, so the worktree was not removed:
+  (a) the done archive is missing or has no files, or
+  (b) the done archive exists but files remain in the worktree's backlog or active folder.
+Removing the worktree would lose those artifacts.
 Finish /flow-pr → /flow-done in the worktree session first,
-or add --force to discard them.
+or add --discard-unarchived to discard them.
 ```
 
 ## NOT_MERGED_WARN
@@ -60,7 +62,8 @@ After the PR is merged, delete it separately with git branch -d feature/{topic}.
 
 ```text
 teardown complete: {topic}
-  Docs sync-back: docs/_local/done/{topic}/ → main
+  Docs sync-back: docs/_local/done/{topic}/ → main {sync_state}
+  Unarchived files discarded: {discard_state}
   Originals: docs/_local/{backlog,active}/{topic} {originals}
   docs/specs and code: moved through the PR merge (branch merge state: {merge_state})
   Worktree removed: {wt}
@@ -78,6 +81,42 @@ purged
 
 ```text
 kept (--keep-original)
+```
+
+## SYNC_DONE
+
+```text
+done
+```
+
+## SYNC_SKIPPED
+
+```text
+skipped (no files in the done archive)
+```
+
+## ORIGINALS_ABSENT
+
+```text
+none to purge (no originals in main)
+```
+
+## ORIGINALS_UNTOUCHED
+
+```text
+untouched (no sync-back)
+```
+
+## DISCARD_NONE
+
+```text
+none
+```
+
+## DISCARD_COUNT
+
+```text
+{count} file(s) discarded (--discard-unarchived)
 ```
 
 ## MERGE_MERGED
