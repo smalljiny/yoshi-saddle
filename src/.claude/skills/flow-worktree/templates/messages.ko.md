@@ -42,10 +42,12 @@ worktree 가 없습니다: {wt} (이미 제거됐거나 토픽 이름이 틀림)
 ## NOT_DONE_YET
 
 ```text
-아직 /flow-done 전입니다 (done 아카이브 없음).
-worktree 의 active 산출물이 제거로 유실됩니다.
+토픽이 아직 아카이브되지 않아 worktree 를 제거하지 않았습니다:
+  (a) done 아카이브가 없거나 비어 있음, 또는
+  (b) done 아카이브가 있어도 worktree 의 backlog·active 에 파일이 남아 있음.
+worktree 를 제거하면 이 산출물이 유실됩니다.
 worktree 세션에서 /flow-pr → /flow-done 을 먼저 완료하거나,
-버리려면 --force 를 붙이세요.
+버리려면 --discard-unarchived 를 붙이세요.
 ```
 
 ## NOT_MERGED_WARN

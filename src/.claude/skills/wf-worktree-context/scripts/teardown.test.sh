@@ -1,0 +1,452 @@
+#!/usr/bin/env bash
+#
+# teardown.test.sh — teardown.sh 아카이브 가드·경로 판정 시나리오 검증
+#
+# Usage: bash src/.claude/skills/wf-worktree-context/scripts/teardown.test.sh
+#        TEARDOWN=<다른 teardown.sh 경로> bash .../teardown.test.sh   (수정 전 사본 검증용)
+#
+# 모든 픽스처 저장소는 mktemp -d 아래에 만들고 끝날 때 지운다.
+# 픽스처: main 저장소(docs/_local/ 무시) + git worktree <repo>.worktrees/<topic> (feature/<topic>).
+# "불변"은 main docs/ 와 worktree 디렉토리 전체의 경로·종류·내용 해시 스냅샷 비교다.
+#   (A)  done 디렉토리 없음                                  → exit 3, worktree 유지, main 불변
+#   (B)  done 디렉토리는 있으나 비어 있음                      → exit 3, main 원본 불변
+#   (C)  done 파일 + worktree active/<topic> 파일              → exit 3, 파일 경로 stderr, 불변
+#   (D)  done 파일, 잔여 없음                                 → exit 0, main 에 done 복사, 원본 폐기, worktree 제거
+#   (E)  아카이브 없음 + --discard-unarchived                 → exit 0, worktree 제거, main 원본 불변,
+#                                                              sync-back·원본 폐기 줄 없음
+#   (F)  아카이브 없음 + --force                              → exit 3, worktree 유지
+#   (G)  아카이브 없음 + --keep-worktree                      → exit 0, worktree 유지
+#   (H)  done 파일 + 추적 파일 미커밋 수정                     → --force 없음: 비-0(3·4 아님), worktree 유지
+#                                                              --force 있음: exit 0, worktree 제거
+#   (I)  worktree active/<topic> 읽기 불가                     → exit 4 (플래그 없음·--discard-unarchived), 불변
+#   (J)  빈 done + main 원본 + --keep-worktree                 → exit 0, worktree 유지, main done 미생성, 원본 불변
+#   (K)  worktree done/<topic> 이 일반 파일                    → exit 4, `not a directory` (플래그 없음·--discard-unarchived)
+#   (N)  done 파일 + active 에 이름에 개행이 든 파일            → exit 3, %q 한 줄, 파일 수 1
+#   (O)  done 파일 + active 파일 + docs/_local/active 탐색 불가 → exit 4 (플래그 없음·--discard-unarchived), 불변
+#   (Q)  done 파일 + main backlog/<topic> 이 일반 파일         → exit 4 (--keep-original 없음·있음), main done 미생성
+#   (R)  Q + worktree active 파일                             → exit 4 (가드 거부보다 우선), 불변
+#   (T)  main docs/_local/done 이 worktree 안을 가리키는 링크  → exit 4, worktree 유지, 불변
+#   (U)  done + backlog b.md + active a.md                    → exit 3, 두 경로 stderr 에 각 1번, 불변
+#        U + --discard-unarchived                             → exit 0, 두 경로 stdout 에 각 1번, done 경로 없음
+#   (V)  done 없음 + backlog + active                         → exit 3, 조건 (a)·(b) 모두 보고, 두 경로 각 1번
+#   (W)  done + active 파일 + main 원본 + --keep-worktree      → exit 0, main done = 아카이브, 원본 폐기,
+#                                                              worktree·active 파일 보존
+#   (X)  main 이 worktree 안 디렉토리로 가는 링크               → exit 4, `destination inside worktree`, 불변
+#   (X2) X 에서 main 아래 docs 없음                            → exit 4, 같은 사유, docs 미생성
+#   (Y1) phys_dir 가 worktree 경로에서만 실패                  → exit 4, `cannot resolve physical path`, 불변
+#   (Y2) phys_dir 가 main 비교 대상에서만 실패                 → exit 4, 같은 사유, 불변
+# FAIL 이 하나라도 있으면 exit 1.
+
+set -uo pipefail
+
+# 상위 환경의 상태 파일 지정이 픽스처 판정을 바꾸지 않게 지운다.
+unset DEV_CONTEXT_PATH
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TEARDOWN="${TEARDOWN:-$SCRIPT_DIR/teardown.sh}"
+TOPIC="demo-topic"
+
+WORK="$(mktemp -d)"
+# I·O 시나리오가 제거한 권한을 되돌려야 지울 수 있다.
+trap 'chmod -R u+rwx "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
+FAILS=0
+
+pass() { printf 'PASS %s\n' "$1"; }
+fail() { printf 'FAIL %s\n' "$1"; FAILS=$((FAILS + 1)); }
+skip() { printf 'SKIP %s\n' "$1"; }
+
+# check <name> <command...> — 명령이 0으로 끝나면 PASS.
+check() {
+  local name="$1"; shift
+  if "$@"; then pass "$name"; else fail "$name"; fi
+}
+
+git_q() { git -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
+
+# new_case <name> — 픽스처 저장소 + worktree. REPO·WT·CASE 를 정한다.
+new_case() {
+  CASE="$WORK/$1"
+  REPO="$CASE/repo"
+  WT="$CASE/repo.worktrees/$TOPIC"
+  mkdir -p "$REPO"
+  git_q -C "$REPO" init -q -b main
+  git -C "$REPO" config user.name "teardown-test"
+  git -C "$REPO" config user.email "teardown-test@example.invalid"
+  # docs/_local 무시를 커밋해야 git worktree remove 가 그 안 파일로 거부하지 않는다.
+  printf 'docs/_local/\n' > "$REPO/.gitignore"
+  printf '# fixture\n' > "$REPO/README.md"
+  git -C "$REPO" add .gitignore README.md
+  git_q -C "$REPO" commit -q -m init
+  git_q -C "$REPO" worktree add -q "$WT" -b "feature/$TOPIC"
+}
+
+# put <file> [content] — 상위 디렉토리를 만들고 일반 파일을 쓴다.
+put() {
+  mkdir -p "$(dirname "$1")"
+  printf '%s\n' "${2:-content of $(basename "$1")}" > "$1"
+}
+
+wt_stage() { printf '%s/docs/_local/%s/%s' "$WT" "$1" "$TOPIC"; }
+main_stage() { printf '%s/docs/_local/%s/%s' "$REPO" "$1" "$TOPIC"; }
+
+# snap <dir> — 경로·종류·내용 해시 목록 (없으면 <absent>).
+snap() {
+  if [ ! -e "$1" ] && [ ! -L "$1" ]; then echo "<absent>"; return 0; fi
+  (
+    cd "$1" 2>/dev/null || { echo "<unreadable>"; exit 0; }
+    find . -print0 2>/dev/null | sort -z | while IFS= read -r -d '' f; do
+      if [ -L "$f" ]; then printf 'L %q %s\n' "$f" "$(readlink "$f")"
+      elif [ -d "$f" ]; then printf 'D %q\n' "$f"
+      else printf 'F %q %s\n' "$f" "$(shasum < "$f" 2>/dev/null | cut -d' ' -f1)"
+      fi
+    done
+  )
+}
+
+# take_snap <outdir> [main-docs-dir] [wt-dir] — 실행 전 스냅샷 저장.
+take_snap() {
+  local out="$1" mdocs="${2:-$REPO/docs}" wdir="${3:-$WT}"
+  mkdir -p "$out"
+  snap "$mdocs" > "$out/main.snap"
+  snap "$wdir" > "$out/wt.snap"
+}
+unchanged() {
+  local out="$1" mdocs="${2:-$REPO/docs}" wdir="${3:-$WT}"
+  [ "$(snap "$mdocs")" = "$(cat "$out/main.snap")" ] && [ "$(snap "$wdir")" = "$(cat "$out/wt.snap")" ]
+}
+
+# run_td <outdir> [args...] — stdout·stderr·종료 코드를 따로 저장한다.
+run_td() {
+  local out="$1"; shift
+  mkdir -p "$out"
+  bash "$TEARDOWN" "$TOPIC" --main "$REPO" "$@" >"$out/stdout" 2>"$out/stderr"
+  printf '%s\n' "$?" > "$out/rc"
+}
+
+rc_is() { [ "$(cat "$1/rc")" = "$2" ]; }
+rc_not() { [ "$(cat "$1/rc")" != "$2" ]; }
+stdout_has() { grep -qF -- "$2" "$1/stdout"; }
+stderr_has() { grep -qF -- "$2" "$1/stderr"; }
+stdout_count() { [ "$(grep -cF -- "$2" "$1/stdout")" = "$3" ]; }
+stderr_count() { [ "$(grep -cF -- "$2" "$1/stderr")" = "$3" ]; }
+exists() { [ -e "$1" ]; }
+absent() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
+same_tree() { diff -r "$1" "$2" >/dev/null 2>&1; }
+
+IS_ROOT=""
+[ "$(id -u)" = "0" ] && IS_ROOT=1
+
+# --- A: done 디렉토리 없음 ---
+new_case A
+put "$(main_stage backlog)/spec.md"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+check "A exit 3" rc_is "$CASE/r" 3
+check "A worktree kept" exists "$WT"
+check "A main and worktree unchanged" unchanged "$CASE/s"
+check "A stderr reports (a)" stderr_has "$CASE/r" "(a)"
+
+# --- B: done 디렉토리는 있으나 비어 있음 ---
+new_case B
+mkdir -p "$(wt_stage done)/empty-subdir"
+put "$(main_stage backlog)/spec.md"
+put "$(main_stage active)/plan.md"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+check "B exit 3" rc_is "$CASE/r" 3
+check "B main originals unchanged" unchanged "$CASE/s"
+
+# --- C: done 파일 + worktree active 파일 ---
+new_case C
+put "$(wt_stage done)/spec.md"
+put "$(wt_stage active)/plan.md"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+check "C exit 3" rc_is "$CASE/r" 3
+check "C stderr lists active file" stderr_has "$CASE/r" "$(wt_stage active)/plan.md"
+check "C main and worktree unchanged" unchanged "$CASE/s"
+
+# --- D: done 파일, 잔여 없음 ---
+new_case D
+put "$(wt_stage done)/spec.md"
+put "$(main_stage backlog)/spec.md"
+cp -R "$(wt_stage done)" "$CASE/archive"
+run_td "$CASE/r"
+check "D exit 0" rc_is "$CASE/r" 0
+check "D main done copied" same_tree "$(main_stage done)" "$CASE/archive"
+check "D main original purged" absent "$(main_stage backlog)"
+check "D worktree removed" absent "$WT"
+
+# --- E: 아카이브 없음 + --discard-unarchived ---
+new_case E
+put "$(wt_stage backlog)/b.md"
+put "$(wt_stage active)/a.md"
+put "$(main_stage backlog)/spec.md"
+take_snap "$CASE/s"
+run_td "$CASE/r" --discard-unarchived
+check "E exit 0" rc_is "$CASE/r" 0
+check "E worktree removed" absent "$WT"
+check "E main originals unchanged" eval '[ "$(snap "$REPO/docs")" = "$(cat "$CASE/s/main.snap")" ]'
+check "E no sync-back line" eval '[ "$(grep -c "synced back" "$CASE/r/stdout")" = 0 ]'
+check "E no purge line" eval '[ "$(grep -c "purged stale original" "$CASE/r/stdout")" = 0 ]'
+
+# --- F: 아카이브 없음 + --force ---
+new_case F
+put "$(wt_stage active)/a.md"
+take_snap "$CASE/s"
+run_td "$CASE/r" --force
+check "F exit 3 (--force does not bypass the guard)" rc_is "$CASE/r" 3
+check "F worktree kept" exists "$WT"
+check "F main and worktree unchanged" unchanged "$CASE/s"
+
+# --- G: 아카이브 없음 + --keep-worktree ---
+new_case G
+put "$(wt_stage active)/a.md"
+run_td "$CASE/r" --keep-worktree
+check "G exit 0" rc_is "$CASE/r" 0
+check "G worktree kept" exists "$(wt_stage active)/a.md"
+
+# --- H: done 파일 + 추적 파일 미커밋 수정 ---
+new_case H
+put "$(wt_stage done)/spec.md"
+cp -R "$(wt_stage done)" "$CASE/archive"
+printf 'changed\n' >> "$WT/README.md"
+run_td "$CASE/r1"
+check "H without --force: non-zero" rc_not "$CASE/r1" 0
+check "H without --force: not 3" rc_not "$CASE/r1" 3
+check "H without --force: not 4" rc_not "$CASE/r1" 4
+check "H without --force: worktree kept" exists "$WT"
+# spec §3 단계 4: git 제거 실패 전의 sync-back 은 되돌리지 않는다.
+check "H without --force: sync-back already done" exists "$(main_stage done)/spec.md"
+run_td "$CASE/r2" --force
+check "H with --force: exit 0" rc_is "$CASE/r2" 0
+check "H with --force: worktree removed" absent "$WT"
+check "H rerun does not nest the archive" absent "$(main_stage done)/$TOPIC"
+check "H rerun keeps the archive at the top level" same_tree "$(main_stage done)" "$CASE/archive"
+
+# --- I: worktree active/<topic> 읽기 불가 ---
+if [ -n "$IS_ROOT" ]; then
+  skip "I (running as root: permissions are not enforced)"
+else
+  new_case I
+  put "$(wt_stage done)/spec.md"
+  put "$(wt_stage active)/plan.md"
+  put "$(main_stage backlog)/spec.md"
+  chmod a-r "$(wt_stage active)"
+  take_snap "$CASE/s"
+  run_td "$CASE/r1"
+  run_td "$CASE/r2" --discard-unarchived
+  check "I exit 4" rc_is "$CASE/r1" 4
+  check "I --discard-unarchived exit 4" rc_is "$CASE/r2" 4
+  check "I main and worktree unchanged" unchanged "$CASE/s"
+  chmod u+rwx "$(wt_stage active)"
+fi
+
+# --- J: 빈 done + main 원본 + --keep-worktree ---
+new_case J
+mkdir -p "$(wt_stage done)"
+put "$(main_stage backlog)/spec.md"
+put "$(main_stage active)/plan.md"
+take_snap "$CASE/s"
+run_td "$CASE/r" --keep-worktree
+check "J exit 0" rc_is "$CASE/r" 0
+check "J worktree kept" exists "$WT"
+check "J main done not created" absent "$(main_stage done)"
+check "J main originals unchanged" eval '[ "$(snap "$REPO/docs")" = "$(cat "$CASE/s/main.snap")" ]'
+
+# --- K: worktree done/<topic> 이 일반 파일 ---
+new_case K
+mkdir -p "$WT/docs/_local/done"
+printf 'not a dir\n' > "$(wt_stage done)"
+take_snap "$CASE/s"
+run_td "$CASE/r1"
+run_td "$CASE/r2" --discard-unarchived
+check "K exit 4" rc_is "$CASE/r1" 4
+check "K stderr not a directory" stderr_has "$CASE/r1" "not a directory"
+check "K --discard-unarchived exit 4" rc_is "$CASE/r2" 4
+check "K main and worktree unchanged" unchanged "$CASE/s"
+
+# --- N: 이름에 개행이 든 파일 ---
+new_case N
+put "$(wt_stage done)/spec.md"
+NL_FILE="$(wt_stage active)/bad
+name.md"
+put "$NL_FILE"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+N_LINE="$(printf '  %q' "$NL_FILE")"
+check "N exit 3" rc_is "$CASE/r" 3
+check "N file listed as one %q line" eval '[ "$(grep -cxF -- "$N_LINE" "$CASE/r/stderr")" = 1 ]'
+check "N reports 1 file" stderr_has "$CASE/r" "1 regular file(s)"
+check "N main and worktree unchanged" unchanged "$CASE/s"
+
+# --- O: docs/_local/active 탐색 불가 ---
+if [ -n "$IS_ROOT" ]; then
+  skip "O (running as root: permissions are not enforced)"
+else
+  new_case O
+  put "$(wt_stage done)/spec.md"
+  put "$(wt_stage active)/plan.md"
+  chmod a-x "$WT/docs/_local/active"
+  take_snap "$CASE/s"
+  run_td "$CASE/r1"
+  run_td "$CASE/r2" --discard-unarchived
+  check "O exit 4" rc_is "$CASE/r1" 4
+  check "O --discard-unarchived exit 4" rc_is "$CASE/r2" 4
+  check "O main and worktree unchanged" unchanged "$CASE/s"
+  chmod u+rwx "$WT/docs/_local/active"
+fi
+
+# --- Q: main backlog/<topic> 이 일반 파일 ---
+new_case Q
+put "$(wt_stage done)/spec.md"
+mkdir -p "$REPO/docs/_local/backlog"
+printf 'file\n' > "$(main_stage backlog)"
+take_snap "$CASE/s"
+run_td "$CASE/r1"
+run_td "$CASE/r2" --keep-original
+check "Q exit 4" rc_is "$CASE/r1" 4
+check "Q --keep-original exit 4" rc_is "$CASE/r2" 4
+check "Q main done not created" absent "$(main_stage done)"
+check "Q main and worktree unchanged" unchanged "$CASE/s"
+
+# --- R: Q + worktree active 파일 (판정 불가가 가드 거부보다 우선) ---
+new_case R
+put "$(wt_stage done)/spec.md"
+put "$(wt_stage active)/plan.md"
+mkdir -p "$REPO/docs/_local/backlog"
+printf 'file\n' > "$(main_stage backlog)"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+check "R exit 4" rc_is "$CASE/r" 4
+check "R main and worktree unchanged" unchanged "$CASE/s"
+
+# --- T: main docs/_local/done 이 worktree 안 디렉토리로 가는 링크 ---
+new_case T
+put "$(wt_stage done)/spec.md"
+mkdir -p "$WT/linked-done" "$REPO/docs/_local"
+ln -s "$WT/linked-done" "$REPO/docs/_local/done"
+put "$(main_stage backlog)/spec.md"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+check "T exit 4" rc_is "$CASE/r" 4
+check "T worktree kept" exists "$WT"
+check "T main and worktree unchanged" unchanged "$CASE/s"
+
+# --- U: done + backlog + active (가드 거부 목록) ---
+new_case U
+put "$(wt_stage done)/d.md"
+put "$(wt_stage backlog)/b.md"
+put "$(wt_stage active)/a.md"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+check "U exit 3" rc_is "$CASE/r" 3
+check "U backlog file listed once" stderr_count "$CASE/r" "$(wt_stage backlog)/b.md" 1
+check "U active file listed once" stderr_count "$CASE/r" "$(wt_stage active)/a.md" 1
+check "U main and worktree unchanged" unchanged "$CASE/s"
+
+# --- U 우회: --discard-unarchived ---
+run_td "$CASE/rb" --discard-unarchived
+check "U bypass exit 0" rc_is "$CASE/rb" 0
+check "U bypass backlog file listed once" stdout_count "$CASE/rb" "$(wt_stage backlog)/b.md" 1
+check "U bypass active file listed once" stdout_count "$CASE/rb" "$(wt_stage active)/a.md" 1
+check "U bypass done file not listed" stdout_count "$CASE/rb" "$(wt_stage done)/d.md" 0
+check "U bypass worktree removed" absent "$WT"
+
+# --- V: done 없음 + backlog + active (두 조건 동시) ---
+new_case V
+put "$(wt_stage backlog)/b.md"
+put "$(wt_stage active)/a.md"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+check "V exit 3" rc_is "$CASE/r" 3
+check "V reports (a)" stderr_has "$CASE/r" "(a) no done archive"
+check "V reports (b)" stderr_has "$CASE/r" "(b) unarchived artifacts remain"
+check "V backlog file listed once" stderr_count "$CASE/r" "$(wt_stage backlog)/b.md" 1
+check "V active file listed once" stderr_count "$CASE/r" "$(wt_stage active)/a.md" 1
+check "V main and worktree unchanged" unchanged "$CASE/s"
+
+# --- W: --keep-worktree 단독 ---
+new_case W
+put "$(wt_stage done)/spec.md"
+put "$(wt_stage active)/plan.md"
+put "$(main_stage backlog)/spec.md"
+run_td "$CASE/r" --keep-worktree
+check "W exit 0" rc_is "$CASE/r" 0
+check "W main done matches archive" same_tree "$(main_stage done)" "$(wt_stage done)"
+check "W main original purged" absent "$(main_stage backlog)"
+check "W worktree kept" exists "$WT"
+check "W worktree active file kept" exists "$(wt_stage active)/plan.md"
+
+# --- X: main 이 worktree 안 디렉토리로 가는 링크 (물리 경로 비교) ---
+new_case X
+INNER="$WT/inner"
+put "$INNER/docs/_local/backlog/$TOPIC/spec.md"
+put "$(wt_stage done)/spec.md"
+LDIR="$CASE/l"
+mkdir -p "$LDIR/main.worktrees"
+ln -s "$INNER" "$LDIR/main"
+ln -s "$WT" "$LDIR/main.worktrees/$TOPIC"
+take_snap "$CASE/s" "$LDIR/main/docs" "$WT"
+mkdir -p "$CASE/r"
+bash "$TEARDOWN" "$TOPIC" --main "$LDIR/main" >"$CASE/r/stdout" 2>"$CASE/r/stderr"; printf '%s\n' "$?" > "$CASE/r/rc"
+check "X exit 4" rc_is "$CASE/r" 4
+check "X stderr destination inside worktree" stderr_has "$CASE/r" "destination inside worktree"
+check "X stderr names the path" stderr_has "$CASE/r" "$LDIR/main/docs/_local"
+check "X main and worktree unchanged" unchanged "$CASE/s" "$LDIR/main/docs" "$WT"
+
+# --- X2: X 에서 main 아래 docs 없음 (가장 깊은 기존 상위로 비교) ---
+new_case X2
+INNER="$WT/inner"
+mkdir -p "$INNER"
+put "$(wt_stage done)/spec.md"
+LDIR="$CASE/l"
+mkdir -p "$LDIR/main.worktrees"
+ln -s "$INNER" "$LDIR/main"
+ln -s "$WT" "$LDIR/main.worktrees/$TOPIC"
+take_snap "$CASE/s" "$LDIR/main/docs" "$WT"
+mkdir -p "$CASE/r"
+bash "$TEARDOWN" "$TOPIC" --main "$LDIR/main" >"$CASE/r/stdout" 2>"$CASE/r/stderr"; printf '%s\n' "$?" > "$CASE/r/rc"
+check "X2 exit 4" rc_is "$CASE/r" 4
+check "X2 stderr destination inside worktree" stderr_has "$CASE/r" "destination inside worktree"
+check "X2 stderr names the path" stderr_has "$CASE/r" "$LDIR/main"
+check "X2 inner docs not created" absent "$INNER/docs"
+check "X2 main and worktree unchanged" unchanged "$CASE/s" "$LDIR/main/docs" "$WT"
+
+# --- Y1·Y2: 물리 경로 해석 실패 (source 후 phys_dir 재정의) ---
+# run_sourced <outdir> <mode> — mode=wt 이면 worktree 경로에서만, main 이면 그 밖의 경로에서만 실패.
+run_sourced() {
+  local out="$1" mode="$2"
+  mkdir -p "$out"
+  (
+    Y_WT="$WT"
+    # shellcheck disable=SC1090
+    source "$TEARDOWN"
+    phys_dir() {
+      if [ "$mode" = "wt" ] && [ "$1" = "$Y_WT" ]; then return 1; fi
+      if [ "$mode" = "main" ] && [ "$1" != "$Y_WT" ]; then return 1; fi
+      (cd -P -- "$1" && pwd -P)
+    }
+    main "$TOPIC" --main "$REPO"
+  ) >"$out/stdout" 2>"$out/stderr"
+  printf '%s\n' "$?" > "$out/rc"
+}
+for Y in Y1 Y2; do
+  new_case "$Y"
+  put "$(wt_stage done)/spec.md"
+  put "$(main_stage backlog)/spec.md"
+  take_snap "$CASE/s"
+  if [ "$Y" = Y1 ]; then run_sourced "$CASE/r" wt; FAILED_PATH="$WT"
+  else run_sourced "$CASE/r" main; FAILED_PATH="$REPO/docs/_local"; fi
+  check "$Y exit 4" rc_is "$CASE/r" 4
+  check "$Y stderr cannot resolve physical path" stderr_has "$CASE/r" "cannot resolve physical path"
+  check "$Y stderr names the failed path" stderr_has "$CASE/r" "$FAILED_PATH"
+  check "$Y main done not created" absent "$(main_stage done)"
+  check "$Y main and worktree unchanged" unchanged "$CASE/s"
+done
+
+if [ "$FAILS" -gt 0 ]; then
+  printf '%s failure(s)\n' "$FAILS"
+  exit 1
+fi
+printf 'all teardown scenarios passed\n'

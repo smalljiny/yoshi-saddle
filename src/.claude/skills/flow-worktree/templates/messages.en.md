@@ -42,10 +42,12 @@ No worktree: {wt} (already removed, or the topic name is wrong)
 ## NOT_DONE_YET
 
 ```text
-/flow-done has not run yet (no done archive).
-Removing the worktree would lose its active artifacts.
+The topic is not archived yet, so the worktree was not removed:
+  (a) the done archive is missing or has no files, or
+  (b) the done archive exists but files remain in the worktree's backlog or active folder.
+Removing the worktree would lose those artifacts.
 Finish /flow-pr → /flow-done in the worktree session first,
-or add --force to discard them.
+or add --discard-unarchived to discard them.
 ```
 
 ## NOT_MERGED_WARN
