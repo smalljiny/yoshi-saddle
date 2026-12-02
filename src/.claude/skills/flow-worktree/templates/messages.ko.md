@@ -62,8 +62,9 @@ PR 머지 후 git branch -d feature/{topic} 로 별도 삭제하세요.
 
 ```text
 teardown 완료: {topic}
-  문서 sync-back: docs/_local/done/{topic}/ → main
-  원본 폐기: docs/_local/{backlog,active}/{topic} {originals}
+  문서 sync-back: docs/_local/done/{topic}/ → main {sync_state}
+  미아카이브 파일 폐기: {discard_state}
+  원본: docs/_local/{backlog,active}/{topic} {originals}
   docs/specs·코드: PR 머지 경로로 이관 (브랜치 머지 상태: {merge_state})
   worktree 제거: {wt}
   브랜치 feature/{topic}: {branch_state}
@@ -80,6 +81,42 @@ teardown 완료: {topic}
 
 ```text
 보존됨(--keep-original)
+```
+
+## SYNC_DONE
+
+```text
+완료
+```
+
+## SYNC_SKIPPED
+
+```text
+건너뜀(done 아카이브에 파일 없음)
+```
+
+## ORIGINALS_ABSENT
+
+```text
+폐기할 원본 없음(main 에 원본 없음)
+```
+
+## ORIGINALS_UNTOUCHED
+
+```text
+손대지 않음(sync-back 안 함)
+```
+
+## DISCARD_NONE
+
+```text
+없음
+```
+
+## DISCARD_COUNT
+
+```text
+{count}개 폐기됨(--discard-unarchived)
 ```
 
 ## MERGE_MERGED

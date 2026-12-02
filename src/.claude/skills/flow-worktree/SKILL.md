@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 name: flow-worktree
 description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session (start), or sync-back documents and remove the worktree (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, completion gate, and main dev-context reconciliation.
 origin: harness
@@ -272,9 +272,27 @@ cmux close-surface --workspace "${CMUX_WORKSPACE_ID}" --surface <ref>
 
 ### T8. 보고
 
-T4 의 종료 코드가 `0` 일 때만 이 단계에 온다. 플래그 유무와 관계없이 이 단계는 {{msg:TEARDOWN_DONE}}을 출력하지 않는다. 대신 T4 블록이 출력한 스크립트 표준 출력을 그대로 보여 준 뒤, T3·T5·T6 결과를 알린다: T3 결과에 따라 {{msg:MERGE_MERGED}} 또는 {{msg:MERGE_NOT_MERGED}}, T5 결과에 따라 {{msg:BRANCH_DELETED}} 또는 {{msg:BRANCH_KEPT}}, T6 결과에 따라 {{msg:CONTEXT_REMOVED}} 또는 {{msg:CONTEXT_NOT_APPLICABLE}}을 출력한다.
+T4 의 종료 코드가 `0` 일 때만 이 단계에 온다. T4 블록이 출력한 스크립트 표준 출력(`=== teardown stdout ===` 과 `=== teardown stderr ===` 사이)의 마지막 줄을 읽는다. 유효한 결과 줄은 정규식 `^\[result\] synced=(yes|no) originals=(purged|kept|absent|untouched) discarded=[0-9]+$` 에 맞는 줄이다. 첫 일치 행을 적용한다:
 
-sync-back·원본 폐기 여부는 플래그나 가정으로 보고하지 않는다 — {{msg:ORIGINALS_PURGED}}·{{msg:ORIGINALS_KEPT}}를 `--keep-original` 여부로 고르지 않는다. 스크립트 표준 출력의 `[1]`·`[1b]`·`[discard]`·`[2]` 줄이 실제 결과다.
+| 마지막 줄 | 동작 |
+|---|---|
+| 유효한 결과 줄 | {{msg:TEARDOWN_DONE}}을 출력하고 아래 값을 채운다 |
+| 결과 줄이 아니거나 정규식에 맞지 않음 | {{msg:TEARDOWN_DONE}}을 출력하지 않고 값을 추정하지 않는다. 스크립트 표준 출력을 그대로 보여 준 뒤, T3·T5·T6 결과를 아래 `{merge_state}`·`{branch_state}`·`{context_state}` 값 메시지로 알린다 |
+
+`TEARDOWN_DONE` 의 값:
+
+- `{topic}`: 호출 대상 토픽.
+- `{wt}`: T1 에서 정한 `$WT`.
+- `{merge_state}`: T3 결과에 따라 {{msg:MERGE_MERGED}} 또는 {{msg:MERGE_NOT_MERGED}}.
+- `{branch_state}`: T5 결과에 따라 {{msg:BRANCH_DELETED}} 또는 {{msg:BRANCH_KEPT}}.
+- `{context_state}`: T6 결과에 따라 {{msg:CONTEXT_REMOVED}} 또는 {{msg:CONTEXT_NOT_APPLICABLE}}.
+- `{sync_state}`: 결과 줄 `synced=yes` → {{msg:SYNC_DONE}}, `synced=no` → {{msg:SYNC_SKIPPED}}.
+- `{originals}`: 결과 줄 `originals=purged` → {{msg:ORIGINALS_PURGED}}, `kept` → {{msg:ORIGINALS_KEPT}}, `absent` → {{msg:ORIGINALS_ABSENT}}, `untouched` → {{msg:ORIGINALS_UNTOUCHED}}.
+- `{discard_state}`: 결과 줄 `discarded` 값을 정수로 해석해 0 이면 {{msg:DISCARD_NONE}}, 1 이상이면 {{msg:DISCARD_COUNT}} (`{count}` 는 그 정수).
+
+`discarded` 가 1 이상이면 `TEARDOWN_DONE` 뒤에 스크립트 표준 출력의 `[discard]` 줄과 그 아래 파일 목록 줄을 그대로 보여 준다(버린 파일을 사용자가 확인할 수 있게).
+
+결과 줄은 `{sync_state}`·`{originals}`·`{discard_state}` 만 정한다. 이 세 값을 플래그(`--keep-original` 등)나 가정으로 정하지 않는다.
 
 ## Operating Rule
 

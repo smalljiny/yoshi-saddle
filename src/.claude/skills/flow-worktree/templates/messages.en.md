@@ -62,7 +62,8 @@ After the PR is merged, delete it separately with git branch -d feature/{topic}.
 
 ```text
 teardown complete: {topic}
-  Docs sync-back: docs/_local/done/{topic}/ → main
+  Docs sync-back: docs/_local/done/{topic}/ → main {sync_state}
+  Unarchived files discarded: {discard_state}
   Originals: docs/_local/{backlog,active}/{topic} {originals}
   docs/specs and code: moved through the PR merge (branch merge state: {merge_state})
   Worktree removed: {wt}
@@ -80,6 +81,42 @@ purged
 
 ```text
 kept (--keep-original)
+```
+
+## SYNC_DONE
+
+```text
+done
+```
+
+## SYNC_SKIPPED
+
+```text
+skipped (no files in the done archive)
+```
+
+## ORIGINALS_ABSENT
+
+```text
+none to purge (no originals in main)
+```
+
+## ORIGINALS_UNTOUCHED
+
+```text
+untouched (no sync-back)
+```
+
+## DISCARD_NONE
+
+```text
+none
+```
+
+## DISCARD_COUNT
+
+```text
+{count} file(s) discarded (--discard-unarchived)
 ```
 
 ## MERGE_MERGED
