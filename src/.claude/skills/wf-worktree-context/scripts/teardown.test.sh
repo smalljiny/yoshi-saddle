@@ -774,6 +774,87 @@ else
   check "Z17 one line for the non-writable directory" stderr_count "$CASE/r" "not writable" 1
 fi
 
+# --- Z18: 사전 검사 뒤 main 에 다른 내용 파일이 생김 (복사 후 검증으로 제거 전에 멈춘다) ---
+new_case Z18
+put "$(wt_stage done)/a.md" "worktree archive"
+put "$(main_stage active)/spec.md"
+(
+  Z_MAIN_FILE="$(main_stage done)/a.md"
+  # shellcheck disable=SC1090
+  source "$TEARDOWN"
+  eval "orig_$(declare -f check_conflicts)"
+  check_conflicts() {
+    orig_check_conflicts
+    mkdir -p "$(dirname "$Z_MAIN_FILE")"
+    printf 'raced\n' > "$Z_MAIN_FILE"
+  }
+  main "$TOPIC" --main "$REPO"
+) >"$CASE/stdout" 2>"$CASE/stderr"
+printf '%s\n' "$?" > "$CASE/rc"
+check "Z18 exit 1" rc_is "$CASE" 1
+check "Z18 stderr says verification failed" stderr_has "$CASE" "verification failed"
+check "Z18 worktree archive kept" exists "$(wt_stage done)/a.md"
+check "Z18 main original kept" exists "$(main_stage active)/spec.md"
+check "Z18 raced main file kept" eval '[ "$(cat "$(main_stage done)/a.md")" = raced ]'
+check "Z18 no result line" eval '[ "$(grep -c "^\[result\] " "$CASE/stdout")" = 0 ]'
+
+# --- Z19: 링크 대상 끝의 개행을 보존한다 ---
+new_case Z19
+put "$(wt_stage done)/notes.md" "plain"
+put "$(wt_stage done)/notes.md
+" "with newline"
+ln -s "notes.md
+" "$(wt_stage done)/x.md"
+run_td "$CASE/r1" --keep-worktree
+check "Z19 first run exit 0" rc_is "$CASE/r1" 0
+check "Z19 copied link keeps the trailing newline" eval '[ "$(readlink -n "$(main_stage done)/x.md"; printf x)" = "$(readlink -n "$(wt_stage done)/x.md"; printf x)" ]'
+run_td "$CASE/r2" --keep-worktree
+check "Z19 rerun exit 0" rc_is "$CASE/r2" 0
+rm "$(main_stage done)/x.md"
+ln -s notes.md "$(main_stage done)/x.md"
+run_td "$CASE/r3" --keep-worktree
+check "Z19 target without the newline is a conflict" rc_is "$CASE/r3" 5
+
+# --- Z20: worktree done/ 탐색 불가 (읽기만 가능) → 판정 불가 ---
+if [ -n "$IS_ROOT" ]; then
+  skip "Z20 (root ignores permissions)"
+else
+  new_case Z20
+  put "$(wt_stage done)/a.md"
+  put "$(main_stage active)/spec.md"
+  chmod 644 "$WT/docs/_local/done"
+  take_snap "$CASE/s"
+  run_td "$CASE/r1"
+  run_td "$CASE/r2" --discard-unarchived --keep-worktree
+  check "Z20 default exit 4" rc_is "$CASE/r1" 4
+  check "Z20 --discard-unarchived --keep-worktree exit 4" rc_is "$CASE/r2" 4
+  check "Z20 main and worktree unchanged" unchanged "$CASE/s"
+  chmod 755 "$WT/docs/_local/done"
+fi
+
+# --- Z21: 새 항목 생성은 기존 이름(디렉토리·링크·끊긴 링크)을 따라가지 않고 실패한다 ---
+Z21="$WORK/Z21"
+mkdir -p "$Z21/out" "$Z21/d"
+printf 'src\n' > "$Z21/src"
+chmod 640 "$Z21/src"
+ln -s "$Z21/out" "$Z21/lnk"
+ln -s "$Z21/out/created" "$Z21/dang"
+z21() {
+  ( source "$TEARDOWN"; "$@" ) >/dev/null 2>&1
+}
+check "Z21 file into existing dir fails" eval '! z21 create_file "$Z21/src" "$Z21/d"'
+check "Z21 nothing written inside the dir" absent "$Z21/d/src"
+check "Z21 file onto link to dir fails" eval '! z21 create_file "$Z21/src" "$Z21/lnk"'
+check "Z21 file onto dangling link fails" eval '! z21 create_file "$Z21/src" "$Z21/dang"'
+check "Z21 nothing written outside" eval '[ -z "$(ls -A "$Z21/out")" ]'
+check "Z21 link onto existing dir fails" eval '! z21 create_link "t" "$Z21/d"'
+check "Z21 nothing created inside the dir by link" absent "$Z21/d/t"
+check "Z21 new file created" eval 'z21 create_file "$Z21/src" "$Z21/new" && cmp -s "$Z21/src" "$Z21/new"'
+check "Z21 new file keeps the mode" eval '[ "$(stat -f %Lp "$Z21/new")" = 640 ]'
+check "Z21 new link keeps a trailing newline" eval 'z21 create_link "t
+" "$Z21/newlink" && [ "$(readlink -n "$Z21/newlink"; printf x)" = "t
+x" ]'
+
 # --- Z4: 파일 계수가 로케일에 의존하지 않는다 (LC_ALL=C) ---
 check "Z4 NUL count uses LC_ALL=C" grep -qF "LC_ALL=C tr -cd" "$TEARDOWN"
 

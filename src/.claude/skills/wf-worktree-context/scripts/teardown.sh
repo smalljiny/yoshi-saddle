@@ -25,7 +25,7 @@
 #
 # 종료 코드 (exit code):
 #   0  성공
-#   1  worktree 없음, 또는 cp·rm·git worktree remove 실패
+#   1  worktree 없음, sync-back 복사·검증 실패(main 원본과 worktree 는 남는다), 또는 rm·git worktree remove 실패
 #   2  사용법 오류
 #   3  아카이브 가드 거부 — main 과 worktree 를 바꾸지 않았다
 #   4  판정 불가 (토픽 경로 유형 오류·상위 경로 조회 불가·탐색 실패·목적지가 worktree 안) —
@@ -98,7 +98,9 @@ scan_archives() {
   judge_path "$d" "$WT/docs" "$WT/docs/_local"
   if [ "$JUDGE" != "dir" ]; then return 0; fi
   # 타임스탬프 아카이브는 열거로만 찾는다 — 읽을 수 없으면 놓친 채 진행하지 않는다.
-  if [ ! -r "$d" ]; then note_undecidable "$d" "cannot list (directory is not readable)"; return 0; fi
+  if [ ! -r "$d" ] || [ ! -x "$d" ]; then
+    note_undecidable "$d" "cannot list (directory is not readable or not searchable)"; return 0
+  fi
   for p in "$d/$TOPIC" "$d/$TOPIC"-*; do
     name="${p##*/}"
     if [ "$name" != "$TOPIC" ]; then
@@ -125,6 +127,26 @@ scan_archives() {
 # note_conflict <path> <reason>
 note_conflict() {
   CONFLICTS="${CONFLICTS}$(printf '  %q: %s' "$1" "$2")"$'\n'
+}
+
+# link_target <link> — 링크 대상을 원문 그대로 LINK_TARGET 에 넣는다 (명령 치환이 끝의 개행을 지우지 않게).
+link_target() {
+  LINK_TARGET="$(readlink -n "$1"; printf x)"
+  LINK_TARGET="${LINK_TARGET%x}"
+}
+
+# same_entry <src> <dest> — 복사 결과가 원본과 같은 항목인지 (디렉토리·같은 내용 일반 파일·같은 대상 링크).
+same_entry() {
+  local a
+  if [ -L "$1" ]; then
+    [ -L "$2" ] || return 1
+    link_target "$1"; a="$LINK_TARGET"; link_target "$2"
+    [ "$a" = "$LINK_TARGET" ]
+  elif [ -d "$1" ]; then
+    [ ! -L "$2" ] && [ -d "$2" ]
+  else
+    [ ! -L "$2" ] && [ -f "$2" ] && cmp -s "$1" "$2"
+  fi
 }
 
 # need_writable <dest> — 새로 만들 <dest> 의 가장 가까운 기존 상위가 쓸 수 있는 실디렉토리인지 본다.
@@ -173,7 +195,7 @@ check_conflicts() {
       continue
     fi
     if [ -L "$e" ]; then
-      if [ ! -L "$dest" ] || [ "$(readlink "$dest")" != "$(readlink "$e")" ]; then
+      if ! same_entry "$e" "$dest"; then
         note_conflict "$dest" "exists and is not the same symbolic link"
       fi
     elif [ -d "$e" ]; then
@@ -195,19 +217,74 @@ check_conflicts() {
   done < "$LIST_ENTRIES"
 }
 
-# copy_archives — 판정한 항목 목록대로 복사한다. 이미 같은 항목(단계 2b 가 확인)은 건너뛴다.
+# create_file <src> <dest> — <dest> 를 새로 만들어 <src> 내용과 모드를 쓴다. 이름이 이미 있으면
+# (파일·디렉토리·링크·끊긴 링크 무엇이든) 따라가지 않고 실패한다 (O_CREAT|O_EXCL|O_NOFOLLOW).
+create_file() {
+  perl -e '
+    use strict; use warnings; use Fcntl;
+    my ($src, $dest) = @ARGV;
+    open(my $in, "<:raw", $src) or exit 1;
+    my $mode = (stat($in))[2] & 07777;
+    sysopen(my $out, $dest, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, $mode) or exit 1;
+    binmode $out;
+    my $buf;
+    while (1) {
+      my $n = sysread($in, $buf, 65536);
+      exit 1 unless defined $n;
+      last if $n == 0;
+      my $off = 0;
+      while ($off < $n) {
+        my $w = syswrite($out, $buf, $n - $off, $off);
+        exit 1 unless defined $w;
+        $off += $w;
+      }
+    }
+    close($out) or exit 1;
+    chmod($mode, $dest) or exit 1;
+  ' "$1" "$2"
+}
+
+# create_link <target> <dest> — 대상 원문 그대로 링크 <dest> 를 새로 만든다. 이름이 이미 있으면 실패한다.
+create_link() {
+  perl -e 'symlink($ARGV[0], $ARGV[1]) or exit 1' "$1" "$2"
+}
+
+# copy_archives — 판정한 항목 목록대로 복사한다. 이미 있는 항목은 건너뛰고(단계 2b 가 같음을 확인),
+# 새 항목은 이름이 이미 있으면 실패하는 방식으로 만든다 — 그사이 생긴 main 항목을 덮거나
+# 그 항목(디렉토리·링크)을 따라 다른 곳에 쓰지 않는다.
 # 새 디렉토리는 기본 모드(umask)로 만든다 — 원본 디렉토리 모드는 옮기지 않는다.
 copy_archives() {
-  local wroot="$WT/docs/_local/done" mroot="$MAIN/docs/_local/done" e dest
+  local wroot="$WT/docs/_local/done" mroot="$MAIN/docs/_local/done" e dest ok
   mkdir -p "$mroot"
   while IFS= read -r -d '' e; do
     dest="$mroot/${e#"$wroot"/}"
     if [ -e "$dest" ] || [ -L "$dest" ]; then continue; fi
-    if [ -L "$e" ]; then ln -s "$(readlink "$e")" "$dest"
-    elif [ -d "$e" ]; then mkdir "$dest"
-    else cp "$e" "$dest"
+    ok=1
+    if [ -L "$e" ]; then link_target "$e"; create_link "$LINK_TARGET" "$dest" 2>/dev/null || ok=""
+    elif [ -d "$e" ]; then mkdir "$dest" 2>/dev/null || ok=""
+    else create_file "$e" "$dest" 2>/dev/null || ok=""
+    fi
+    if [ -z "$ok" ]; then
+      printf 'sync-back failed: cannot create %q (it may have appeared after the check); main originals and the worktree were kept (exit 1)\n' "$dest" >&2
+      exit 1
     fi
   done < "$LIST_ENTRIES"
+}
+
+# verify_archives — 원본 폐기·제거 전에 main 의 모든 복사 결과가 원본과 같은지 다시 본다.
+verify_archives() {
+  local wroot="$WT/docs/_local/done" mroot="$MAIN/docs/_local/done" e dest bad=""
+  while IFS= read -r -d '' e; do
+    dest="$mroot/${e#"$wroot"/}"
+    if ! same_entry "$e" "$dest"; then bad="${bad}$(printf '  %q' "$dest")"$'\n'; fi
+  done < "$LIST_ENTRIES"
+  if [ -n "$bad" ]; then
+    {
+      echo "sync-back verification failed: these main entries do not match the worktree archive; main originals and the worktree were kept (exit 1):"
+      printf '%s' "$bad"
+    } >&2
+    exit 1
+  fi
 }
 
 # print_list <list-file> — NUL 목록을 한 항목 한 줄(%q)로 출력한다.
@@ -370,6 +447,7 @@ main() {
     # 아카이브마다 main 의 같은 이름 디렉토리로 병합 복사한다. 단계 2b 가 충돌을 막았으므로
     # 이미 있는 항목은 같은 항목이고 다시 쓰지 않는다 (재실행·읽기 전용 파일 안전).
     copy_archives
+    verify_archives
     for name in "${ARCHIVES[@]}"; do
       echo "[1] synced back: docs/_local/done/$name → main"
     done
