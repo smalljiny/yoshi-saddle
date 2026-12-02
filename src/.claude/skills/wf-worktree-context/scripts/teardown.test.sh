@@ -101,6 +101,7 @@ snap() {
     find . -print0 2>/dev/null | sort -z | while IFS= read -r -d '' f; do
       if [ -L "$f" ]; then printf 'L %q %s\n' "$f" "$(readlink "$f")"
       elif [ -d "$f" ]; then printf 'D %q\n' "$f"
+      elif [ ! -f "$f" ]; then printf 'S %q\n' "$f"
       else printf 'F %q %s\n' "$f" "$(shasum < "$f" 2>/dev/null | cut -d' ' -f1)"
       fi
     done
@@ -652,6 +653,125 @@ else
   chmod 644 "$(main_stage done)/a.md"
   check "Z9 exit 5" rc_is "$CASE/r" 5
   check "Z9 stderr says cannot compare" stderr_has "$CASE/r" "cannot compare"
+fi
+
+# --- Z10: worktree done/ 를 열거할 수 없음 (탐색만 가능) → 판정 불가 ---
+if [ -n "$IS_ROOT" ]; then
+  skip "Z10 (root ignores permissions)"
+else
+  new_case Z10
+  put "$(wt_stage done)/a.md"
+  put "$WT/docs/_local/done/$TS_ARCHIVE/b.md"
+  put "$(main_stage active)/spec.md"
+  chmod 311 "$WT/docs/_local/done"
+  take_snap "$CASE/s"
+  run_td "$CASE/r"
+  check "Z10 exit 4" rc_is "$CASE/r" 4
+  check "Z10 stderr says cannot list" stderr_has "$CASE/r" "cannot list"
+  check "Z10 main and worktree unchanged" unchanged "$CASE/s"
+  check "Z10 main original kept" exists "$(main_stage active)/spec.md"
+  chmod 755 "$WT/docs/_local/done"
+fi
+
+# --- Z11: 링크가 든 아카이브 재실행 (같은 링크는 충돌 아님) ---
+new_case Z11
+put "$(wt_stage done)/real.md"
+ln -s real.md "$(wt_stage done)/x.md"
+run_td "$CASE/r1" --keep-worktree
+run_td "$CASE/r2" --keep-worktree
+check "Z11 first run exit 0" rc_is "$CASE/r1" 0
+check "Z11 rerun exit 0" rc_is "$CASE/r2" 0
+check "Z11 main link copied as a link" eval '[ -L "$(main_stage done)/x.md" ] && [ "$(readlink "$(main_stage done)/x.md")" = real.md ]'
+ln -sf other.md "$(main_stage done)/x.md"
+run_td "$CASE/r3" --keep-worktree
+check "Z11 different link target is a conflict" rc_is "$CASE/r3" 5
+
+# --- Z12: 읽기 전용 파일 재실행 (같은 파일은 다시 쓰지 않는다) ---
+new_case Z12
+put "$(wt_stage done)/ro.md"
+chmod 444 "$(wt_stage done)/ro.md"
+run_td "$CASE/r1" --keep-worktree
+run_td "$CASE/r2"
+check "Z12 first run exit 0" rc_is "$CASE/r1" 0
+check "Z12 rerun exit 0" rc_is "$CASE/r2" 0
+check "Z12 worktree removed" absent "$WT"
+
+# --- Z13: main 아카이브 디렉토리에 쓸 수 없음 ---
+if [ -n "$IS_ROOT" ]; then
+  skip "Z13 (root ignores permissions)"
+else
+  new_case Z13
+  put "$(wt_stage done)/a.md" "same"
+  put "$(main_stage done)/a.md" "same"
+  chmod 555 "$(main_stage done)"
+  run_td "$CASE/r1" --keep-worktree
+  check "Z13 nothing to write: exit 0" rc_is "$CASE/r1" 0
+  put "$(wt_stage done)/new.md"
+  take_snap "$CASE/s"
+  run_td "$CASE/r2" --keep-worktree
+  check "Z13 new file into read-only dir: exit 5" rc_is "$CASE/r2" 5
+  check "Z13 stderr says not writable" stderr_has "$CASE/r2" "not writable"
+  check "Z13 main and worktree unchanged" unchanged "$CASE/s"
+  chmod 755 "$(main_stage done)"
+fi
+
+# --- Z14: 아카이브의 특수 파일 (지원하지 않음 — 첫 실행부터 거부) ---
+new_case Z14
+put "$(wt_stage done)/a.md"
+mkfifo "$(wt_stage done)/ff"
+take_snap "$CASE/s"
+run_td "$CASE/r" --keep-worktree
+check "Z14 exit 5" rc_is "$CASE/r" 5
+check "Z14 stderr says not supported" stderr_has "$CASE/r" "not supported"
+check "Z14 main and worktree unchanged" unchanged "$CASE/s"
+
+# --- Z15: 읽을 수 없는 worktree 아카이브 파일 (복사 전에 거부) ---
+if [ -n "$IS_ROOT" ]; then
+  skip "Z15 (root ignores permissions)"
+else
+  new_case Z15
+  put "$(wt_stage done)/a.md"
+  put "$(wt_stage done)/b.md"
+  chmod 000 "$(wt_stage done)/b.md"
+  take_snap "$CASE/s"
+  run_td "$CASE/r"
+  check "Z15 exit 5" rc_is "$CASE/r" 5
+  check "Z15 stderr says not readable" stderr_has "$CASE/r" "not readable"
+  check "Z15 main done not created" absent "$(main_stage done)"
+  check "Z15 main and worktree unchanged" unchanged "$CASE/s"
+  chmod 644 "$(wt_stage done)/b.md"
+fi
+
+# --- Z16: main done/ 없음 + 그 상위에 쓸 수 없음 ---
+if [ -n "$IS_ROOT" ]; then
+  skip "Z16 (root ignores permissions)"
+else
+  new_case Z16
+  put "$(wt_stage done)/a.md"
+  put "$(main_stage backlog)/spec.md"
+  chmod 555 "$REPO/docs/_local"
+  take_snap "$CASE/s"
+  run_td "$CASE/r"
+  check "Z16 exit 5" rc_is "$CASE/r" 5
+  check "Z16 stderr names the non-writable ancestor" stderr_has "$CASE/r" "$REPO/docs/_local"
+  check "Z16 main and worktree unchanged" unchanged "$CASE/s"
+  chmod 755 "$REPO/docs/_local"
+fi
+
+# --- Z17: 쓸 수 없는 상위는 한 줄만 보고 ---
+if [ -n "$IS_ROOT" ]; then
+  skip "Z17 (root ignores permissions)"
+else
+  new_case Z17
+  put "$(wt_stage done)/a.md"
+  put "$(wt_stage done)/b.md"
+  put "$(wt_stage done)/c.md"
+  mkdir -p "$(main_stage done)"
+  chmod 555 "$(main_stage done)"
+  run_td "$CASE/r"
+  chmod 755 "$(main_stage done)"
+  check "Z17 exit 5" rc_is "$CASE/r" 5
+  check "Z17 one line for the non-writable directory" stderr_count "$CASE/r" "not writable" 1
 fi
 
 # --- Z4: 파일 계수가 로케일에 의존하지 않는다 (LC_ALL=C) ---

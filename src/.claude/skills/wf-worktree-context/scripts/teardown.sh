@@ -30,7 +30,8 @@
 #   3  아카이브 가드 거부 — main 과 worktree 를 바꾸지 않았다
 #   4  판정 불가 (토픽 경로 유형 오류·상위 경로 조회 불가·탐색 실패·목적지가 worktree 안) —
 #      main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다
-#   5  아카이브 충돌 — main 목적지에 같은 경로로 내용이 다른 파일 또는 일반 파일이 아닌 항목이 있다.
+#   5  sync-back 불가 — main 목적지에 같은 경로로 다른 항목이 있거나(내용·종류·링크 대상), 쓸 수 없는
+#      목적지가 있거나, worktree 아카이브에 읽을 수 없거나 지원하지 않는(특수 파일) 항목이 있다.
 #      main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다
 #
 # 결과 줄: 종료 코드 0 인 모든 실행은 stdout 마지막 줄에 다음 한 줄을 쓴다.
@@ -86,7 +87,7 @@ scan_stage() {
 
 # scan_archives — 아카이브(done/<topic>, done/<topic>-<14자리 숫자>)를 ARCHIVES 에 모으고
 # 일반 파일을 LIST_DONE 에 이어 붙여 N_DONE 에 세고, 아카이브 루트를 포함한 모든 항목을
-# LIST_ENTRIES 에 이어 붙인다 (충돌 판정용 — cp -R 이 옮기는 링크·빈 디렉토리 포함).
+# LIST_ENTRIES 에 이어 붙인다 (충돌 판정·복사용 — 링크·빈 디렉토리 포함).
 scan_archives() {
   local d="$WT/docs/_local/done" p name ts
   ARCHIVES=()
@@ -96,6 +97,8 @@ scan_archives() {
   # 상위는 한 번만 판정한다 — 상위가 판정 불가면 사유를 한 줄만 남긴다.
   judge_path "$d" "$WT/docs" "$WT/docs/_local"
   if [ "$JUDGE" != "dir" ]; then return 0; fi
+  # 타임스탬프 아카이브는 열거로만 찾는다 — 읽을 수 없으면 놓친 채 진행하지 않는다.
+  if [ ! -r "$d" ]; then note_undecidable "$d" "cannot list (directory is not readable)"; return 0; fi
   for p in "$d/$TOPIC" "$d/$TOPIC"-*; do
     name="${p##*/}"
     if [ "$name" != "$TOPIC" ]; then
@@ -124,37 +127,85 @@ note_conflict() {
   CONFLICTS="${CONFLICTS}$(printf '  %q: %s' "$1" "$2")"$'\n'
 }
 
-# check_conflicts — 아카이브의 모든 항목(루트·디렉토리·파일·링크)마다 main 목적지를 본다.
-# find 는 상위를 하위보다 먼저 내므로, 충돌한 디렉토리 아래 항목은 다시 보고하지 않는다.
-#   디렉토리  목적지가 없거나 탐색·쓰기 가능한 실디렉토리면 통과
+# need_writable <dest> — 새로 만들 <dest> 의 가장 가까운 기존 상위가 쓸 수 있는 실디렉토리인지 본다.
+# 같은 상위는 한 번만 보고한다.
+need_writable() {
+  local a
+  a="$(dirname "$1")"
+  while [ ! -e "$a" ] && [ ! -L "$a" ]; do a="$(dirname "$a")"; done
+  case "$REPORTED" in *"|$a|"*) return 0 ;; esac
+  if [ -L "$a" ] || [ ! -d "$a" ]; then
+    note_conflict "$a" "nearest existing ancestor is not a directory"; REPORTED="$REPORTED|$a|"
+  elif [ ! -w "$a" ] || [ ! -x "$a" ]; then
+    note_conflict "$a" "directory is not writable"; REPORTED="$REPORTED|$a|"
+  fi
+}
+
+# check_conflicts — 아카이브의 모든 항목(루트·디렉토리·파일·링크)마다 복사할 수 있는지와
+# main 목적지를 본다. find 는 상위를 하위보다 먼저 내므로, 충돌한 디렉토리 아래 항목은 다시 보고하지 않는다.
+#   원본     특수 파일(링크·디렉토리·일반 파일 밖)은 지원하지 않는다. 일반 파일은 읽을 수 있어야 하고,
+#            디렉토리는 읽고 탐색할 수 있어야 한다
+#   디렉토리  목적지가 없거나 탐색 가능한 실디렉토리면 통과
 #   일반 파일 목적지가 없거나 내용이 같은 일반 파일이면 통과
-#   그 밖     목적지가 없을 때만 통과 (링크 등은 기존 항목을 바꾸므로)
+#   링크      목적지가 없거나 같은 대상을 가리키는 링크면 통과
+# 목적지가 없어 새로 만들 항목은 가장 가까운 기존 상위에 쓸 수 있어야 한다.
 check_conflicts() {
   local wroot="$WT/docs/_local/done" mroot="$MAIN/docs/_local/done" e rel dest skip="" rc
   CONFLICTS=""
+  REPORTED=""
   while IFS= read -r -d '' e; do
     rel="${e#"$wroot"/}"
     if [ -n "$skip" ]; then
       case "$rel" in "$skip"/*) continue ;; esac
     fi
     dest="$mroot/$rel"
-    if [ -d "$e" ] && [ ! -L "$e" ]; then
-      if [ -L "$dest" ] || { [ -e "$dest" ] && [ ! -d "$dest" ]; }; then
-        note_conflict "$dest" "exists and is not a directory"; skip="$rel"
-      elif [ -d "$dest" ] && { [ ! -x "$dest" ] || [ ! -w "$dest" ]; }; then
-        note_conflict "$dest" "directory is not searchable or not writable"; skip="$rel"
+    if [ ! -L "$e" ] && [ ! -d "$e" ] && [ ! -f "$e" ]; then
+      note_conflict "$e" "archive entry is a special file (not supported)"; continue
+    fi
+    if [ ! -L "$e" ] && [ -f "$e" ] && [ ! -r "$e" ]; then
+      note_conflict "$e" "archive file is not readable"; continue
+    fi
+    if [ ! -L "$e" ] && [ -d "$e" ] && { [ ! -r "$e" ] || [ ! -x "$e" ]; }; then
+      note_conflict "$e" "archive directory is not readable"; skip="$rel"; continue
+    fi
+    if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+      need_writable "$dest"
+      continue
+    fi
+    if [ -L "$e" ]; then
+      if [ ! -L "$dest" ] || [ "$(readlink "$dest")" != "$(readlink "$e")" ]; then
+        note_conflict "$dest" "exists and is not the same symbolic link"
       fi
-    elif [ -f "$e" ] && [ ! -L "$e" ]; then
-      if [ -L "$dest" ] || { [ -e "$dest" ] && [ ! -f "$dest" ]; }; then
+    elif [ -d "$e" ]; then
+      if [ -L "$dest" ] || [ ! -d "$dest" ]; then
+        note_conflict "$dest" "exists and is not a directory"; skip="$rel"
+      elif [ ! -x "$dest" ]; then
+        note_conflict "$dest" "directory is not searchable"; skip="$rel"
+      fi
+    else
+      if [ -L "$dest" ] || [ ! -f "$dest" ]; then
         note_conflict "$dest" "exists and is not a regular file"
-      elif [ -e "$dest" ]; then
+      else
         rc=0; cmp -s "$e" "$dest" || rc=$?
         if [ "$rc" -eq 1 ]; then note_conflict "$dest" "differs from the main archive"
         elif [ "$rc" -ne 0 ]; then note_conflict "$dest" "cannot compare with the main archive (read error)"
         fi
       fi
-    elif [ -e "$dest" ] || [ -L "$dest" ]; then
-      note_conflict "$dest" "exists and the archive entry is not a regular file or directory"
+    fi
+  done < "$LIST_ENTRIES"
+}
+
+# copy_archives — 판정한 항목 목록대로 복사한다. 이미 같은 항목(단계 2b 가 확인)은 건너뛴다.
+# 새 디렉토리는 기본 모드(umask)로 만든다 — 원본 디렉토리 모드는 옮기지 않는다.
+copy_archives() {
+  local wroot="$WT/docs/_local/done" mroot="$MAIN/docs/_local/done" e dest
+  mkdir -p "$mroot"
+  while IFS= read -r -d '' e; do
+    dest="$mroot/${e#"$wroot"/}"
+    if [ -e "$dest" ] || [ -L "$dest" ]; then continue; fi
+    if [ -L "$e" ]; then ln -s "$(readlink "$e")" "$dest"
+    elif [ -d "$e" ]; then mkdir "$dest"
+    else cp "$e" "$dest"
     fi
   done < "$LIST_ENTRIES"
 }
@@ -303,9 +354,9 @@ main() {
   if [ "$N_DONE" -ge 1 ]; then check_conflicts; fi
   if [ -n "$CONFLICTS" ]; then
     {
-      echo "archive conflict: the main archive already has different entries at these paths; nothing was changed (exit 5):"
+      echo "cannot sync back the archive; nothing was changed (exit 5):"
       printf '%s' "$CONFLICTS"
-      echo "Compare them with the worktree archive, move or remove the main entries, and run teardown again. No flag bypasses this check."
+      echo "Resolve each entry above (compare and move the main entry, or fix permissions) and run teardown again. No flag bypasses this check."
     } >&2
     exit 5
   fi
@@ -316,11 +367,10 @@ main() {
   # --- 1. sync-back: done 아래 일반 파일이 1개 이상일 때만 ---
   local synced="" name
   if [ "$N_DONE" -ge 1 ]; then
-    # 아카이브마다 내용물을 병합 복사한다 — 목적지가 이미 있어도(재실행) 중첩되지 않고,
-    # 단계 2b 가 충돌을 막았으므로 덮어쓰는 파일은 내용이 같다.
+    # 아카이브마다 main 의 같은 이름 디렉토리로 병합 복사한다. 단계 2b 가 충돌을 막았으므로
+    # 이미 있는 항목은 같은 항목이고 다시 쓰지 않는다 (재실행·읽기 전용 파일 안전).
+    copy_archives
     for name in "${ARCHIVES[@]}"; do
-      mkdir -p "$MAIN/docs/_local/done/$name"
-      cp -R "$WT/docs/_local/done/$name/." "$MAIN/docs/_local/done/$name"
       echo "[1] synced back: docs/_local/done/$name → main"
     done
     synced="1"
