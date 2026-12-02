@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 name: flow-worktree
 description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session (start), or sync-back documents and remove the worktree (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, completion gate, and main dev-context reconciliation.
 origin: harness
@@ -143,7 +143,7 @@ cmux send --surface <TARGET> "cd $WT && claude
 worktree 작업이 끝났을 때(`/flow-pr`·`/flow-done` 후) 문서를 main 으로 이관하고 worktree 를 제거한다. **문서 이관은 두 갈래**다:
 
 - `docs/specs/*.md`·코드(git-tracked) → **PR 머지**로 이관(파일 복사 아님, 브랜치에 커밋됨).
-- `docs/_local/done/<topic>/`(git-ignored, worktree 에만 존재) → **sync-back**(teardown.sh). 이후 main 의 stale 원본 backlog/active 핸드오프본은 폐기된다.
+- `docs/_local/done/<topic>/`와 `docs/_local/done/<topic>-<yyyyMMddHHmmss>/`(git-ignored, worktree 에만 존재) → **sync-back**(teardown.sh). 이후 main 의 stale 원본 backlog/active 핸드오프본은 폐기된다.
 
 ### T1. 실행 위치 가드 — main hub 에서만
 
@@ -194,7 +194,7 @@ fi
 
 출력에 `BASE_INVALID=` 줄이 있으면 base 값이 `^[A-Za-z0-9._/-]+$` 에 맞지 않거나 `-` 로 시작하는 것이다. 이때 git 명령은 실행되지 않았다. T4 전에 중단하고, 그 이유와 `config.git.baseBranch` 를 고친 뒤 다시 실행하라는 안내를 대화 언어로 알린다. 그 밖에는 출력의 `BASE`·`MERGED` 값을 이후 단계에 쓴다.
 
-미머지(`MERGED` 비어 있음)면 {{msg:NOT_MERGED_WARN}}으로 경고한다 (`{topic}`은 토픽, `{base}`는 위에서 정한 `BASE` 값) — worktree 제거는 진행(브랜치가 커밋을 보존)하되 브랜치는 삭제하지 않는다.
+이 단계는 경고를 출력하지 않는다. 미머지(`MERGED` 비어 있음)여도 worktree 제거는 진행(브랜치가 커밋을 보존)하되 브랜치는 삭제하지 않는다. 미머지 경고는 T4 가 종료 코드 0 으로 끝난 뒤 T5 처음에 출력한다 — T4 가 제거를 거부하는 실행에서 제거를 예고하는 경고가 먼저 나오지 않게 한다.
 
 ### T4. sync-back + 제거 — wf-worktree-context 위임
 
@@ -236,12 +236,14 @@ rm -f "$OUT" "$ERR"
 | 종료 코드 | 동작 |
 |---|---|
 | `3` (아카이브 가드 거부) | {{msg:NOT_DONE_YET}}을 출력하고, 이어서 블록이 출력한 스크립트 표준 오류(거부 조건·파일 목록)를 그대로 보여 준 뒤 중단한다. T5·T6·T7·T8 을 실행하지 않는다 |
-| 그 밖의 비-0 (`1`·`2`·`4` 포함) | 블록이 출력한 스크립트 출력을 그대로 보여 주고 중단한다. T5·T6·T7·T8 을 실행하지 않는다 |
+| 그 밖의 비-0 (`1`·`2`·`4`·`5` 포함) | 블록이 출력한 스크립트 출력을 그대로 보여 주고 중단한다. T5·T6·T7·T8 을 실행하지 않는다 |
 | `0` | T5 로 진행한다. 블록이 출력한 스크립트 표준 출력은 T8 에서 쓴다 |
 
-`teardown.sh` 의 판정 순서(경로 판정 → 아카이브 가드 → sync-back → 원본 폐기 → 제거)와 종료 코드의 뜻은 `wf-worktree-context` 소유다. 종료 코드 3·4 는 main 과 worktree 를 바꾸지 않은 상태다.
+`teardown.sh` 의 판정 순서(경로 판정 → 아카이브 충돌 → 아카이브 가드 → sync-back → 원본 폐기 → 제거)와 종료 코드의 뜻은 `wf-worktree-context` 소유다. 종료 코드 3·4·5 는 main 과 worktree 를 바꾸지 않은 상태다.
 
 ### T5. 브랜치 삭제 (선택)
+
+T3 에서 미머지(`MERGED` 비어 있음)였으면 먼저 {{msg:NOT_MERGED_WARN}}으로 경고한다 (`{topic}`은 토픽, `{base}`는 T3 의 `BASE` 값).
 
 `--delete-branch` 이고 T3 에서 머지 확인됐으면 안전 삭제(`-d`, 미머지면 자동 거부):
 

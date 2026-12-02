@@ -510,6 +510,153 @@ for Y in Y1 Y2; do
   check "$Y main and worktree unchanged" unchanged "$CASE/s"
 done
 
+# --- Z1: main 에 같은 이름·다른 내용의 아카이브 파일 (충돌) ---
+new_case Z1
+put "$(wt_stage done)/spec.md" "new archive"
+put "$(main_stage done)/spec.md" "old archive"
+put "$(main_stage backlog)/spec.md"
+take_snap "$CASE/s"
+run_td "$CASE/r" --force --discard-unarchived
+check "Z1 exit 5" rc_is "$CASE/r" 5
+check "Z1 stderr names the conflicting main file" stderr_has "$CASE/r" "$(main_stage done)/spec.md"
+check "Z1 stderr says content differs" stderr_has "$CASE/r" "differs from the main archive"
+check "Z1 main and worktree unchanged" unchanged "$CASE/s"
+check "Z1 no result line" eval '[ "$(grep -c "^\[result\] " "$CASE/r/stdout")" = 0 ]'
+
+# --- Z1b: main 아카이브에 같은 내용 파일 + main 에만 있는 파일 (충돌 아님) ---
+new_case Z1b
+put "$(wt_stage done)/spec.md" "same"
+put "$(main_stage done)/spec.md" "same"
+put "$(main_stage done)/extra.md" "main only"
+run_td "$CASE/r"
+check "Z1b exit 0" rc_is "$CASE/r" 0
+check "Z1b main-only file kept" exists "$(main_stage done)/extra.md"
+check "Z1b worktree removed" absent "$WT"
+check "Z1b result line" last_is "$CASE/r" "[result] synced=yes originals=absent discarded=0"
+
+# --- Z1c: main 목적지가 디렉토리인데 worktree 에서는 파일 (충돌) ---
+new_case Z1c
+put "$(wt_stage done)/spec.md"
+mkdir -p "$(main_stage done)/spec.md"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+check "Z1c exit 5" rc_is "$CASE/r" 5
+check "Z1c stderr says not a regular file" stderr_has "$CASE/r" "not a regular file"
+check "Z1c main and worktree unchanged" unchanged "$CASE/s"
+
+# --- Z2: done/<topic> + done/<topic>-<yyyyMMddHHmmss> (두 아카이브 모두 sync-back) ---
+TS_ARCHIVE="$TOPIC-20261202120000"
+new_case Z2
+put "$(wt_stage done)/a.md"
+put "$WT/docs/_local/done/$TS_ARCHIVE/b.md"
+cp -R "$WT/docs/_local/done/$TS_ARCHIVE" "$CASE/ts-archive"
+run_td "$CASE/r"
+check "Z2 exit 0" rc_is "$CASE/r" 0
+check "Z2 base archive copied" exists "$(main_stage done)/a.md"
+check "Z2 timestamped archive copied" same_tree "$REPO/docs/_local/done/$TS_ARCHIVE" "$CASE/ts-archive"
+check "Z2 timestamped archive not nested in base" absent "$(main_stage done)/$TS_ARCHIVE"
+check "Z2 stdout names the timestamped archive" stdout_has "$CASE/r" "docs/_local/done/$TS_ARCHIVE"
+check "Z2 worktree removed" absent "$WT"
+check "Z2 result line" last_is "$CASE/r" "[result] synced=yes originals=absent discarded=0"
+
+# --- Z2b: 타임스탬프 아카이브만 있음 (가드 통과) ---
+new_case Z2b
+put "$WT/docs/_local/done/$TS_ARCHIVE/b.md"
+run_td "$CASE/r"
+check "Z2b exit 0" rc_is "$CASE/r" 0
+check "Z2b timestamped archive copied" exists "$REPO/docs/_local/done/$TS_ARCHIVE/b.md"
+
+# --- Z2c: 타임스탬프 아카이브 충돌 ---
+new_case Z2c
+put "$(wt_stage done)/a.md"
+put "$WT/docs/_local/done/$TS_ARCHIVE/b.md" "new"
+put "$REPO/docs/_local/done/$TS_ARCHIVE/b.md" "old"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+check "Z2c exit 5" rc_is "$CASE/r" 5
+check "Z2c main and worktree unchanged" unchanged "$CASE/s"
+
+# --- Z2d: 타임스탬프 이름의 일반 파일 (판정 불가) ---
+new_case Z2d
+put "$(wt_stage done)/a.md"
+put "$WT/docs/_local/done/$TS_ARCHIVE"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+check "Z2d exit 4" rc_is "$CASE/r" 4
+check "Z2d main and worktree unchanged" unchanged "$CASE/s"
+
+# --- Z3: --discard-unarchived 단독 + 미커밋 수정 (git 제거 실패 시 [discard] 목록 없음) ---
+new_case Z3
+put "$(wt_stage done)/d.md"
+put "$(wt_stage active)/a.md"
+printf 'changed\n' >> "$WT/README.md"
+run_td "$CASE/r" --discard-unarchived
+check "Z3 exit 1" rc_is "$CASE/r" 1
+check "Z3 worktree kept" exists "$(wt_stage active)/a.md"
+check "Z3 no [discard] list on failure" stdout_count "$CASE/r" "[discard]" 0
+
+# --- Z5: worktree 아카이브의 심볼릭 링크 vs main 일반 파일 (충돌) ---
+new_case Z5
+put "$(wt_stage done)/real.md"
+ln -s real.md "$(wt_stage done)/x.md"
+put "$(main_stage done)/x.md" "main file"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+check "Z5 exit 5" rc_is "$CASE/r" 5
+check "Z5 main and worktree unchanged" unchanged "$CASE/s"
+
+# --- Z6: worktree 아카이브의 빈 디렉토리 vs main 일반 파일 (충돌) ---
+new_case Z6
+put "$(wt_stage done)/a.md"
+mkdir -p "$(wt_stage done)/e"
+put "$(main_stage done)/e" "main file"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+check "Z6 exit 5" rc_is "$CASE/r" 5
+check "Z6 stderr says not a directory" stderr_has "$CASE/r" "exists and is not a directory"
+check "Z6 main and worktree unchanged" unchanged "$CASE/s"
+
+# --- Z7: main 아카이브 하위 디렉토리 탐색 불가 (충돌) ---
+if [ -n "$IS_ROOT" ]; then
+  skip "Z7 (root ignores permissions)"
+else
+  new_case Z7
+  put "$(wt_stage done)/sub/a.md"
+  put "$(main_stage done)/sub/a.md" "old"
+  chmod 000 "$(main_stage done)/sub"
+  run_td "$CASE/r"
+  chmod 755 "$(main_stage done)/sub"
+  check "Z7 exit 5" rc_is "$CASE/r" 5
+  check "Z7 stderr says not searchable" stderr_has "$CASE/r" "not searchable"
+  check "Z7 worktree kept" exists "$(wt_stage done)/sub/a.md"
+fi
+
+# --- Z8: 상위가 일반 파일이면 충돌 줄이 한 번만 ---
+new_case Z8
+put "$(wt_stage done)/sub/a.md"
+put "$(wt_stage done)/sub/b.md"
+put "$(main_stage done)/sub" "main file"
+run_td "$CASE/r"
+check "Z8 exit 5" rc_is "$CASE/r" 5
+check "Z8 one conflict line for the parent" stderr_count "$CASE/r" "$(main_stage done)/sub" 1
+
+# --- Z9: main 파일을 읽을 수 없으면 사유가 읽기 실패 ---
+if [ -n "$IS_ROOT" ]; then
+  skip "Z9 (root ignores permissions)"
+else
+  new_case Z9
+  put "$(wt_stage done)/a.md"
+  put "$(main_stage done)/a.md"
+  chmod 000 "$(main_stage done)/a.md"
+  run_td "$CASE/r"
+  chmod 644 "$(main_stage done)/a.md"
+  check "Z9 exit 5" rc_is "$CASE/r" 5
+  check "Z9 stderr says cannot compare" stderr_has "$CASE/r" "cannot compare"
+fi
+
+# --- Z4: 파일 계수가 로케일에 의존하지 않는다 (LC_ALL=C) ---
+check "Z4 NUL count uses LC_ALL=C" grep -qF "LC_ALL=C tr -cd" "$TEARDOWN"
+
 if [ "$FAILS" -gt 0 ]; then
   printf '%s failure(s)\n' "$FAILS"
   exit 1

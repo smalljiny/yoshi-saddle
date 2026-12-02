@@ -2,15 +2,16 @@
 # wf-worktree-context — worktree teardown (아카이브 가드 → sync-back → 제거)
 #
 # docs/_local 은 per-worktree 실디렉토리라 /flow-done 이 아카이브한
-# docs/_local/done/<topic>/ 가 worktree 에만 존재한다. docs/_local 은 gitignored 라
+# 아카이브(docs/_local/done/<topic>/ 와, 그 경로가 이미 있을 때 /flow-done 이 쓰는
+# docs/_local/done/<topic>-<yyyyMMddHHmmss>/)가 worktree 에만 존재한다. docs/_local 은 gitignored 라
 # git worktree remove 가 --force 없이도 함께 지우므로, 제거 전에 스크립트가 판정한다.
 #
 # 판정 순서 (단계 1·2 는 판정만 하고 아무것도 바꾸지 않는다):
-#   1. worktree 토픽 경로 판정 — $WT/docs/_local/{done,backlog,active}/<topic> 의 일반 파일 수
-#   2. main 경로 판정 (done 파일 1개 이상일 때) — main 원본 backlog/active, sync-back 목적지,
-#      목적지의 물리 경로가 worktree 안인지
+#   1. worktree 토픽 경로 판정 — 아카이브 전체와 $WT/docs/_local/{backlog,active}/<topic> 의 일반 파일 수
+#   2. main 경로 판정 (done 파일 1개 이상일 때) — main 원본 backlog/active, 아카이브별 sync-back 목적지,
+#      목적지의 물리 경로가 worktree 안인지, main 기존 아카이브와의 충돌
 #   3. 아카이브 가드 (--keep-worktree 없을 때) — done 파일 0개 또는 backlog·active 파일 1개 이상이면 거부
-#   4. sync-back (done 파일 1개 이상) → 원본 폐기 → (--keep-worktree 면 종료) → worktree 제거
+#   4. sync-back (아카이브마다 병합 복사) → 원본 폐기 → (--keep-worktree 면 종료) → worktree 제거
 #
 # Usage:
 #   teardown.sh <topic> [--main <path>] [--force] [--discard-unarchived] [--keep-worktree] [--keep-original]
@@ -28,6 +29,8 @@
 #   2  사용법 오류
 #   3  아카이브 가드 거부 — main 과 worktree 를 바꾸지 않았다
 #   4  판정 불가 (토픽 경로 유형 오류·상위 경로 조회 불가·탐색 실패·목적지가 worktree 안) —
+#      main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다
+#   5  아카이브 충돌 — main 목적지에 같은 경로로 내용이 다른 파일 또는 일반 파일이 아닌 항목이 있다.
 #      main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다
 #
 # 결과 줄: 종료 코드 0 인 모든 실행은 stdout 마지막 줄에 다음 한 줄을 쓴다.
@@ -74,11 +77,86 @@ scan_stage() {
   judge_path "$p" "$WT/docs" "$WT/docs/_local" "$WT/docs/_local/$stage"
   if [ "$JUDGE" != "dir" ]; then return 0; fi
   if find "$p" -type f -print0 > "$list" 2>/dev/null; then
-    SCAN_COUNT=$(( $(tr -cd '\0' < "$list" | wc -c) ))
+    SCAN_COUNT=$(( $(LC_ALL=C tr -cd '\0' < "$list" | wc -c) ))
   else
     : > "$list"
     note_undecidable "$p" "cannot traverse (find failed)"
   fi
+}
+
+# scan_archives — 아카이브(done/<topic>, done/<topic>-<14자리 숫자>)를 ARCHIVES 에 모으고
+# 일반 파일을 LIST_DONE 에 이어 붙여 N_DONE 에 세고, 아카이브 루트를 포함한 모든 항목을
+# LIST_ENTRIES 에 이어 붙인다 (충돌 판정용 — cp -R 이 옮기는 링크·빈 디렉토리 포함).
+scan_archives() {
+  local d="$WT/docs/_local/done" p name ts
+  ARCHIVES=()
+  N_DONE=0
+  : > "$LIST_DONE"
+  : > "$LIST_ENTRIES"
+  # 상위는 한 번만 판정한다 — 상위가 판정 불가면 사유를 한 줄만 남긴다.
+  judge_path "$d" "$WT/docs" "$WT/docs/_local"
+  if [ "$JUDGE" != "dir" ]; then return 0; fi
+  for p in "$d/$TOPIC" "$d/$TOPIC"-*; do
+    name="${p##*/}"
+    if [ "$name" != "$TOPIC" ]; then
+      ts="${name#"$TOPIC"-}"
+      case "$ts" in
+        [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
+        *) continue ;;
+      esac
+      if [ ! -e "$p" ] && [ ! -L "$p" ]; then continue; fi
+    fi
+    judge_path "$p"
+    if [ "$JUDGE" != "dir" ]; then continue; fi
+    if find "$p" -type f -print0 > "$LIST_TMP" 2>/dev/null \
+      && find "$p" -print0 >> "$LIST_ENTRIES" 2>/dev/null; then
+      cat "$LIST_TMP" >> "$LIST_DONE"
+      N_DONE=$(( N_DONE + $(LC_ALL=C tr -cd '\0' < "$LIST_TMP" | wc -c) ))
+      ARCHIVES+=("$name")
+    else
+      note_undecidable "$p" "cannot traverse (find failed)"
+    fi
+  done
+}
+
+# note_conflict <path> <reason>
+note_conflict() {
+  CONFLICTS="${CONFLICTS}$(printf '  %q: %s' "$1" "$2")"$'\n'
+}
+
+# check_conflicts — 아카이브의 모든 항목(루트·디렉토리·파일·링크)마다 main 목적지를 본다.
+# find 는 상위를 하위보다 먼저 내므로, 충돌한 디렉토리 아래 항목은 다시 보고하지 않는다.
+#   디렉토리  목적지가 없거나 탐색·쓰기 가능한 실디렉토리면 통과
+#   일반 파일 목적지가 없거나 내용이 같은 일반 파일이면 통과
+#   그 밖     목적지가 없을 때만 통과 (링크 등은 기존 항목을 바꾸므로)
+check_conflicts() {
+  local wroot="$WT/docs/_local/done" mroot="$MAIN/docs/_local/done" e rel dest skip="" rc
+  CONFLICTS=""
+  while IFS= read -r -d '' e; do
+    rel="${e#"$wroot"/}"
+    if [ -n "$skip" ]; then
+      case "$rel" in "$skip"/*) continue ;; esac
+    fi
+    dest="$mroot/$rel"
+    if [ -d "$e" ] && [ ! -L "$e" ]; then
+      if [ -L "$dest" ] || { [ -e "$dest" ] && [ ! -d "$dest" ]; }; then
+        note_conflict "$dest" "exists and is not a directory"; skip="$rel"
+      elif [ -d "$dest" ] && { [ ! -x "$dest" ] || [ ! -w "$dest" ]; }; then
+        note_conflict "$dest" "directory is not searchable or not writable"; skip="$rel"
+      fi
+    elif [ -f "$e" ] && [ ! -L "$e" ]; then
+      if [ -L "$dest" ] || { [ -e "$dest" ] && [ ! -f "$dest" ]; }; then
+        note_conflict "$dest" "exists and is not a regular file"
+      elif [ -e "$dest" ]; then
+        rc=0; cmp -s "$e" "$dest" || rc=$?
+        if [ "$rc" -eq 1 ]; then note_conflict "$dest" "differs from the main archive"
+        elif [ "$rc" -ne 0 ]; then note_conflict "$dest" "cannot compare with the main archive (read error)"
+        fi
+      fi
+    elif [ -e "$dest" ] || [ -L "$dest" ]; then
+      note_conflict "$dest" "exists and the archive entry is not a regular file or directory"
+    fi
+  done < "$LIST_ENTRIES"
 }
 
 # print_list <list-file> — NUL 목록을 한 항목 한 줄(%q)로 출력한다.
@@ -99,7 +177,10 @@ judge_main_paths() {
   ORIG_BACKLOG="$JUDGE"
   judge_path "$base/active/$TOPIC" "$MAIN/docs" "$base" "$base/active"
   ORIG_ACTIVE="$JUDGE"
-  judge_path "$base/done/$TOPIC" "$MAIN/docs" "$base" "$base/done"
+  local name
+  for name in ${ARCHIVES[@]+"${ARCHIVES[@]}"}; do
+    judge_path "$base/done/$name" "$MAIN/docs" "$base" "$base/done"
+  done
 
   # 비교 대상: $MAIN/docs/_local, 없으면 존재하는 가장 깊은 상위.
   if [ -e "$base" ] || [ -L "$base" ]; then target="$base"
@@ -124,7 +205,7 @@ archive_guard() {
   {
     echo "archive guard: refusing to remove the worktree; unarchived topic artifacts would be lost (exit 3)"
     if [ "$N_DONE" -eq 0 ]; then
-      echo "  (a) no done archive: docs/_local/done/$TOPIC has 0 regular files"
+      echo "  (a) no done archive: docs/_local/done/$TOPIC and docs/_local/done/$TOPIC-<yyyyMMddHHmmss> have 0 regular files"
     fi
     if [ "$residual" -ge 1 ]; then
       echo "  (b) unarchived artifacts remain: $residual regular file(s) under docs/_local/{backlog,active}/$TOPIC"
@@ -191,13 +272,16 @@ main() {
   fi
 
   UNDECIDABLE=""
+  CONFLICTS=""
   LIST_DONE="$(mktemp)"
   LIST_BACKLOG="$(mktemp)"
   LIST_ACTIVE="$(mktemp)"
-  trap 'rm -f "$LIST_DONE" "$LIST_BACKLOG" "$LIST_ACTIVE"' EXIT
+  LIST_TMP="$(mktemp)"
+  LIST_ENTRIES="$(mktemp)"
+  trap 'rm -f "$LIST_DONE" "$LIST_BACKLOG" "$LIST_ACTIVE" "$LIST_TMP" "$LIST_ENTRIES"' EXIT
 
   # --- 단계 1: worktree 토픽 경로 판정 + 일반 파일 계수 ---
-  scan_stage done "$LIST_DONE"; N_DONE="$SCAN_COUNT"
+  scan_archives
   scan_stage backlog "$LIST_BACKLOG"; N_BACKLOG="$SCAN_COUNT"
   scan_stage active "$LIST_ACTIVE"; N_ACTIVE="$SCAN_COUNT"
 
@@ -215,17 +299,32 @@ main() {
     exit 4
   fi
 
+  # --- 단계 2b: main 기존 아카이브와의 충돌 (덮어쓰지 않는다) ---
+  if [ "$N_DONE" -ge 1 ]; then check_conflicts; fi
+  if [ -n "$CONFLICTS" ]; then
+    {
+      echo "archive conflict: the main archive already has different entries at these paths; nothing was changed (exit 5):"
+      printf '%s' "$CONFLICTS"
+      echo "Compare them with the worktree archive, move or remove the main entries, and run teardown again. No flag bypasses this check."
+    } >&2
+    exit 5
+  fi
+
   # --- 단계 3: 아카이브 가드 ---
   if [ -z "$KEEP" ] && [ -z "$DISCARD" ]; then archive_guard; fi
 
   # --- 1. sync-back: done 아래 일반 파일이 1개 이상일 때만 ---
-  local src="$WT/docs/_local/done/$TOPIC" synced=""
+  local synced="" name
   if [ "$N_DONE" -ge 1 ]; then
-    # 내용물을 병합 복사한다 — 목적지가 이미 있어도(재실행) done/<topic>/<topic> 으로 중첩되지 않는다.
-    mkdir -p "$MAIN/docs/_local/done/$TOPIC"
-    cp -R "$src/." "$MAIN/docs/_local/done/$TOPIC"
+    # 아카이브마다 내용물을 병합 복사한다 — 목적지가 이미 있어도(재실행) 중첩되지 않고,
+    # 단계 2b 가 충돌을 막았으므로 덮어쓰는 파일은 내용이 같다.
+    for name in "${ARCHIVES[@]}"; do
+      mkdir -p "$MAIN/docs/_local/done/$name"
+      cp -R "$WT/docs/_local/done/$name/." "$MAIN/docs/_local/done/$name"
+      echo "[1] synced back: docs/_local/done/$name → main"
+    done
     synced="1"
-    echo "[1] synced back: docs/_local/done/$TOPIC → main ($N_DONE file(s))"
+    echo "[1] synced $N_DONE file(s) from ${#ARCHIVES[@]} archive(s)"
   else
     echo "[1] done archive has no regular files — skip sync-back"
   fi
@@ -250,13 +349,6 @@ main() {
     exit 0
   fi
 
-  # --- --discard-unarchived: 버릴 파일 목록을 제거 전에 stdout 에 남긴다 ---
-  if [ -n "$DISCARD" ] && [ $((N_BACKLOG + N_ACTIVE)) -ge 1 ]; then
-    echo "[discard] unarchived files removed with the worktree ($((N_BACKLOG + N_ACTIVE))):"
-    print_list "$LIST_BACKLOG"
-    print_list "$LIST_ACTIVE"
-  fi
-
   # --- 2. worktree 제거 (--force 는 git 의 미커밋 거부만 넘는다) ---
   local rc=0
   if [ -n "$FORCE" ]; then
@@ -269,6 +361,12 @@ main() {
     exit 1
   fi
   echo "[2] worktree removed: $WT"
+  # --- --discard-unarchived: 제거에 성공한 뒤에만 버린 파일 목록을 남긴다 (목록은 worktree 밖 임시 파일) ---
+  if [ -n "$DISCARD" ] && [ $((N_BACKLOG + N_ACTIVE)) -ge 1 ]; then
+    echo "[discard] unarchived files removed with the worktree ($((N_BACKLOG + N_ACTIVE))):"
+    print_list "$LIST_BACKLOG"
+    print_list "$LIST_ACTIVE"
+  fi
   echo "Branch feature/$TOPIC remains — delete it separately with git branch -D if needed."
   if [ -n "$DISCARD" ]; then print_result "$synced" $((N_BACKLOG + N_ACTIVE))
   else print_result "$synced" 0
