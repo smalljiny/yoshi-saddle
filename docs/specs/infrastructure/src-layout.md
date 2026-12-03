@@ -207,11 +207,17 @@ AGENTS.md:
 
 **Step 6 — sourceFilter 자동 감지·보존**
 
-`scripts/deploy-harness.sh` 존재 여부로 `config.docs.sourceFilter` 기본값을 결정한다 (하네스 저장소: prefix 목록 / 일반 프로젝트: 빈 배열). **기존 non-empty 값은 보존**한다 — `/flow-init`은 imports 재생성 용도로도 재실행되므로 (`/add-language-rules` 안내), 사용자 명시 설정을 재실행마다 덮어쓰지 않는다 (빈 배열·null·미설정일 때만 감지값 적용). 보존이 발동하면 결과 안내에 `[보존] config.docs.sourceFilter 기존 값 유지`를 출력한다.
+`scripts/deploy-harness.sh` 존재 여부로 `config.docs.sourceFilter` 기본값을 결정한다 (하네스 저장소: `["src/","scripts/","CLAUDE.md"]` / 일반 프로젝트: 빈 배열). 감지값은 빈 배열·null·미설정일 때만 적용한다. `/flow-init`은 imports 재생성 용도로도 재실행되므로 (`/add-language-rules` 안내), 비어 있지 않은 기존 값은 다음과 같이 처리한다.
+
+- 하네스 저장소에서 옛 기본값 O1·O2와 원소·순서까지 정확히 같으면 새 기본값으로 이전하고 `[갱신]`을 출력한다.
+- 그 밖의 값은 보존하되 정확히 `.codex/`인 원소만 `.agents/`로 치환하고, 치환이 있으면 `[치환]`, 없으면 `[보존]`을 출력한다.
+- 일반 저장소의 O1은 이 치환을 거쳐 O2로 기록되고(`[치환]`), O2는 그대로 보존된다(`[보존]`).
+
+O1·O2 값은 `../dev-context-config.md` 참조.
 
 **Step 7 — 결과 안내**
 
-작성된 파일 경로와 모드(신규/업데이트/변경 없음)를 출력한다. `[감지]`와 `[보존]`은 상호 배타로 출력된다. `src/` 모드일 경우 `./scripts/deploy-harness.sh` 실행 안내를 추가로 출력한다.
+작성된 파일 경로와 모드(신규/업데이트/변경 없음)를 출력한다. `[감지]`·`[보존]`·`[치환]`·`[갱신]`은 상호 배타로, 최대 하나만 출력된다 (조회·기록이 실패하면 넷 다 출력되지 않는다). `src/` 모드일 경우 `./scripts/deploy-harness.sh` 실행 안내를 추가로 출력한다.
 
 ## 제약사항
 
