@@ -508,6 +508,12 @@ graphify
 [치환] config.docs.sourceFilter .codex/ → .agents/ = {value}
 ```
 
+## SOURCEFILTER_UPGRADED
+
+```text
+[갱신] config.docs.sourceFilter 옛 하네스 기본값 → {value}
+```
+
 ## SOURCEFILTER_DETECT_FAILED
 
 ```text

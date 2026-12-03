@@ -200,10 +200,17 @@ adversarial-review 전체 실행 흐름과 조건 평가 순서는 `review-adver
 
 **`/flow-init` 자동 감지 (기존 값 부재 시에만 적용)**:
 
-- `scripts/deploy-harness.sh` 존재 → 하네스 저장소 → `[".claude/", ".codex/", ".harness/", "CLAUDE.md", "AGENTS.md"]` 설정
+- `scripts/deploy-harness.sh` 존재 → 하네스 저장소 → `["src/", "scripts/", "CLAUDE.md"]` 설정
+  - 근거: 하네스 저장소의 구현 원본은 git이 추적하는 `src/`·`scripts/`다. 루트 `.claude/`·`.harness/`·`.agents/`·`.codex/`와 루트 `AGENTS.md`는 self-sync 사본이고 git이 무시하므로 넣지 않는다. 루트 `CLAUDE.md`도 `src/CLAUDE.md`의 self-sync 사본이지만 git이 추적하므로, 루트에서 직접 바뀐 경우(예: 루트에서 `/flow-init` 실행)를 잡으려고 넣는다. `docs/specs/`는 `/flow-docs`의 출력이므로 넣지 않는다.
 - 미존재 → 일반 프로젝트 → `[]` 설정
 
-**보존 정책**: 기존 `config.docs.sourceFilter`가 존재하면서 빈 배열·null·미설정이 아닌 경우, `/flow-init`은 감지값을 적용하지 않고 기존 값을 그대로 유지한다. `/flow-init`은 `<!-- harness-rules:begin/end -->` import 블록 재생성 용도로도 재실행되므로 (`/add-language-rules` 안내), 사용자가 명시적으로 설정한 sourceFilter를 재실행마다 덮어쓰지 않는다. 보존이 발동하면 `/flow-init` 결과 안내에 `[보존] config.docs.sourceFilter 기존 값 유지`가 출력된다 (감지값 적용 시의 `[감지]`와 상호 배타).
+**기존 값이 있을 때**: `/flow-init`은 `<!-- harness-rules:begin/end -->` import 블록 재생성 용도로도 재실행되므로 (`/add-language-rules` 안내), 사용자가 명시적으로 설정한 sourceFilter를 재실행마다 덮어쓰지 않는다. 비어 있지 않은 기존 값은 다음 세 경우로 처리한다.
+
+- **옛 하네스 기본값 이전**: 하네스 저장소에서 기존 값이 옛 기본값 O1 `[".claude/", ".codex/", ".harness/", "CLAUDE.md", "AGENTS.md"]` 또는 O2 `[".claude/", ".agents/", ".harness/", "CLAUDE.md", "AGENTS.md"]`와 원소·순서까지 정확히 같으면 새 기본값 `["src/", "scripts/", "CLAUDE.md"]`로 교체하고 `[갱신] config.docs.sourceFilter 옛 하네스 기본값 → <값>`을 출력한다. 원소가 하나라도 더 있거나 순서가 다르면 이전하지 않는다.
+- **그 밖의 값**: 값을 보존하되 정확히 `.codex/`인 원소만 `.agents/`로 치환한다 (`.codex/sub/` 같은 부분 일치는 그대로). 치환이 있으면 `[치환] config.docs.sourceFilter .codex/ → .agents/ = <값>`, 없으면 `[보존] config.docs.sourceFilter 기존 값 유지`를 출력한다.
+- **일반 저장소의 O1·O2**: 이전 대상이 아니므로 "그 밖의 값"으로 처리된다. O1은 `.codex/` 치환을 거쳐 O2로 기록되고(`[치환]`), O2는 그대로 보존된다(`[보존]`).
+
+결과 안내의 `[감지]`·`[보존]`·`[치환]`·`[갱신]`은 상호 배타로, 한 번의 실행에서 최대 하나만 출력된다. 조회·기록이 실패하면 값은 바뀌지 않고 감지 실패 줄만 출력된다.
 
 수동 설정·강제 재초기화:
 ```bash
