@@ -201,7 +201,7 @@ adversarial-review 전체 실행 흐름과 조건 평가 순서는 `review-adver
 **`/flow-init` 자동 감지 (기존 값 부재 시에만 적용)**:
 
 - `scripts/deploy-harness.sh` 존재 → 하네스 저장소 → `["src/", "scripts/", "CLAUDE.md"]` 설정
-  - 근거: 하네스 저장소에서 git이 추적하는 구현 경로는 `src/`·`scripts/`와 루트 `CLAUDE.md`다. 루트 `.claude/`·`.harness/`·`.agents/`·`.codex/`는 self-sync 사본이라 git이 무시하고 루트 `AGENTS.md`도 git이 무시하며, `docs/specs/`는 `/flow-docs`의 출력이므로 넣지 않는다.
+  - 근거: 하네스 저장소의 구현 원본은 git이 추적하는 `src/`·`scripts/`다. 루트 `.claude/`·`.harness/`·`.agents/`·`.codex/`와 루트 `AGENTS.md`는 self-sync 사본이고 git이 무시하므로 넣지 않는다. 루트 `CLAUDE.md`도 `src/CLAUDE.md`의 self-sync 사본이지만 git이 추적하므로, 루트에서 직접 바뀐 경우(예: 루트에서 `/flow-init` 실행)를 잡으려고 넣는다. `docs/specs/`는 `/flow-docs`의 출력이므로 넣지 않는다.
 - 미존재 → 일반 프로젝트 → `[]` 설정
 
 **기존 값이 있을 때**: `/flow-init`은 `<!-- harness-rules:begin/end -->` import 블록 재생성 용도로도 재실행되므로 (`/add-language-rules` 안내), 사용자가 명시적으로 설정한 sourceFilter를 재실행마다 덮어쓰지 않는다. 비어 있지 않은 기존 값은 다음 세 경우로 처리한다.
