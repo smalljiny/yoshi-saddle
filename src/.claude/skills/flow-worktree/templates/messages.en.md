@@ -25,6 +25,24 @@ Running them in the main hub breaks dev-context isolation.
 When finished: /flow-worktree teardown {topic}
 ```
 
+## TARGET_WORKSPACE_IN_GROUP
+
+```text
+{workspace} (new workspace in group {group} [{group_ref}])
+```
+
+## TARGET_WORKSPACE_UNGROUPED
+
+```text
+{workspace} (new workspace; the calling workspace is not in a group)
+```
+
+## TEARDOWN_WORKSPACE_HINT
+
+```text
+To close the session workspace at teardown as well: /flow-worktree teardown {topic} --workspace {workspace}
+```
+
 ## READY_MANUAL
 
 ```text

@@ -25,6 +25,24 @@ main hub 에서 실행하면 dev-context 격리가 깨집니다.
 완료 후: /flow-worktree teardown {topic}
 ```
 
+## TARGET_WORKSPACE_IN_GROUP
+
+```text
+{workspace} ({group} 그룹 [{group_ref}] 의 새 workspace)
+```
+
+## TARGET_WORKSPACE_UNGROUPED
+
+```text
+{workspace} (새 workspace — 호출 workspace 가 그룹에 속하지 않음)
+```
+
+## TEARDOWN_WORKSPACE_HINT
+
+```text
+teardown 때 세션 workspace 도 닫으려면: /flow-worktree teardown {topic} --workspace {workspace}
+```
+
 ## READY_MANUAL
 
 ```text

@@ -1,5 +1,5 @@
 ---
-version: 8
+version: 9
 name: flow-worktree
 description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session (start), or sync-back documents and remove the worktree (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, completion gate, and main dev-context reconciliation.
 origin: harness
@@ -15,13 +15,14 @@ user-invocable: true
 ## Usage
 
 ```
-/flow-worktree <topic>                        (start) 프로비저닝 + 오른쪽 새 pane 에 세션 기동
+/flow-worktree <topic>                        (start) 프로비저닝 + 호출 workspace 그룹의 새 workspace 에 세션 기동
 /flow-worktree <topic> --surface <ref>        start — 기존 surface(예: surface:71)에 기동
 /flow-worktree <topic> --base <branch>        start — worktree base 브랜치(생략 시 config.git.baseBranch, 없으면 develop)
 
 /flow-worktree teardown <topic>               문서 sync-back + worktree 제거 + main dev-context 정합화
 /flow-worktree teardown <topic> --delete-branch   + 머지된 feature/<topic> 브랜치 삭제
 /flow-worktree teardown <topic> --surface <ref>   + worktree 세션 pane 닫기
+/flow-worktree teardown <topic> --workspace <ref> + worktree 세션 workspace 닫기 (예: workspace:12)
 /flow-worktree teardown <topic> --force           미커밋 변경이 있어도 제거 (아카이브 가드는 넘지 않음)
 /flow-worktree teardown <topic> --discard-unarchived   아카이브되지 않은 backlog·active 산출물을 버리고 제거 (아카이브 가드만 넘음)
 ```
@@ -103,7 +104,7 @@ rm -f "$LOG"
 
 검증 통과 조건(격리 확인 값이 대상 토픽, git status clean)은 `wf-worktree-context` Step 3 의 통과 조건과 같다.
 
-### S4. 대상 surface 해석
+### S4. 기동 대상 해석
 
 cmux 환경 여부를 확인한다:
 
@@ -114,29 +115,64 @@ cmux ping
 
 `cmux ping` 이 실패하거나 `CMUX_WORKSPACE_ID` 가 비어 있으면 **수동 폴백**(아래)을 출력하고 중단한다.
 
-대상 surface 를 정한다:
+기동 방식을 정한다. 첫 일치 행을 적용한다:
 
-- `--surface <ref>` 가 주어졌으면 그 ref 를 쓴다. 단 그 surface 가 caller surface(`CMUX_SURFACE_ID`)와 같으면 {{msg:SAME_SURFACE}}를 출력하고 중단한다(현재 에이전트 세션에 `claude` 를 보내면 세션이 중첩된다).
-- `--surface` 가 없으면 caller workspace 오른쪽에 새 terminal pane 을 additive 로 만들고(focus 이동 없음) 그 surface ref 를 잡는다:
-  ```bash
-  cmux --id-format both new-pane --workspace "$CMUX_WORKSPACE_ID" --type terminal --direction right --focus false --json
-  ```
-  출력 JSON 에서 생성된 surface 의 ref(`surface_ref`, 형태 `surface:<N>`)를 `TARGET` 으로 잡는다. 출력에 surface ref 가 없으면 직후 `cmux list-pane-surfaces --workspace "$CMUX_WORKSPACE_ID" --json` 으로 새 pane 의 surface ref 를 확인한다.
+| 조건 | 방식 |
+|---|---|
+| `--surface <ref>` 가 주어졌고 그 ref 가 caller surface(`CMUX_SURFACE_ID`)와 같음 | {{msg:SAME_SURFACE}}를 출력하고 중단한다(현재 에이전트 세션에 `claude` 를 보내면 세션이 중첩된다) |
+| `--surface <ref>` 가 주어짐 | **surface 방식**: `TARGET` 은 그 ref 다. S5 에서 명령을 보낸다 |
+| `--surface` 가 없음 | **workspace 방식**: 아래 블록으로 새 workspace 를 만든다. workspace 생성과 세션 기동이 이 블록 한 번에 끝난다 |
 
-### S5. 세션 기동
+workspace 방식 블록 — 첫머리 `TOPIC`·`WT` 를 토픽과 S3 의 `WT` 값으로 채우고 Bash 호출 한 번으로 실행한다. caller workspace ref 를 `cmux identify` 로 얻고, 그 ref 를 멤버로 가진 workspace 그룹을 찾는다. 그룹이 있으면 그 그룹 안 caller 바로 뒤에, 없으면 그룹 밖에 새 workspace 를 만든다(focus 이동 없음). 새 workspace 는 이름이 토픽이고, 작업 디렉토리가 `WT` 이며, 첫 명령으로 `claude` 를 실행한다:
 
-대상 surface 에 worktree 진입 + Claude 기동 명령을 보낸다(focus 이동 없음):
+```bash
+TOPIC="<topic>"
+WT="<WT>"
+CALLER="$(cmux --json identify 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const r=JSON.parse(s).caller.workspace_ref;process.stdout.write(typeof r==="string"?r:"")}catch(e){}})')"
+GROUP_INFO="$(CMUX_QUIET=1 cmux --json workspace-group list 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const c=process.argv[1];const g=c?(JSON.parse(s).groups||[]).find(g=>Array.isArray(g.member_workspace_refs)&&g.member_workspace_refs.includes(c)):null;if(g)process.stdout.write(g.ref+"\n"+String(g.name).replace(/\n/g," "))}catch(e){}})' "$CALLER")"
+GROUP_REF="$(printf '%s\n' "$GROUP_INFO" | sed -n 1p)"
+GROUP_NAME="$(printf '%s\n' "$GROUP_INFO" | sed -n 2p)"
+set -- --name "$TOPIC" --cwd "$WT" --command claude --focus false
+if [ -n "$GROUP_REF" ]; then set -- "$@" --group "$GROUP_REF" --group-placement afterCurrent --group-reference "$CALLER"; fi
+if OUT="$(CMUX_QUIET=1 cmux new-workspace "$@" 2>&1)"; then RC=0; else RC=$?; fi
+TARGET="$(printf '%s\n' "$OUT" | sed -n 's/^OK \(workspace:[0-9][0-9]*\)$/\1/p' | head -n 1)"
+printf 'RC=%s\nCALLER=%s\nGROUP_REF=%s\nGROUP_NAME=%s\nTARGET=%s\n' "$RC" "$CALLER" "$GROUP_REF" "$GROUP_NAME" "$TARGET"
+if [ "$RC" -ne 0 ] || [ -z "$TARGET" ]; then
+  printf '=== cmux output ===\n%s\n' "$OUT"
+fi
+```
+
+출력된 값으로 판정한다. 첫 일치 행을 적용한다:
+
+| 상태 | 동작 |
+|---|---|
+| `RC` 가 0 이 아니거나 `TARGET` 이 비어 있음 | 블록이 출력한 cmux 출력을 그대로 보여 주고, **수동 폴백**(S6)을 출력한 뒤 중단한다 |
+| 그 밖 | S5 를 건너뛰고 S6 으로 간다(세션은 `--command claude` 로 이미 기동됐다) |
+
+`CALLER` 가 비거나(identify 실패) 그룹을 찾지 못하면 `GROUP_REF` 가 비고, 블록은 그룹 밖에 workspace 를 만든다.
+
+### S5. 세션 기동 (surface 방식만)
+
+surface 방식이면 대상 surface 에 worktree 진입 + Claude 기동 명령을 보낸다(focus 이동 없음):
 
 ```bash
 cmux send --surface <TARGET> "cd $WT && claude
 "
 ```
 
+workspace 방식이면 이 단계를 실행하지 않는다.
+
 ### S6. 보고
 
-{{msg:READY}}를 출력한다. `{wt}`는 worktree 경로(`WT`), `{topic}`은 토픽, `{branch}`는 S3 이 로그에서 읽은 `BASE`(이번 호출의 요청 base), `{target}`은 세션을 띄운 surface ref(`TARGET`)다. 이미 있는 worktree 를 다시 프로비저닝한 호출이면 `{branch}`는 처음 만들 때 쓴 base 와 다를 수 있다.
+{{msg:READY}}를 출력한다. `{wt}`는 worktree 경로(`WT`), `{topic}`은 토픽, `{branch}`는 S3 이 로그에서 읽은 `BASE`(이번 호출의 요청 base)다. 이미 있는 worktree 를 다시 프로비저닝한 호출이면 `{branch}`는 처음 만들 때 쓴 base 와 다를 수 있다. `{target}`은 방식에 따라 정한다:
 
-**수동 폴백**(cmux 불가 시 — provision 은 이미 성공): {{msg:READY_MANUAL}}을 출력한다 (`{wt}`는 worktree 경로).
+- surface 방식: surface ref(`TARGET`) 그대로.
+- workspace 방식이고 `GROUP_REF` 가 비어 있지 않음: {{msg:TARGET_WORKSPACE_IN_GROUP}} (`{workspace}`는 `TARGET`, `{group}`은 `GROUP_NAME`, `{group_ref}`는 `GROUP_REF`).
+- workspace 방식이고 `GROUP_REF` 가 비어 있음: {{msg:TARGET_WORKSPACE_UNGROUPED}} (`{workspace}`는 `TARGET`).
+
+workspace 방식이면 `READY` 뒤에 {{msg:TEARDOWN_WORKSPACE_HINT}}를 출력한다 (`{topic}`은 토픽, `{workspace}`는 `TARGET`).
+
+**수동 폴백**(cmux 불가 또는 workspace 생성 실패 — provision 은 이미 성공): {{msg:READY_MANUAL}}을 출력한다 (`{wt}`는 worktree 경로).
 
 ## Teardown 서브커맨드
 
@@ -262,7 +298,7 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=phase 2>/dev/n
   && node .harness/scripts/dev-context.js remove-topic --topic=<topic>
 ```
 
-### T7. cmux pane 정리 (선택)
+### T7. cmux 세션 정리 (선택)
 
 `--surface <ref>` 가 주어졌으면 그 worktree 세션 surface 를 닫는다:
 
@@ -270,7 +306,23 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=phase 2>/dev/n
 cmux close-surface --workspace "${CMUX_WORKSPACE_ID}" --surface <ref>
 ```
 
-`--surface` 가 없으면 닫지 않고 안내만 한다(어느 pane 인지 확실치 않으면 닫지 않는다).
+`--workspace <ref>` 가 주어졌으면 그 worktree 세션 workspace 를 닫는다. 아래 블록의 `WS` 를 그 값으로 채우고 Bash 호출 한 번으로 실행한다. 블록은 값이 `^workspace:[0-9]+$` 형식인지, 그리고 caller workspace(이 teardown 을 실행하는 main hub 세션의 workspace)가 아닌지 확인한 뒤에만 닫는다:
+
+```bash
+WS="<ref>"
+case "$WS" in
+  workspace:*[!0-9]*|workspace:) printf 'WS_INVALID=%s\n' "$WS"; exit 0 ;;
+  workspace:*) ;;
+  *) printf 'WS_INVALID=%s\n' "$WS"; exit 0 ;;
+esac
+CALLER="$(cmux --json identify 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const r=JSON.parse(s).caller.workspace_ref;process.stdout.write(typeof r==="string"?r:"")}catch(e){}})')"
+if [ -z "$CALLER" ] || [ "$CALLER" = "$WS" ]; then printf 'WS_SKIPPED=%s CALLER=%s\n' "$WS" "$CALLER"; exit 0; fi
+if CMUX_QUIET=1 cmux close-workspace --workspace "$WS"; then printf 'WS_CLOSED=%s\n' "$WS"; else printf 'WS_CLOSE_FAILED=%s\n' "$WS"; fi
+```
+
+출력 줄로 판정한다: `WS_CLOSED=` 면 닫힌 것이다. `WS_INVALID=` 면 형식이 맞지 않아 닫지 않았고, `WS_SKIPPED=` 면 caller workspace 를 알 수 없거나 caller 와 같아 닫지 않았으며, `WS_CLOSE_FAILED=` 면 cmux 가 실패했다. 닫지 않은 경우 그 이유를 대화 언어로 알린다. 어느 경우든 teardown 은 이미 끝났으므로 T8 로 진행한다.
+
+`--surface`·`--workspace` 가 모두 없으면 닫지 않고 안내만 한다(어느 세션인지 확실치 않으면 닫지 않는다 — workspace 이름이 토픽과 같아도 이름으로 찾아 닫지 않는다).
 
 ### T8. 보고
 
@@ -304,5 +356,6 @@ worktree 프로비저닝 후 그 토픽의 `/flow-*`(plan 이후 — `/flow-impl
 
 - 프로비저닝·sync-back·제거 로직은 `wf-worktree-context` 소유다. 이 스킬은 중복 정의하지 않고 위임하며, 완료 게이트·브랜치 안전·main dev-context 정합화·cmux 만 소유한다.
 - cmux 는 별도 설치 대상(에이전트용 터미널 스킬)이다. 미설치 시 start 는 수동 폴백을 안내하고, teardown 의 cmux pane 정리(T7)는 건너뛴다.
-- cmux 제어(pane 생성·send·close)는 focus 를 바꾸지 않는다 — `new-pane --focus false`, `send`·`close-surface` 는 focus 이동 없음. 사용자는 별도 workspace 를 보고 있을 수 있으므로 focus 를 뺏지 않는다.
+- cmux 제어(workspace 생성·send·close)는 focus 를 바꾸지 않는다 — `new-workspace --focus false`, `send`·`close-surface`·`close-workspace` 는 focus 이동 없음. 사용자는 별도 workspace 를 보고 있을 수 있으므로 focus 를 뺏지 않는다.
+- workspace 방식은 cmux 0.65.2 에서 확인했다: `new-workspace` 는 `--json` 을 줘도 `OK workspace:<N>` 한 줄을 출력하고, `--group-placement afterCurrent --group-reference <caller>` 로 그룹 안 caller 바로 뒤에 놓인다. `CMUX_QUIET=1` 은 legacy 명령 alias 안내문을 끈다.
 - teardown 은 미머지 브랜치를 강제 삭제하지 않는다 — `-d`(안전 삭제)만 쓰고, docs/specs·코드가 브랜치에만 있는 상태에서 유실을 막는다.

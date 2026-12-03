@@ -87,7 +87,7 @@ src/.claude/skills/flow-worktree/
 
 순서 중 하나가 실패하면 표식 없이 종료하고, 다음 실행이 순서 1부터 다시 한다. 1b가 만든 항목은 2·3단계의 존재 검사가 건너뛰므로, 공용 exclude에 새로 등록되지 않는다.
 
-### flow-worktree start (S1·S3·S6)
+### flow-worktree start (S1·S3–S6)
 
 S1은 토픽 이름이 `^[a-zA-Z0-9_-]+$`에 맞지 않거나, `-`로 시작하거나, `null`이면 `INVALID_TOPIC_NAME`을 출력하고 중단한다. `provision.sh`와 같은 규칙이라 S3 전에 막힌다.
 
@@ -99,7 +99,9 @@ S3은 `--base` 값이 주어지면 `^[A-Za-z0-9._/-]+$`이고 `-`로 시작하�
 | `RC` = 0, `PROBE` ≠ 토픽 또는 `STATUS`가 비어 있지 않음 | 로그를 보여 주고 S4 전에 중단 |
 | 그 외 | S4로 진행 |
 
-S6의 `READY` 메시지에서 `{branch}`는 S3이 읽은 요청 base다. 이미 있는 worktree를 다시 프로비저닝했다면 처음 만들 때 쓴 base와 다를 수 있다.
+S4는 세션을 띄울 곳을 정한다. `--surface <ref>`가 있으면 그 surface에 `cd <WT> && claude`를 보낸다(S5, caller surface와 같으면 중단). 없으면 새 workspace를 만든다. `cmux identify`로 caller workspace ref를 얻고, `workspace-group list`에서 그 ref를 멤버로 가진 그룹을 찾는다. 그룹이 있으면 `new-workspace --group <g> --group-placement afterCurrent --group-reference <caller>`로 그 그룹 안 caller 바로 뒤에, 없으면 그룹 밖에 만든다. 새 workspace는 이름이 토픽, 작업 디렉토리가 `WT`이고 `--command claude`로 세션을 바로 띄운다. focus는 옮기지 않는다. cmux 0.65.2의 `new-workspace`는 `OK workspace:<N>` 한 줄을 출력하며, 이 ref를 얻지 못하면 출력을 보여 주고 수동 폴백(`READY_MANUAL`)으로 끝난다.
+
+S6의 `READY` 메시지에서 `{branch}`는 S3이 읽은 요청 base다. 이미 있는 worktree를 다시 프로비저닝했다면 처음 만들 때 쓴 base와 다를 수 있다. `{target}`은 surface ref이거나, 새 workspace ref와 그룹 이름이다. workspace로 띄웠으면 teardown에서 `--workspace <ref>`로 그 workspace를 닫을 수 있다고 함께 안내한다. teardown T7은 이 값이 `workspace:<숫자>` 형식이고 caller workspace가 아닐 때만 `close-workspace`를 실행하며, 이름으로 workspace를 찾아 닫지는 않는다.
 
 ### flow-worktree teardown (T3)
 

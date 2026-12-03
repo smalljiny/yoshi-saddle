@@ -1,5 +1,5 @@
 ---
-version: 9
+version: 10
 name: wf-worktree-context
 description: Provision an isolated sibling git worktree for a confirmed topic and inject the git-untracked harness context (shared tooling symlinks, .harness copy, per-worktree docs/_local, spec/plan handoff copy, env, dev-context isolation), then tear it down with a docs/_local/done sync-back. Use when a topic moves to worktree-rooted implementation so /flow-* runs isolated from the main hub's dev-context, or when removing such a worktree. Not for browser/cmux control — pane targeting stays with the caller.
 origin: harness
@@ -70,7 +70,7 @@ bash .claude/skills/wf-worktree-context/scripts/provision.sh <topic>
 
 ### Step 4 — worktree-rooted 세션 기동 (호출자)
 
-프로비저닝 후 그 worktree 디렉토리에서 Claude 세션을 연다. cmux 대상 pane 이 지정됐으면 호출자가 `cmux send`/`send-key` 로 `cd <worktree> && claude` 를 보낸다. 세션 상태줄에 토픽 pin 이 뜨면 dev-context 격리 확인.
+프로비저닝 후 그 worktree 디렉토리에서 Claude 세션을 연다. 기동 위치(새 cmux workspace 또는 지정 surface)와 방법은 호출자가 정한다 — 예: `flow-worktree` 는 `cmux new-workspace --cwd <worktree> --command claude` 또는 `cmux send` 로 `cd <worktree> && claude` 를 쓴다. 세션 상태줄에 토픽 pin 이 뜨면 dev-context 격리 확인.
 
 ## Operating Rule
 
