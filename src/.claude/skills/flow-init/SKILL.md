@@ -1,5 +1,5 @@
 ---
-version: 14
+version: 15
 name: flow-init
 description: Initialize or update project section of CLAUDE.md and AGENTS.md.
 origin: harness
@@ -339,15 +339,42 @@ Step 3·4의 최종 조립본을 `CLAUDE.md`, `AGENTS.md` 순서로 파일마다
 
 Step 1에서 두 파일(`CLAUDE.md`, `AGENTS.md`) 모두 `ABORT`(중단)를 선택한 경우 이 단계를 건너뛴다.
 
-`scripts/deploy-harness.sh` 파일 존재 여부로 저장소 유형을 감지하고 `config.docs.sourceFilter`를 설정한다.
+기존 값과 저장소 유형으로 `config.docs.sourceFilter`를 정한다. 다음 순서로 진행한다.
 
-**보존 정책 (선결 조건)**: 먼저 다음 명령으로 현재 값을 조회한다. `dev-context.js read`는 배열 원소를 저장 순서대로 한 줄당 하나씩 출력하고, 빈 배열·null·미설정은 빈 stdout을 낸다.
+1. **기존 값 조회**: 다음 명령으로 현재 값을 조회한다. `dev-context.js read`는 배열 원소를 저장 순서대로 한 줄당 하나씩 출력하고, 빈 배열·null·미설정은 빈 stdout을 낸다. 명령이 비-0 exit으로 끝나면 아래 판정표의 R5를 적용하고 Step 5를 끝낸다 (저장소 유형 판정과 `set-field`를 하지 않는다).
+
+   ```bash
+   node .harness/scripts/dev-context.js read --field=config.docs.sourceFilter
+   ```
+
+2. **저장소 유형 판정**: 실행 위치에 `scripts/deploy-harness.sh` 파일이 있으면 하네스 저장소, 없으면 일반 저장소다.
+3. **판정표 적용**: R1–R4를 위에서부터 차례로 확인해 처음 일치하는 행 하나만 적용한다. 그 행의 동작에서 `set-field`가 비-0 exit으로 끝나면 그 행의 출력 대신 R5를 적용한다.
+
+용어: 새 기본값 = `["src/","scripts/","CLAUDE.md"]`, O1 = `[".claude/",".codex/",".harness/","CLAUDE.md","AGENTS.md"]`, O2 = `[".claude/",".agents/",".harness/","CLAUDE.md","AGENTS.md"]`.
+
+| 행 | 기존 값 (조회 stdout) | 저장소 유형 | 동작 | 출력 메시지 (출력 단계) |
+|---|---|---|---|---|
+| R1 | 비어 있음 | 하네스 | 아래 감지 로직의 하네스 저장소 코드 블록으로 새 기본값 기록 | Step 5: {{msg:HARNESS_REPO_DETECTED}} / Step 7: {{msg:SOURCEFILTER_DETECTED}} |
+| R2 | 비어 있음 | 일반 | 아래 감지 로직의 일반 프로젝트 코드 블록으로 `[]` 기록 | Step 5: {{msg:GENERAL_REPO_DETECTED}} / Step 7: {{msg:SOURCEFILTER_DETECTED_EMPTY}} |
+| R3 | O1 또는 O2와 정확히 같음 | 하네스 | 아래 옛 기본값 이전으로 새 기본값 기록 (`.codex/` 치환 단계를 거치지 않는다) | Step 7: {{msg:SOURCEFILTER_UPGRADED}} |
+| R4 | 그 밖 (R1–R3에 맞지 않는 비어 있지 않은 값. 일반 저장소의 O1·O2 포함) | 무관 | 값을 보존하고 아래 `.codex/` 치환 절차 1–5 실행 | Step 7: {{msg:SOURCEFILTER_KEPT}} 또는 {{msg:SOURCEFILTER_MIGRATED}} |
+| R5 | `read` 또는 이 단계의 `set-field`가 비-0 exit | 무관 | 값을 바꾸지 않은 것으로 본다 | Step 7: {{msg:SOURCEFILTER_DETECT_FAILED}}만 |
+
+- R5를 적용하면 저장소 유형 메시지와 다른 sourceFilter 결과 메시지를 출력하지 않는다. R1·R2의 저장소 유형 메시지는 `set-field`가 exit 0으로 끝난 뒤에만 Step 5에서 출력한다.
+- sourceFilter 결과 메시지는 Step 5에서 출력하지 않고 Step 7 블록 순서 3의 config 줄에 출력한다.
+- 일반 저장소에서는 R3을 적용하지 않는다. 일반 저장소의 O1·O2는 R4로 간다 (O1은 치환을 거쳐 O2로 기록되고, O2는 그대로 보존된다).
+
+**O1·O2 비교 규칙**: 조회 stdout 끝의 줄바꿈 1개를 무시하고 줄 단위로 나눈 목록을 저장 순서대로 쓴다. 이 목록이 O1의 원소 목록(`.claude/`, `.codex/`, `.harness/`, `CLAUDE.md`, `AGENTS.md`) 또는 O2의 원소 목록(`.claude/`, `.agents/`, `.harness/`, `CLAUDE.md`, `AGENTS.md`)과 줄 수가 같고 모든 위치의 줄이 바이트 단위로 같을 때만 일치다. 앞뒤 공백, 원소 순서, 원소 수 중 하나라도 다르면 일치가 아니며 R4를 적용한다 (예: O2 끝에 `src/custom/`을 덧붙인 6원소 값은 R4).
+
+**옛 기본값 이전 (R3 전용)**: 새 기본값을 다음 명령으로 기록한다. exit 0이면 Step 7에 {{msg:SOURCEFILTER_UPGRADED}}를 출력한다 (`{value}`는 기록한 새 기본값 배열). 이 행에서는 아래 `.codex/` 치환 단계를 실행하지 않고, {{msg:SOURCEFILTER_KEPT}}·{{msg:SOURCEFILTER_MIGRATED}}를 출력하지 않는다. 비-0 exit이면 R5를 적용한다.
 
 ```bash
-node .harness/scripts/dev-context.js read --field=config.docs.sourceFilter
+node .harness/scripts/dev-context.js set-field \
+  --field=config.docs.sourceFilter \
+  --value='["src/","scripts/","CLAUDE.md"]'
 ```
 
-기존 `config.docs.sourceFilter`가 **존재하면서 빈 배열·null·미설정이 아닌 경우**(stdout에 한 줄 이상) 감지 결과를 적용하지 않고 기존 값을 유지한다. `/flow-init`은 imports 재생성을 위해 재실행될 수 있으므로 (`/add-language-rules` 안내), 사용자가 명시적으로 설정한 sourceFilter를 재실행마다 덮어쓰지 않는다. 보존 분기에서는 아래 `.codex/` 치환 단계만 실행한다.
+**보존 (R4)**: `/flow-init`은 imports 재생성을 위해 재실행될 수 있으므로 (`/add-language-rules` 안내), 사용자가 명시적으로 설정한 sourceFilter를 재실행마다 덮어쓰지 않는다. R4의 보존 분기에서는 감지 결과를 적용하지 않고 아래 `.codex/` 치환 단계만 실행한다.
 
 **`.codex/` 치환 (보존 분기 전용)**: 리뷰 엔진 스킬 경로가 `.codex/`에서 `.agents/`로 옮겨졌으므로, 보존한 값의 원소 중 정확히 `.codex/`인 원소만 `.agents/`로 바꾼다.
 
@@ -364,19 +391,19 @@ node .harness/scripts/dev-context.js read --field=config.docs.sourceFilter
    예: 기존 `[".claude/",".codex/",".harness/","CLAUDE.md","AGENTS.md","src/custom/"]` → 기록 `[".claude/",".agents/",".harness/","CLAUDE.md","AGENTS.md","src/custom/"]`.
 5. `read` 또는 `set-field`가 비-0 exit으로 끝나면 값을 바꾸지 않은 것으로 보고 Step 7에 {{msg:SOURCEFILTER_DETECT_FAILED}}를 출력한다.
 
-기존 값이 부재(미설정·빈 배열·null, 즉 빈 stdout)일 때만 아래 감지 로직을 적용한다. 감지 로직이 기록한 값에는 치환 단계를 실행하지 않는다.
+기존 값이 부재(미설정·빈 배열·null, 즉 빈 stdout)일 때만(R1·R2) 아래 감지 로직을 적용한다. 감지 로직과 R3이 기록한 값에는 치환 단계를 실행하지 않는다.
 
-**감지 로직** (기존 값 부재 시):
+**감지 로직** (기존 값 부재 시, R1·R2). 각 코드 블록의 `set-field`가 비-0 exit으로 끝나면 아래 `Output` 줄을 실행하지 않고 R5를 적용한다.
 
-`scripts/deploy-harness.sh`가 존재하면 (하네스 저장소):
+`scripts/deploy-harness.sh`가 존재하면 (하네스 저장소, R1):
 ```bash
 node .harness/scripts/dev-context.js set-field \
   --field=config.docs.sourceFilter \
-  --value='[".claude/",".agents/",".harness/","CLAUDE.md","AGENTS.md"]'
+  --value='["src/","scripts/","CLAUDE.md"]'
 ```
 Output {{msg:HARNESS_REPO_DETECTED}}.
 
-`scripts/deploy-harness.sh`가 없으면 (일반 프로젝트):
+`scripts/deploy-harness.sh`가 없으면 (일반 프로젝트, R2):
 ```bash
 node .harness/scripts/dev-context.js set-field \
   --field=config.docs.sourceFilter \
@@ -444,7 +471,7 @@ node .harness/scripts/dev-context.js set-field --field=config.graphify.targets -
 
 1. {{msg:RESULT_TITLE}}
 2. 파일마다(`CLAUDE.md`, `AGENTS.md` 순서) 한 줄: 두 칸 들여쓰기, 그 파일의 상태 메시지, 공백 하나, 파일 이름. 상태 메시지는 {{msg:STATUS_NEW}}, {{msg:STATUS_UPDATED}}, {{msg:STATUS_UNCHANGED}}, {{msg:STATUS_ABORTED}}, {{msg:WRITE_STOP_UNRECOGNIZED}}, {{msg:WRITE_STOP_CONFLICT}}, {{msg:WRITE_STOP_CHECK_FAILED}}, {{msg:WRITE_STOP_CHANGED}}, {{msg:WRITE_STOP_RECHECK_FAILED}}, {{msg:WRITE_STOP_BACKUP_FAILED}} 중 하나다. 쓰기 중단 상태이면 그 줄 바로 아래에 네 칸 들여쓰기로 진단 줄을 출력한다 (아래 종류별 진단).
-3. config 줄(두 칸 들여쓰기), 해당하는 것만 이 순서로: {{msg:SOURCEFILTER_DETECTED}} (`{value}`는 설정한 배열, 예: `[".claude/",".agents/",".harness/","CLAUDE.md","AGENTS.md"]`) 또는 {{msg:SOURCEFILTER_DETECTED_EMPTY}}(일반 프로젝트) 또는 {{msg:SOURCEFILTER_KEPT}} 또는 {{msg:SOURCEFILTER_MIGRATED}} (`{value}`는 치환 후 기록한 배열) 또는 {{msg:SOURCEFILTER_DETECT_FAILED}}; {{msg:RULES_ABSENT_EMPTY}}; {{msg:GRAPHIFY_DETECTED}} (`{targets}`는 확정해 기록한 배열) 또는 {{msg:GRAPHIFY_KEPT}} 또는 {{msg:GRAPHIFY_UNSET_KEPT}} 또는 {{msg:GRAPHIFY_DETECT_FAILED}}.
+3. config 줄(두 칸 들여쓰기), 해당하는 것만 이 순서로: {{msg:SOURCEFILTER_DETECTED}} (`{value}`는 설정한 배열, 예: `["src/","scripts/","CLAUDE.md"]`) 또는 {{msg:SOURCEFILTER_DETECTED_EMPTY}}(일반 프로젝트) 또는 {{msg:SOURCEFILTER_KEPT}} 또는 {{msg:SOURCEFILTER_MIGRATED}} (`{value}`는 치환 후 기록한 배열) 또는 {{msg:SOURCEFILTER_UPGRADED}} (`{value}`는 기록한 새 기본값 배열 `["src/","scripts/","CLAUDE.md"]`) 또는 {{msg:SOURCEFILTER_DETECT_FAILED}}; {{msg:RULES_ABSENT_EMPTY}}; {{msg:GRAPHIFY_DETECTED}} (`{targets}`는 확정해 기록한 배열) 또는 {{msg:GRAPHIFY_KEPT}} 또는 {{msg:GRAPHIFY_UNSET_KEPT}} 또는 {{msg:GRAPHIFY_DETECT_FAILED}}.
 4. 아래 "언어 적용값 안내".
 
 상태·config 줄의 뜻 (감지 표기는 {{msg:DETECTED}}):
@@ -462,8 +489,9 @@ node .harness/scripts/dev-context.js set-field --field=config.graphify.targets -
   - `WRITE_STOP_BACKUP_FAILED`: 백업 명령 exit ≠ 0 — {{msg:CAUSE_LINE}} (`{cause}`는 백업 경로와 오류) 다음 {{msg:FIX_BACKUP}}
 - 멱등성: 두 파일이 모두 `STATUS_NEW`·`STATUS_UPDATED`·`STATUS_UNCHANGED` 중 하나로 끝난 뒤 같은 입력으로 재실행하면 두 파일 모두 `STATUS_UNCHANGED`이다.
 - `SOURCEFILTER_DETECTED`·`SOURCEFILTER_DETECTED_EMPTY`: 기존 sourceFilter가 부재해 자동 감지값을 set한 경우
-- `SOURCEFILTER_KEPT`: 기존 sourceFilter가 존재(빈 배열·null·미설정 아님)하고 정확히 `.codex/`인 원소가 없어 값을 바꾸지 않고 보존한 경우. 감지 줄·`SOURCEFILTER_MIGRATED`와 상호 배타.
-- `SOURCEFILTER_MIGRATED`: 기존 sourceFilter를 보존하면서 정확히 `.codex/`인 원소만 `.agents/`로 바꿔 기록한 경우. 감지 줄·`SOURCEFILTER_KEPT`와 상호 배타.
+- `SOURCEFILTER_KEPT`: 기존 sourceFilter가 존재(빈 배열·null·미설정 아님)하고 정확히 `.codex/`인 원소가 없어 값을 바꾸지 않고 보존한 경우. 감지 줄·`SOURCEFILTER_MIGRATED`·`SOURCEFILTER_UPGRADED`와 상호 배타.
+- `SOURCEFILTER_MIGRATED`: 기존 sourceFilter를 보존하면서 정확히 `.codex/`인 원소만 `.agents/`로 바꿔 기록한 경우. 감지 줄·`SOURCEFILTER_KEPT`·`SOURCEFILTER_UPGRADED`와 상호 배타.
+- `SOURCEFILTER_UPGRADED`: 하네스 저장소에서 기존 sourceFilter가 옛 하네스 기본값 O1 또는 O2와 원소·순서까지 정확히 같아 새 기본값 `["src/","scripts/","CLAUDE.md"]`로 교체해 기록한 경우 (Step 5 R3). 감지 줄·`SOURCEFILTER_KEPT`·`SOURCEFILTER_MIGRATED`와 상호 배타.
 - `RULES_ABSENT_EMPTY`: `.harness/rules/` 디렉토리가 없거나 glob 결과가 0건이어서 begin/end 마커 사이에 import 라인을 생성하지 않은 경우 추가 출력한다 (마커 자체는 유지). 그 외 경우 본 라인을 출력하지 않는다.
 - `GRAPHIFY_DETECTED`: 기존 `config.graphify.targets`가 부재(빈 배열·null·미설정)해 추천값을 사용자 확정 후 set한 경우. 출력 배열은 `AskUserQuestion`으로 확정된 최종 값.
 - `GRAPHIFY_KEPT`: 기존 `config.graphify.targets`가 비어 있지 않은 배열이어서 추천을 건너뛰고 보존한 경우. 감지 줄과 상호 배타.
@@ -520,5 +548,5 @@ node .harness/scripts/dev-context.js set-field --field=config.graphify.targets -
 - **검사·재확인을 통과한 조립본만 쓴다** — Step 1 스냅숏이 판정·조립 입력과 기준 해시를 함께 제공하고, 쓰기 단계가 `lang.js check` → 재확인 → 변경 감지 → 백업 → 쓰기 순서를 지킨다.
 - **harness-guide 블록 갱신** — 업데이트 시 AGENTS.md의 harness-guide 블록을 현재 `.harness/harness-guide.md` 내용으로 최신화.
 - **graphify 중복 섹션 제거** — CLAUDE.md 본문과 AGENTS.md의 end 마커 외부에 별도 `## graphify` 섹션이 있으면 삭제한다. canonical 위치는 `@.harness/harness-guide.md` import 또는 begin/end 마커 내부 임베드 본문이다.
-- **저장소 유형 자동 감지** — `scripts/deploy-harness.sh` 존재 여부로 `config.docs.sourceFilter` 기본값을 결정한다 (하네스: prefix 목록 / 일반: 빈 배열). **기존 non-empty 값은 보존**한다 — `/flow-init`은 imports 재생성을 위해 재실행 가능하므로, 사용자 명시 설정을 재실행마다 덮어쓰지 않는다 (빈 배열·null·미설정일 때만 감지값 적용). 보존한 값에서는 정확히 `.codex/`인 원소만 `.agents/`로 바꾼다.
+- **저장소 유형 자동 감지** — `scripts/deploy-harness.sh` 존재 여부로 `config.docs.sourceFilter` 기본값을 결정한다 (하네스: `["src/","scripts/","CLAUDE.md"]` / 일반: 빈 배열). 빈 배열·null·미설정일 때만 감지값을 적용한다. **옛 하네스 기본값 이전**: 하네스 저장소에서만, 기존 값이 O1 또는 O2와 원소·순서까지 정확히 같을 때만 새 기본값으로 교체한다. **그 밖의 non-empty 값은 보존**한다 (일반 저장소의 O1·O2 포함) — `/flow-init`은 imports 재생성을 위해 재실행 가능하므로, 사용자 명시 설정을 재실행마다 덮어쓰지 않는다. 보존한 값에서는 정확히 `.codex/`인 원소만 `.agents/`로 바꾼다.
 - **graphify targets 추천** — 배포 직후 `config.graphify.targets`가 미설정·빈 배열일 때 추천값을 `AskUserQuestion`으로 확정한다. 비어 있지 않은 기존 값은 보존한다 (멱등).

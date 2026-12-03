@@ -508,6 +508,12 @@ Done:
 [migrated] config.docs.sourceFilter .codex/ → .agents/ = {value}
 ```
 
+## SOURCEFILTER_UPGRADED
+
+```text
+[upgraded] config.docs.sourceFilter old harness default → {value}
+```
+
 ## SOURCEFILTER_DETECT_FAILED
 
 ```text
