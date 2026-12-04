@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 name: meta-dev-context
 description: Shared contract for reading and writing dev-context.json via the dev-context.js CLI. Load this skill whenever a command needs to inspect or mutate topic lifecycle state.
 origin: harness
@@ -100,6 +100,8 @@ node .harness/scripts/dev-context.js set-field \
   --field=current_topic --value=null
 ```
 
+A `current_topic` value other than `null` follows the Topic Name Rule; a violation exits 2.
+
 > `--field=current_topic` must NOT be combined with `--topic`.
 
 ---
@@ -139,7 +141,7 @@ A rejected value exits 2 with `<subcommand>: invalid value for <field>: <reason>
 | `2` | Usage or input error | Missing argument or an option given without a value; unknown subcommand; Topic Name Rule violation; field outside the Topic Field Table; value rule violation; malformed config path; invalid config array value; `--topic` combined with a global field; write to a protected or read-only field |
 | `3` | Rule rejection | Transition not allowed; registering a topic that already exists; topic not found; `force-state` to an unknown state, or a forward `force-state` without its flag |
 
-Input errors (exit 2) are detected before the state file is read. Error messages are one line on stderr. Callers may keep treating any non-zero exit as failure; the codes only add detail.
+Input errors (exit 2) are detected before the state file is read. Messages for the input, name, field, value, and corrupted-file checks are one line on stderr; the usage, transition, and `force-state` messages keep their earlier multi-line text. Callers may keep treating any non-zero exit as failure; the codes only add detail.
 
 ---
 
