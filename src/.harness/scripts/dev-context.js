@@ -54,10 +54,10 @@ function coerceConfigValue(value) {
     try {
       parsed = JSON.parse(value)
     } catch (e) {
-      die(`config value parse error: failed to parse JSON array — ${e.message} (input: ${value})`)
+      fail(EXIT_USAGE, `config value parse error: failed to parse JSON array — ${e.message} (input: ${value})`)
     }
     if (!Array.isArray(parsed) || !parsed.every(el => typeof el === 'string' && !/[\r\n]/.test(el))) {
-      die('config array values allow only string elements — no newlines or non-string elements (e.g. [".claude/", ".harness/"])')
+      fail(EXIT_USAGE, 'config array values allow only string elements — no newlines or non-string elements (e.g. [".claude/", ".harness/"])')
     }
     return parsed
   }
@@ -117,9 +117,14 @@ function parseArgs(argv) {
   return args
 }
 
-function die(msg) {
+// 종료 코드 (spec §3.4)
+const EXIT_ERROR = 1  // 상태 파일 파싱·읽기·쓰기 오류
+const EXIT_USAGE = 2  // 사용법·입력 오류
+const EXIT_RULE = 3   // 규칙 거부
+
+function fail(code, msg) {
   process.stderr.write(msg + '\n')
-  process.exit(1)
+  process.exit(code)
 }
 
 const [,, subcommand, ...rest] = process.argv
@@ -128,13 +133,13 @@ const args = parseArgs(rest)
 switch (subcommand) {
   case 'register-topic': {
     const { topic, spec } = args
-    if (!topic) die('register-topic: --topic required')
-    if (!spec) die('register-topic: --spec required')
+    if (!topic) fail(EXIT_USAGE, 'register-topic: --topic required')
+    if (!spec) fail(EXIT_USAGE, 'register-topic: --spec required')
 
     const ctx = readContext()
 
     if (ctx.topics[topic]) {
-      die(`register-topic: topic '${topic}' already exists (current ${ctx.topics[topic].phase}:${ctx.topics[topic].status})`)
+      fail(EXIT_RULE, `register-topic: topic '${topic}' already exists (current ${ctx.topics[topic].phase}:${ctx.topics[topic].status})`)
     }
 
     // 기존 레거시 필드 정리
@@ -160,13 +165,13 @@ switch (subcommand) {
 
   case 'update-state': {
     const { topic, phase, status } = args
-    if (!topic) die('update-state: --topic required')
-    if (!phase) die('update-state: --phase required')
-    if (!status) die('update-state: --status required')
+    if (!topic) fail(EXIT_USAGE, 'update-state: --topic required')
+    if (!phase) fail(EXIT_USAGE, 'update-state: --phase required')
+    if (!status) fail(EXIT_USAGE, 'update-state: --status required')
 
     const ctx = readContext()
     const t = ctx.topics[topic]
-    if (!t) die(`update-state: topic '${topic}' not found`)
+    if (!t) fail(EXIT_RULE, `update-state: topic '${topic}' not found`)
 
     const from = `${t.phase}:${t.status}`
     const to = `${phase}:${status}`
@@ -178,7 +183,7 @@ switch (subcommand) {
 
     const allowed = VALID_TRANSITIONS[from]
     if (!allowed || !allowed.includes(to)) {
-      die(`update-state: invalid transition '${from}' → '${to}'\nAllowed: ${allowed ? allowed.join(', ') : 'none'}`)
+      fail(EXIT_RULE, `update-state: invalid transition '${from}' → '${to}'\nAllowed: ${allowed ? allowed.join(', ') : 'none'}`)
     }
 
     t.phase = phase
@@ -190,12 +195,12 @@ switch (subcommand) {
 
   case 'set-field': {
     const { topic, field, value } = args
-    if (!field) die('set-field: --field required')
-    if (value === undefined) die('set-field: --value required')
+    if (!field) fail(EXIT_USAGE, 'set-field: --field required')
+    if (value === undefined) fail(EXIT_USAGE, 'set-field: --value required')
 
     // 글로벌 필드: current_topic (--topic 없이 사용, read와 대칭)
     if (field === 'current_topic') {
-      if (topic) die('set-field: current_topic is a global field and cannot be used with --topic')
+      if (topic) fail(EXIT_USAGE, 'set-field: current_topic is a global field and cannot be used with --topic')
       const ctx = readContext()
       ctx.current_topic = value === 'null' ? null : value
       writeContext(ctx)
@@ -204,9 +209,9 @@ switch (subcommand) {
 
     // 글로벌 config 점 경로 (config.<ns>.<key>)
     if (field === 'config' || field.startsWith('config.')) {
-      if (topic) die('set-field: config.* is a global field and cannot be used with --topic')
+      if (topic) fail(EXIT_USAGE, 'set-field: config.* is a global field and cannot be used with --topic')
       const parsed = parseConfigPath(field)
-      if (!parsed.ok) die(`set-field: ${parsed.reason}`)
+      if (!parsed.ok) fail(EXIT_USAGE, `set-field: ${parsed.reason}`)
       const ctx = readContext()
       if (!ctx.config[parsed.ns] || typeof ctx.config[parsed.ns] !== 'object' || Array.isArray(ctx.config[parsed.ns])) {
         ctx.config[parsed.ns] = {}
@@ -216,20 +221,20 @@ switch (subcommand) {
       break
     }
 
-    if (!topic) die('set-field: --topic required (except current_topic)')
+    if (!topic) fail(EXIT_USAGE, 'set-field: --topic required (except current_topic)')
 
     if (PROTECTED_FIELDS.has(field)) {
-      die(`set-field: field '${field}' is reserved for update-state`)
+      fail(EXIT_USAGE, `set-field: field '${field}' is reserved for update-state`)
     }
 
     // 프로토타입 오염 방지: topic 필드 예약 키 금지
     if (field === '__proto__' || field === 'constructor' || field === 'prototype') {
-      die(`set-field: field '${field}' is not allowed`)
+      fail(EXIT_USAGE, `set-field: field '${field}' is not allowed`)
     }
 
     const ctx = readContext()
     const t = ctx.topics[topic]
-    if (!t) die(`set-field: topic '${topic}' not found`)
+    if (!t) fail(EXIT_RULE, `set-field: topic '${topic}' not found`)
 
     // null 문자열 처리
     t[field] = value === 'null' ? null : value
@@ -240,10 +245,10 @@ switch (subcommand) {
 
   case 'remove-topic': {
     const { topic } = args
-    if (!topic) die('remove-topic: --topic required')
+    if (!topic) fail(EXIT_USAGE, 'remove-topic: --topic required')
 
     const ctx = readContext()
-    if (!ctx.topics[topic]) die(`remove-topic: topic '${topic}' not found`)
+    if (!ctx.topics[topic]) fail(EXIT_RULE, `remove-topic: topic '${topic}' not found`)
 
     delete ctx.topics[topic]
 
@@ -259,7 +264,7 @@ switch (subcommand) {
 
   case 'read': {
     const { topic, field } = args
-    if (!field) die([
+    if (!field) fail(EXIT_USAGE, [
       'read: --field required',
       '',
       'Available invocation forms:',
@@ -271,7 +276,7 @@ switch (subcommand) {
     const ctx = readContext()
 
     if (field === 'current_topic') {
-      if (topic) die('read: current_topic is a global field and cannot be used with --topic')
+      if (topic) fail(EXIT_USAGE, 'read: current_topic is a global field and cannot be used with --topic')
       const val = ctx.current_topic
       process.stdout.write((val === null || val === undefined ? '' : String(val)) + '\n')
       break
@@ -279,9 +284,9 @@ switch (subcommand) {
 
     // 글로벌 config 점 경로 (config.<ns>.<key>)
     if (field === 'config' || field.startsWith('config.')) {
-      if (topic) die('read: config.* is a global field and cannot be used with --topic')
+      if (topic) fail(EXIT_USAGE, 'read: config.* is a global field and cannot be used with --topic')
       const parsed = parseConfigPath(field)
-      if (!parsed.ok) die(`read: ${parsed.reason}`)
+      if (!parsed.ok) fail(EXIT_USAGE, `read: ${parsed.reason}`)
       // Object.prototype 상속 속성이 own property로 읽히지 않도록 hasOwn 가드
       const hasNs = ctx.config && Object.hasOwn(ctx.config, parsed.ns)
       const nsObj = hasNs ? ctx.config[parsed.ns] : undefined
@@ -297,10 +302,10 @@ switch (subcommand) {
       break
     }
 
-    if (!topic) die('read: --topic required (except current_topic)')
+    if (!topic) fail(EXIT_USAGE, 'read: --topic required (except current_topic)')
 
     const t = ctx.topics[topic]
-    if (!t) die(`read: topic '${topic}' not found`)
+    if (!t) fail(EXIT_RULE, `read: topic '${topic}' not found`)
 
     const val = t[field]
     process.stdout.write((val === null || val === undefined ? '' : String(val)) + '\n')
@@ -309,24 +314,24 @@ switch (subcommand) {
 
   case 'force-state': {
     const { topic, phase, status } = args
-    if (!topic) die('force-state: --topic required')
-    if (!phase) die('force-state: --phase required')
-    if (!status) die('force-state: --status required')
+    if (!topic) fail(EXIT_USAGE, 'force-state: --topic required')
+    if (!phase) fail(EXIT_USAGE, 'force-state: --phase required')
+    if (!status) fail(EXIT_USAGE, 'force-state: --status required')
 
     // 예약어 토픽 이름 거부 (prototype pollution 방지)
     if (topic === '__proto__' || topic === 'constructor' || topic === 'prototype') {
-      die(`force-state: topic name '${topic}' is not allowed`)
+      fail(EXIT_USAGE, `force-state: topic name '${topic}' is not allowed`)
     }
 
     const KNOWN_STATES = new Set(Object.keys(VALID_TRANSITIONS))
     const to = `${phase}:${status}`
     if (!KNOWN_STATES.has(to)) {
-      die(`force-state: unknown state '${to}'\nAllowed: ${[...KNOWN_STATES].join(', ')}`)
+      fail(EXIT_RULE, `force-state: unknown state '${to}'\nAllowed: ${[...KNOWN_STATES].join(', ')}`)
     }
 
     const ctx = readContext()
     const t = ctx.topics[topic]
-    if (!t) die(`force-state: topic '${topic}' not found`)
+    if (!t) fail(EXIT_RULE, `force-state: topic '${topic}' not found`)
 
     const from = `${t.phase}:${t.status}`
     if (from === to) break  // idempotent: 동일 상태는 무시
@@ -342,7 +347,7 @@ switch (subcommand) {
     const toIdx = STATE_ORDER.indexOf(to)
     const isForward = fromIdx !== -1 && toIdx !== -1 && toIdx > fromIdx
     if (isForward && !args['allow-unsafe-force']) {
-      die(
+      fail(EXIT_RULE,
         `force-state: '${from}' → '${to}' is a forward jump.\n` +
         `Moving to a later state without artifact verification bypasses workflow gates.\n` +
         `If intended, add the --allow-unsafe-force flag (not needed for backward recovery).`
@@ -360,5 +365,5 @@ switch (subcommand) {
   }
 
   default:
-    die(`unknown subcommand: ${subcommand}\nAvailable: register-topic, update-state, set-field, remove-topic, read, force-state`)
+    fail(EXIT_USAGE, `unknown subcommand: ${subcommand}\nAvailable: register-topic, update-state, set-field, remove-topic, read, force-state`)
 }
