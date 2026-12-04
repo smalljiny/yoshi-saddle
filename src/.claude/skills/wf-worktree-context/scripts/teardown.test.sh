@@ -49,6 +49,13 @@
 #   (IU9) lsof 대역: 출력 없음 + exit 0                       → exit 4, 불변
 #   (IU10) PATH 에 lsof 없음                                  → exit 4, 불변 (lsof 를 뺄 수 없으면 SKIP)
 #   (IU11) 한글이 든 worktree 경로: 프로세스 있음 → 6, 없음 → 0 (lsof 의 \xNN 표기와 비교)
+#   (RC1) 재검사에서 일치 (상태 대역: 1번째 통과, 2번째 일치) → exit 7, [in-use] 줄,
+#         마지막 줄 [partial] synced=yes originals=purged, main done 있음·원본 없음·worktree 남음.
+#         일치 없는 대역으로 같은 인자 재실행 → exit 0, [result] synced=yes originals=absent discarded=0, 제거
+#   (RC2) 재검사에서 출력 없이 exit 1                         → exit 7, [undecidable] 한 줄, [partial] 줄, worktree 남음
+#   (RC3) --keep-worktree 는 재검사하지 않는다                → 대역 호출 0회, exit 0
+#   (RC4) --keep-original + 재검사 일치                       → exit 7, [partial] synced=yes originals=kept
+#   (RC5) done 없음 + --discard-unarchived + 재검사 판정 불가 → exit 7, [partial] synced=no originals=untouched
 # FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -954,11 +961,14 @@ need_proc() {
 #   match-nonzero   worktree 물리 경로 아래 cwd 줄 + exit 1
 #   nomatch-nonzero 일치 없는 cwd 줄 + exit 1
 #   empty-zero      출력 없음 + exit 0
+#   nomatch-zero    일치 없는 cwd 줄 + exit 0
 # 대역은 미리 써 둔 출력 파일을 그대로 내고 정한 종료 코드로 끝난다.
 with_lsof_stub() {
   local stub="$CASE/stub" code
   mkdir -p "$stub"
   case "$1" in
+    nomatch-zero)
+      printf 'p4242\ncfakeproc\nfcwd\nn/elsewhere\n' > "$stub/out"; code=0 ;;
     match-nonzero)
       printf 'p4242\ncfakeproc\nfcwd\nn%s/sub\n' "$(cd -P -- "$WT" && pwd -P | lsof_escape)" > "$stub/out"; code=1 ;;
     nomatch-nonzero)
@@ -1106,6 +1116,110 @@ else
   TD_PATH=""
   skip "IU10 (cannot remove lsof from PATH)"
 fi
+
+
+# ===== 제거 직전 재검사 (RC) =====
+
+# with_lsof_counter_stub <mode> — 호출 횟수를 $CASE/cstub/count 에 남기는 lsof 대역.
+# 1번째 호출은 일치 없는 정상 출력(exit 0), 2번째부터는 mode 에 따른다.
+#   recheck-match          worktree 물리 경로 아래 cwd 줄 + exit 0
+#   recheck-empty-nonzero  출력 없음 + exit 1
+with_lsof_counter_stub() {
+  local stub="$CASE/cstub"
+  mkdir -p "$stub"
+  : > "$stub/count"
+  printf 'p4242\ncfakeproc\nfcwd\nn/elsewhere\n' > "$stub/first"
+  case "$1" in
+    recheck-match)
+      printf 'p5151\ncholder\nfcwd\nn%s\n' "$(cd -P -- "$WT" && pwd -P | lsof_escape)" > "$stub/later"
+      printf '0\n' > "$stub/later_rc" ;;
+    recheck-empty-nonzero)
+      : > "$stub/later"
+      printf '1\n' > "$stub/later_rc" ;;
+  esac
+  cat > "$stub/lsof" <<'STUB'
+#!/bin/sh
+d="$(dirname "$0")"
+echo x >> "$d/count"
+if [ "$(wc -l < "$d/count" | tr -d ' ')" = 1 ]; then cat "$d/first"; exit 0; fi
+cat "$d/later"
+exit "$(cat "$d/later_rc")"
+STUB
+  chmod +x "$stub/lsof"
+  TD_PATH="$stub:$PATH"
+}
+stub_calls() { wc -l < "$CASE/cstub/count" | tr -d ' '; }
+# last_partial_is <outdir> <line> — stdout 마지막 줄이 정확히 <line> 이고 [partial] 줄은 하나, [result] 줄은 없다.
+last_partial_is() {
+  [ "$(tail -n 1 "$1/stdout")" = "$2" ] && [ "$(grep -c '^\[partial\] ' "$1/stdout")" = 1 ] \
+    && [ "$(grep -c '^\[result\] ' "$1/stdout")" = 0 ]
+}
+
+# --- RC1: 재검사에서 일치 → 7, 같은 인자 재실행 → 0 ---
+new_case RC1
+put "$(wt_stage done)/spec.md"
+put "$(main_stage active)/plan.md"
+with_lsof_counter_stub recheck-match
+run_td "$CASE/r"
+TD_PATH=""
+check "RC1 first run exit 7" rc_is "$CASE/r" 7
+check "RC1 stderr [in-use] line" stderr_has "$CASE/r" "[in-use] pid=5151 cmd=holder"
+check "RC1 last line [partial]" last_partial_is "$CASE/r" "[partial] synced=yes originals=purged"
+check "RC1 main done exists" exists "$(main_stage done)/spec.md"
+check "RC1 main original purged" absent "$(main_stage active)"
+check "RC1 worktree kept" exists "$WT"
+check "RC1 lsof called twice" eval '[ "$(stub_calls)" = 2 ]'
+check "RC1 no [undecidable] line" eval '[ "$(grep -c "^\[undecidable\] " "$CASE/r/stderr")" = 0 ]'
+with_lsof_stub nomatch-zero
+run_td "$CASE/r2"
+TD_PATH=""
+check "RC1 rerun exit 0" rc_is "$CASE/r2" 0
+check "RC1 rerun result line" last_is "$CASE/r2" "[result] synced=yes originals=absent discarded=0"
+check "RC1 rerun worktree removed" absent "$WT"
+
+# --- RC2: 재검사에서 판정 불가 → 7 ---
+new_case RC2
+put "$(wt_stage done)/spec.md"
+with_lsof_counter_stub recheck-empty-nonzero
+run_td "$CASE/r"
+TD_PATH=""
+check "RC2 exit 7" rc_is "$CASE/r" 7
+check "RC2 one [undecidable] line" eval '[ "$(grep -c "^\[undecidable\] " "$CASE/r/stderr")" = 1 ]'
+check "RC2 [undecidable] reason" stderr_has "$CASE/r" "[undecidable] lsof exited 1 with no output"
+check "RC2 last line [partial]" last_partial_is "$CASE/r" "[partial] synced=yes originals=absent"
+check "RC2 worktree kept" exists "$WT"
+check "RC2 no [in-use] line" eval '[ "$(grep -c "^\[in-use\] " "$CASE/r/stderr")" = 0 ]'
+
+# --- RC4: --keep-original + 재검사 일치 → 7, originals=kept ---
+new_case RC4
+put "$(wt_stage done)/spec.md"
+put "$(main_stage backlog)/spec.md"
+with_lsof_counter_stub recheck-match
+run_td "$CASE/r" --keep-original
+TD_PATH=""
+check "RC4 exit 7" rc_is "$CASE/r" 7
+check "RC4 last line [partial] originals=kept" last_partial_is "$CASE/r" "[partial] synced=yes originals=kept"
+check "RC4 main original kept" exists "$(main_stage backlog)/spec.md"
+
+# --- RC5: done 없음 + --discard-unarchived + 재검사 판정 불가 → 7, 바뀐 것 없음 ---
+new_case RC5
+put "$(wt_stage backlog)/b.md"
+with_lsof_counter_stub recheck-empty-nonzero
+run_td "$CASE/r" --discard-unarchived
+TD_PATH=""
+check "RC5 exit 7" rc_is "$CASE/r" 7
+check "RC5 last line [partial] synced=no" last_partial_is "$CASE/r" "[partial] synced=no originals=untouched"
+check "RC5 worktree backlog file kept" exists "$(wt_stage backlog)/b.md"
+
+# --- RC3: --keep-worktree 는 재검사하지 않는다 ---
+new_case RC3
+put "$(wt_stage done)/spec.md"
+with_lsof_counter_stub recheck-match
+run_td "$CASE/r" --keep-worktree
+TD_PATH=""
+check "RC3 exit 0" rc_is "$CASE/r" 0
+check "RC3 lsof not called" eval '[ "$(stub_calls)" = 0 ]'
+
 
 if [ "$FAILS" -gt 0 ]; then
   printf '%s failure(s)\n' "$FAILS"

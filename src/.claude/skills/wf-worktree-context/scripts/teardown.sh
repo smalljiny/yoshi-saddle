@@ -16,15 +16,17 @@
 #      lsof 는 LC_ALL=C 로 실행하고, 기준 경로의 ASCII 밖 바이트는 lsof 와 같이 \xNN 으로 바꿔 비교한다.
 #      있으면 거부(6). lsof 없음·물리 경로를 얻지 못함·경로에 제어 문자나 백슬래시가 있음·
 #      비-0 이면서 일치 없음·빈 출력이면 판정 불가(4)
-#   4. sync-back (아카이브마다 병합 복사) → 원본 폐기 → (--keep-worktree 면 종료) → worktree 제거
+#   4. sync-back (아카이브마다 병합 복사) → 원본 폐기 → (--keep-worktree 면 종료) →
+#      사용 중 재검사 (3b 와 같은 판정을 git worktree remove 직전에 다시 한다. 사용 중이거나 판정 불가면
+#      worktree 를 남기고 7) → worktree 제거
 #
 # Usage:
 #   teardown.sh <topic> [--main <path>] [--force] [--discard-unarchived] [--keep-worktree] [--keep-original]
 #
 #   --force               worktree 에 미커밋 변경이 있어도 제거 (git worktree remove --force).
-#                         아카이브 가드·사용 중 판정은 넘지 않는다
+#                         아카이브 가드·사용 중 판정·제거 직전 재검사는 넘지 않는다
 #   --discard-unarchived  아카이브 가드만 넘는다 — 아카이브되지 않은 backlog·active 파일을 버리고 제거.
-#                         버린 파일 목록을 stdout 에 남긴다. 판정 불가(종료 코드 4)는 넘지 않는다
+#                         버린 파일 목록을 stdout 에 남긴다. 판정 불가(4)·사용 중(6)·재검사 실패(7)는 넘지 않는다
 #   --keep-worktree       sync-back 만 하고 worktree 는 남긴다 (가드 미적용)
 #   --keep-original       sync-back 후에도 main 의 원본 backlog/active 핸드오프본을 폐기하지 않는다
 #
@@ -41,9 +43,16 @@
 #   6  사용 중 — worktree 안에 작업 디렉토리를 둔 프로세스가 있다. main 과 worktree 를 바꾸지 않았다.
 #      어떤 플래그도 넘지 않는다. 프로세스마다 stderr 에 다음 한 줄을 쓴다.
 #        [in-use] pid=<pid> cmd=<command>
+#   7  제거 직전 재검사 실패 — sync-back·원본 처리 단계를 지난 뒤 worktree 를 남겼다 (무엇이 바뀌었는지는
+#      [partial] 줄이 알린다. synced=no 면 바뀐 것이 없다). 어떤 플래그도 넘지 않는다.
+#      사용 중이면 프로세스마다 stderr 에 [in-use] 줄을, 판정 불가면 stderr 에 다음 한 줄을 쓴다.
+#        [undecidable] <reason>
+#      같은 인자로 다시 실행해도 안전하다 (sync-back 은 같은 항목을 다시 쓰지 않고, 이어서 제거까지 진행한다).
 #
 # 결과 줄: 종료 코드 0 인 모든 실행은 stdout 마지막 줄에 다음 한 줄을 쓴다.
 #   [result] synced=<yes|no> originals=<purged|kept|absent|untouched> discarded=<N>
+# 종료 코드 7 인 실행은 stdout 마지막 줄에 다음 한 줄을 쓴다 (값은 [result] 와 같은 규칙).
+#   [partial] synced=<yes|no> originals=<purged|kept|absent|untouched>
 
 USAGE="usage: teardown.sh <topic> [--main <path>] [--force] [--discard-unarchived] [--keep-worktree] [--keep-original]"
 
@@ -470,6 +479,28 @@ in_use_guard() {
   esac
 }
 
+# in_use_recheck <synced> — git worktree remove 직전 재검사. 통과가 아니면 stderr 에 [in-use] 줄
+# 또는 [undecidable] 줄을, stdout 마지막 줄에 [partial] 줄을 쓰고 exit 7.
+in_use_recheck() {
+  in_use_scan
+  if [ "$IN_USE" = "pass" ]; then return 0; fi
+  if [ "$IN_USE" = "busy" ]; then
+    {
+      printf '%s' "$IN_USE_LINES"
+      echo "worktree is in use; the worktree was kept (exit 7). See the [partial] line for what changed."
+    } >&2
+  else
+    {
+      printf '[undecidable] %s\n' "${IN_USE_REASON//$'\n'/ }"
+      echo "cannot judge whether the worktree is in use; the worktree was kept (exit 7). See the [partial] line for what changed."
+    } >&2
+  fi
+  echo "Run the same teardown again after fixing the cause; it continues to the removal." >&2
+  printf '[partial] synced=%s originals=%s\n' \
+    "$([ -n "$1" ] && echo yes || echo no)" "$(originals_state "$1")"
+  exit 7
+}
+
 # originals_state <synced> — [result] 의 originals 값. 1b 의 폐기 대상과 같은 단계 2 결과를 쓴다.
 originals_state() {
   if [ -z "$1" ]; then echo "untouched"
@@ -603,6 +634,9 @@ main() {
     print_result "$synced" 0
     exit 0
   fi
+
+  # --- 1c. 사용 중 재검사: 판정 뒤 들어온 프로세스를 제거 직전에 다시 본다 (통과가 아니면 exit 7) ---
+  in_use_recheck "$synced"
 
   # --- 2. worktree 제거 (--force 는 git 의 미커밋 거부만 넘는다) ---
   local rc=0
