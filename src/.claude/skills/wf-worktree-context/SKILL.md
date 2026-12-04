@@ -1,5 +1,5 @@
 ---
-version: 10
+version: 11
 name: wf-worktree-context
 description: Provision an isolated sibling git worktree for a confirmed topic and inject the git-untracked harness context (shared tooling symlinks, .harness copy, per-worktree docs/_local, spec/plan handoff copy, env, dev-context isolation), then tear it down with a docs/_local/done sync-back. Use when a topic moves to worktree-rooted implementation so /flow-* runs isolated from the main hub's dev-context, or when removing such a worktree. Not for browser/cmux control — pane targeting stays with the caller.
 origin: harness
@@ -83,9 +83,10 @@ worktree 제거 전 아카이브를 메인으로 sync-back 한다. `docs/_local`
 ```bash
 bash .claude/skills/wf-worktree-context/scripts/teardown.sh <topic>
 # options: --main <path>          (main hub root; default: git rev-parse --show-toplevel)
-#          --force                (remove even with uncommitted changes; does NOT bypass the archive guard)
+#          --force                (remove even with uncommitted changes; does NOT bypass the archive guard,
+#                                  the in-use check, or the pre-removal recheck)
 #          --discard-unarchived   (bypass the archive guard only; discards unarchived backlog/active files)
-#          --keep-worktree        (sync-back only, keep the worktree; archive guard not applied)
+#          --keep-worktree        (sync-back only, keep the worktree; archive guard, in-use check and recheck not applied)
 #          --keep-original        (keep main's original backlog/active handoff copies)
 ```
 
@@ -97,7 +98,17 @@ bash .claude/skills/wf-worktree-context/scripts/teardown.sh <topic>
 2. **main 경로 판정** (done 파일 1개 이상일 때) — main 의 원본 `backlog/<topic>`·`active/<topic>` 와 아카이브마다 같은 이름의 sync-back 목적지 `done/<name>` 를 같은 규칙으로 판정한다. 목적지(`docs/_local`, 없으면 가장 깊은 기존 상위)의 물리 경로가 worktree 안이거나 물리 경로를 얻지 못하면 판정 불가다. 1·2 중 하나라도 판정 불가면 종료 코드 4 다.
    이어서 **sync-back 가능 판정** — 원본 항목이 특수 파일(일반 파일·디렉토리·링크 밖)이거나, 읽을 수 없는 파일이거나, 읽거나 탐색할 수 없는 디렉토리면 거부한다. 그다음 아카이브의 모든 항목(아카이브 루트·하위 디렉토리·일반 파일·심볼릭 링크 등, 복사로 옮겨지는 전부)에 대해 main 목적지의 같은 경로를 본다. 디렉토리는 목적지가 없거나 탐색 가능한 실디렉토리면, 일반 파일은 목적지가 없거나 내용이 같은 일반 파일이면, 심볼릭 링크는 목적지가 없거나 같은 대상을 가리키는 링크면 통과한다. 목적지가 없어 새로 만들 항목은 가장 가까운 기존 상위가 쓸 수 있는 실디렉토리여야 한다(같은 상위는 한 번만 보고). 내용 비교가 읽기 오류로 실패해도 충돌이다. 충돌한 디렉토리 아래 항목은 다시 보고하지 않는다. 거부·충돌이 하나라도 있으면 경로와 사유를 stderr 에 쓰고 종료 코드 5 다. main 의 기존 아카이브를 덮어쓰지 않는다.
 3. **아카이브 가드** (`--keep-worktree` 없을 때) — (a) done 파일이 0개이거나 (b) worktree 의 backlog·active 에 파일이 1개 이상이면, `--discard-unarchived` 가 없는 한 해당 조건(파일 수 포함)을, (b) 이면 유실될 파일 목록도 함께 stderr 에 쓰고 종료 코드 3 이다. `--force` 는 이 가드를 넘지 않는다.
-4. **sync-back** (done 파일 1개 이상일 때만, `--keep-worktree` 포함, 아카이브마다 main 의 같은 이름 디렉토리에 항목별로 병합 복사. 이미 있는 항목은 다시 쓰지 않고, 복사와 검증은 perl 이 main 루트부터 상위 디렉토리를 구성요소마다 고정(`lstat`·`chdir`·dev/inode 비교)한 뒤 상대 이름으로 하므로 판정 뒤 상위가 링크로 바뀌어도 main 밖에 쓰지 않고, 새 항목은 이름이 이미 있으면 따라가지 않고 실패하는 방식(`sysopen` `O_CREAT|O_EXCL|O_NOFOLLOW`·`symlink`·`mkdir`)으로 만들고 쓰기 오류면 만들던 파일을 지우며, 링크는 대상 원문을 그대로 쓴다 — 재실행과 읽기 전용 파일에 안전하다) → **검증**(main 의 모든 항목이 원본과 같은지 다시 보고, 다르면 원본 폐기·제거 전에 종료 코드 1) → **원본 폐기**(sync-back 을 했고 `--keep-original` 이 없을 때, 단계 2 에서 디렉토리로 판정한 원본만) → `--keep-worktree` 면 종료 → `git worktree remove`(`--force` 면 `--force`) → 제거에 성공했고 `--discard-unarchived` 로 넘겼고 버린 파일이 1개 이상이면 `[discard]` 헤더 줄과 그 backlog·active 파일 목록을 stdout 에 출력.
+4. **사용 중 판정** (`--keep-worktree` 없을 때) — `lsof -n -P -d cwd -F pcn` 을 `LC_ALL=C` 로 실행해 작업 디렉토리(cwd)가 worktree 의 물리 경로(`pwd -P`)와 같거나 그 아래(`<path>/`)인 프로세스를 찾는다. `p`(pid)·`c`(명령)·`n`(경로) 줄만 읽고 다른 줄은 무시한다. lsof 는 C 로케일에서 출력할 수 없는 바이트를 `\xNN` 으로 쓰므로 기준 경로의 ASCII 밖 바이트도 같은 규칙으로 바꿔 비교한다. 접두 비교에 `/` 를 붙이므로 형제 경로 `<topic>2` 는 일치하지 않는다. 결과는 다음 표의 첫 일치 행이다.
+
+   | lsof 실행 결과 | 판정 |
+   |---|---|
+   | 실행 불가 (lsof 없음, 물리 경로를 얻지 못함, 경로에 제어 문자나 백슬래시가 있어 비교 불가) | 판정 불가 |
+   | 일치 1개 이상 (종료 코드 무관) | 사용 중 |
+   | 종료 코드 0, 출력 있음, 일치 0 | 통과 |
+   | 그 밖 (비-0 이거나 빈 출력), 일치 0 | 판정 불가 |
+
+   사용 중이면 프로세스마다 stderr 에 `[in-use]` 줄을 쓰고 종료 코드 6, 판정 불가면 사유를 stderr 에 쓰고 종료 코드 4 다. 두 경우 모두 main 과 worktree 를 바꾸지 않았다. lsof 가 없는 환경에서는 `--keep-worktree` 가 아닌 teardown 이 이 단계에 이르면 항상 4 로 끝난다.
+5. **sync-back** (done 파일 1개 이상일 때만, `--keep-worktree` 포함, 아카이브마다 main 의 같은 이름 디렉토리에 항목별로 병합 복사. 이미 있는 항목은 다시 쓰지 않고, 복사와 검증은 perl 이 main 루트부터 상위 디렉토리를 구성요소마다 고정(`lstat`·`chdir`·dev/inode 비교)한 뒤 상대 이름으로 하므로 판정 뒤 상위가 링크로 바뀌어도 main 밖에 쓰지 않고, 새 항목은 이름이 이미 있으면 따라가지 않고 실패하는 방식(`sysopen` `O_CREAT|O_EXCL|O_NOFOLLOW`·`symlink`·`mkdir`)으로 만들고 쓰기 오류면 만들던 파일을 지우며, 링크는 대상 원문을 그대로 쓴다 — 재실행과 읽기 전용 파일에 안전하다) → **검증**(main 의 모든 항목이 원본과 같은지 다시 보고, 다르면 원본 폐기·제거 전에 종료 코드 1) → **원본 폐기**(sync-back 을 했고 `--keep-original` 이 없을 때, 단계 2 에서 디렉토리로 판정한 원본만) → `--keep-worktree` 면 종료 → **사용 중 재검사**(첫 사용 중 판정과 같은 판정을 `git worktree remove` 직전에 다시 한다. 사용 중이면 `[in-use]` 줄을, 판정 불가면 `[undecidable]` 줄 하나를 stderr 에 쓰고, stdout 마지막 줄에 `[partial]` 줄을 쓴 뒤 worktree 를 남기고 종료 코드 7. 판정 불가여도 4 가 아니라 7 이다 — 4 는 아무것도 바꾸지 않은 판정에만 쓴다. 재검사는 판정과 제거 사이의 경쟁 구간을 좁힐 뿐 없애지 않는다) → `git worktree remove`(`--force` 면 `--force`) → 제거에 성공했고 `--discard-unarchived` 로 넘겼고 버린 파일이 1개 이상이면 `[discard]` 헤더 줄과 그 backlog·active 파일 목록을 stdout 에 출력.
 
 목록은 파일마다 bash `printf '  %q\n'` 형식 한 줄이다. 브랜치 `feature/<topic>` 는 남으므로 필요 시 `git branch -D` 로 별도 삭제한다.
 
@@ -107,8 +118,19 @@ bash .claude/skills/wf-worktree-context/scripts/teardown.sh <topic>
 | 1 | worktree 없음, sync-back 복사·검증 실패(main 원본과 worktree 는 남는다), 또는 `rm`·`git worktree remove` 실패(그때까지 한 변경은 되돌리지 않는다) |
 | 2 | 사용법 오류 |
 | 3 | 아카이브 가드 거부. main 과 worktree 를 바꾸지 않았다 |
-| 4 | 판정 불가. main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다 |
+| 4 | 판정 불가(경로 판정 불가, 또는 첫 사용 중 판정 불가). main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다 |
 | 5 | sync-back 불가(main 충돌, 쓸 수 없는 목적지, 읽을 수 없거나 지원하지 않는 아카이브 항목). main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다 |
+| 6 | 사용 중(첫 사용 중 판정). worktree 안에 작업 디렉토리를 둔 프로세스가 있다. main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다 |
+| 7 | 제거 직전 재검사 실패(사용 중 또는 판정 불가). sync-back·원본 처리 단계를 지난 뒤 worktree 를 남겼다(무엇이 바뀌었는지는 `[partial]` 줄. `synced=no` 면 바뀐 것이 없다). 어떤 플래그도 넘지 않는다. 같은 인자로 다시 실행해도 안전하다 — sync-back 은 같은 항목을 다시 쓰지 않고 이어서 제거까지 진행한다 |
+
+어떤 플래그도 사용 중 판정(6)과 제거 직전 재검사(7)를 넘지 않는다. `--keep-worktree` 는 두 판정을 하지 않는다.
+
+사용 중(6·7)이면 프로세스마다 stderr 에 다음 한 줄을, 재검사가 판정 불가(7)면 stderr 에 다음 `[undecidable]` 줄 하나를 쓴다:
+
+```text
+[in-use] pid=<pid> cmd=<command>
+[undecidable] <reason>
+```
 
 종료 코드 0 인 모든 실행의 stdout 마지막 줄:
 
@@ -119,6 +141,12 @@ bash .claude/skills/wf-worktree-context/scripts/teardown.sh <topic>
 - `synced`: sync-back 수행 여부.
 - `originals`: 첫 일치 값 — sync-back 안 함 → `untouched`, 단계 2 에서 두 원본 모두 부재 → `absent`, `--keep-original` → `kept`, 그 밖 → `purged`.
 - `discarded`: `--discard-unarchived` 로 제거하며 버린 backlog·active 일반 파일 수. 그 밖(`--keep-worktree` 포함)은 0.
+
+종료 코드 7 인 실행의 stdout 마지막 줄(`synced`·`originals` 는 `[result]` 와 같은 규칙):
+
+```text
+[partial] synced=<yes|no> originals=<purged|kept|absent|untouched>
+```
 
 ## Notes
 
