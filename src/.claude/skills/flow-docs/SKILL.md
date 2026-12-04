@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: flow-docs
 description: Reconcile spec with implementation, update existing docs/specs/ files (or create new ones), and commit. Run before /flow-pr.
 origin: harness
@@ -100,7 +100,7 @@ Collect changed files from all three sources and deduplicate:
 Merge the three lists and remove duplicates. Apply the **sourceFilter application rule**.
 
 **If all three sources are empty**: ask {{msg:BASE_BRANCH_PROMPT}} as a plain-text question. `{base_branch}` is the `baseBranch` value used above. Answer-required ID: `BASE_BRANCH_PROMPT`. Apply the answer-required check; if it stops, do not re-run the diff sources.
-Validate the user-provided branch name against `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$` before using it (leading `-` is rejected to prevent option injection). If invalid, re-prompt with the same question. Then verify the branch exists (`git rev-parse --verify -- <branch>`); if not found, show an error and stop. Then re-run the three diff sources with this branch as base and re-apply the **sourceFilter application rule**.
+Validate the user-provided branch name against `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$` before using it (leading `-` is rejected to prevent option injection). If invalid, re-prompt with the same question. Then verify the branch exists (`git rev-parse --quiet --verify <branch>`); if not found, show an error and stop. Then re-run the three diff sources with this branch as base and re-apply the **sourceFilter application rule**.
 
 **If no files found after filtering**:
 

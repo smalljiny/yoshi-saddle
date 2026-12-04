@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: flow-setup
 description: Configure project-level settings in dev-context.json. Subcommand `git` auto-detects git remotes and saves config.git.* fields used by /flow-pr, /flow-docs, and /flow-review.
 origin: harness
@@ -91,7 +91,7 @@ Before presenting to the user, validate each value:
 **Branch name** (`baseBranch`):
 - Must match `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$` (leading `-` rejected)
 - Must NOT contain `..` (path traversal) — reject before any git command
-- Must exist on the remote: `git rev-parse --verify -- refs/remotes/<pullRemote>/<baseBranch>` must exit 0
+- Must exist on the remote: `git rev-parse --quiet --verify refs/remotes/<pullRemote>/<baseBranch>` must exit 0
 - If the ref is not cached locally, fetch first:
   ```bash
   git fetch <pullRemote> <baseBranch> --no-tags 2>/dev/null
