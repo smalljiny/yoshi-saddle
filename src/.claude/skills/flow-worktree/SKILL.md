@@ -1,7 +1,7 @@
 ---
-version: 9
+version: 12
 name: flow-worktree
-description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session (start), or sync-back documents and remove the worktree (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, completion gate, and main dev-context reconciliation.
+description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session (start), or sync-back documents and remove the worktree (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, session close before removal, completion gate, and main dev-context reconciliation.
 origin: harness
 user-invocable: true
 ---
@@ -10,7 +10,7 @@ user-invocable: true
 
 > **Platform**: macOS only — requires cmux and symlink support (Windows not supported).
 
-지정한 토픽의 격리 worktree 생애주기를 관리한다 — **start**(프로비저닝 + worktree 세션 기동)와 **teardown**(문서 sync-back + worktree 제거). 프로비저닝·제거 스크립트는 `wf-worktree-context` 에 위임하고, 이 스킬은 cmux 세션 기동·완료 게이트·브랜치 안전·main dev-context 정합화를 소유한다.
+지정한 토픽의 격리 worktree 생애주기를 관리한다 — **start**(프로비저닝 + worktree 세션 기동)와 **teardown**(문서 sync-back + worktree 제거). 프로비저닝·제거 스크립트는 `wf-worktree-context` 에 위임하고, 이 스킬은 cmux 세션 기동·세션 종료·완료 게이트·브랜치 안전·main dev-context 정합화를 소유한다.
 
 ## Usage
 
@@ -21,9 +21,9 @@ user-invocable: true
 
 /flow-worktree teardown <topic>               문서 sync-back + worktree 제거 + main dev-context 정합화
 /flow-worktree teardown <topic> --delete-branch   + 머지된 feature/<topic> 브랜치 삭제
-/flow-worktree teardown <topic> --surface <ref>   + worktree 세션 pane 닫기
-/flow-worktree teardown <topic> --workspace <ref> + worktree 세션 workspace 닫기 (예: workspace:12)
-/flow-worktree teardown <topic> --force           미커밋 변경이 있어도 제거 (아카이브 가드는 넘지 않음)
+/flow-worktree teardown <topic> --surface <ref>   + worktree 가 사용 중이면 지정한 세션 pane 을 제거 전에 닫음 (아니면 제거 뒤 닫음)
+/flow-worktree teardown <topic> --workspace <ref> + worktree 가 사용 중이면 지정한 세션 workspace 를 제거 전에 닫음 (아니면 제거 뒤 닫음, 예: workspace:12)
+/flow-worktree teardown <topic> --force           미커밋 변경이 있어도 제거 (아카이브 가드·사용 중 판정은 넘지 않음)
 /flow-worktree teardown <topic> --discard-unarchived   아카이브되지 않은 backlog·active 산출물을 버리고 제거 (아카이브 가드만 넘음)
 ```
 
@@ -181,7 +181,23 @@ worktree 작업이 끝났을 때(`/flow-pr`·`/flow-done` 후) 문서를 main �
 - `docs/specs/*.md`·코드(git-tracked) → **PR 머지**로 이관(파일 복사 아님, 브랜치에 커밋됨).
 - `docs/_local/done/<topic>/`와 `docs/_local/done/<topic>-<yyyyMMddHHmmss>/`(git-ignored, worktree 에만 존재) → **sync-back**(teardown.sh). 이후 main 의 stale 원본 backlog/active 핸드오프본은 폐기된다.
 
+### Teardown flow
+
+Run the steps in this order. Each arrow is a fixed order; no step runs earlier or later than shown.
+
+- T1 → T2 → T3 → T4 first run of `teardown.sh`, then branch on its exit code with the T4 state table:
+  - `0` → T7 (post-removal session close, only when `--workspace` or `--surface` was given) → T5 → T6 → T8. T7 always runs before T5 and never after T6.
+  - `6`, or `7` with a stderr `[in-use]` line → in-use branch (T4): close the given session with the session close procedure (TS), then run `teardown.sh` once more with the first run's arguments and judge that rerun with the same state table. A rerun exit `0` continues T5 → T6 → T8 (T7 is skipped). Every other rerun result stops.
+  - `7` with only `[undecidable]` → report and stop without touching the session.
+  - `3`, `1`, `2`, `4`, `5` → report and stop without touching the session.
+- `teardown.sh` runs at most twice per teardown invocation (first run + one rerun). The session close procedure runs at most once per teardown invocation.
+- Every stop in the in-use branch, every rerun stop, and the `[undecidable]`-only `7` stop end with exactly one change report (T4 change report).
+
+Teardown 은 worktree 안에 작업 디렉토리를 둔 프로세스가 없을 때만 worktree 를 제거한다(`teardown.sh` 의 사용 중 판정). 지정한 세션은 TS 의 판정 표가 허용할 때만 닫고, 강제 종료는 surface 가 하나뿐이고 Claude 줄이 유휴 Claude 줄 하나뿐이며 바쁨 신호가 없는 workspace 에만 쓴다(유휴 정의는 TS 의 `list-status` 판독 규칙).
+
 ### T1. 실행 위치 가드 — main hub 에서만
+
+Before running any block in this procedure, check the topic name with the S1 rule (`^[a-zA-Z0-9_-]+$`, not starting with `-`, not `null`). If it fails, output {{msg:common:INVALID_TOPIC_NAME}} and stop without running any block; the topic is substituted into the shell blocks below and into paths that `teardown.sh` deletes.
 
 worktree 안에서 실행하면 자기가 앉은 디렉토리를 제거하려다 실패한다. 현재 git 루트가 worktree 면 중단한다:
 
@@ -230,36 +246,54 @@ fi
 
 출력에 `BASE_INVALID=` 줄이 있으면 base 값이 `^[A-Za-z0-9._/-]+$` 에 맞지 않거나 `-` 로 시작하는 것이다. 이때 git 명령은 실행되지 않았다. T4 전에 중단하고, 그 이유와 `config.git.baseBranch` 를 고친 뒤 다시 실행하라는 안내를 대화 언어로 알린다. 그 밖에는 출력의 `BASE`·`MERGED` 값을 이후 단계에 쓴다.
 
-이 단계는 경고를 출력하지 않는다. 미머지(`MERGED` 비어 있음)여도 worktree 제거는 진행(브랜치가 커밋을 보존)하되 브랜치는 삭제하지 않는다. 미머지 경고는 T4 가 종료 코드 0 으로 끝난 뒤 T5 처음에 출력한다 — T4 가 제거를 거부하는 실행에서 제거를 예고하는 경고가 먼저 나오지 않게 한다.
+이 단계는 경고를 출력하지 않는다. 미머지(`MERGED` 비어 있음)여도 worktree 제거는 진행(브랜치가 커밋을 보존)하되 브랜치는 삭제하지 않는다. 미머지 경고는 T4 의 마지막 `teardown.sh` 실행이 종료 코드 0 으로 끝난 뒤 T5 처음에 출력한다 — T4 가 제거를 거부하는 실행에서 제거를 예고하는 경고가 먼저 나오지 않게 한다.
 
 ### T4. sync-back + 제거 — wf-worktree-context 위임
 
-Load `.claude/skills/wf-worktree-context/SKILL.md` and follow its Procedure — Teardown. 실행은 아래 블록을 Bash 호출 한 번으로 대신한다 — `teardown.sh` 를 두 번 실행하지 않는다.
+Load `.claude/skills/wf-worktree-context/SKILL.md` and follow its Procedure — Teardown. The block below replaces running the script by hand.
+
+Run the block once as the **first run**. Run it a second time only as the **rerun** defined in the in-use branch below. No other path runs `teardown.sh`; it runs at most twice per teardown invocation.
 
 플래그 전달은 1:1 이다:
 
-- 사용자 `--force` → 스크립트 `--force` 만. 아카이브 가드는 넘지 않는다.
+- 사용자 `--force` → 스크립트 `--force` 만. 아카이브 가드·사용 중 판정·제거 직전 재검사는 넘지 않는다.
 - 사용자 `--discard-unarchived` → 스크립트 `--discard-unarchived` 만.
-- worktree 에 미커밋 변경이 있으면 블록이 스크립트에 `--force` 만 자동으로 붙인다(기존 동작). `--force` 는 가드를 넘지 않으므로 안전하다. 자동 부착은 `--discard-unarchived` 를 붙이지 않는다.
+- worktree 에 미커밋 변경이 있으면 첫 실행에서 블록이 스크립트에 `--force` 만 자동으로 붙인다(기존 동작). `--force` 는 가드를 넘지 않으므로 안전하다. 자동 부착은 `--discard-unarchived` 를 붙이지 않는다.
 - 사용자 `--keep-original` → 스크립트 `--keep-original`.
 
-블록 첫머리 변수를 채운다: `TOPIC` 은 토픽, `WT` 는 T1 의 `$WT`, `USER_FORCE`·`USER_DISCARD`·`USER_KEEP_ORIGINAL` 은 사용자가 각각 `--force`·`--discard-unarchived`·`--keep-original` 을 줬으면 `1`, 아니면 빈 값이다. 블록은 스크립트의 표준 출력과 표준 오류를 `mktemp` 파일 두 개에 받고, 종료 코드를 `exit=<N>` 줄로 출력한 뒤 두 출력 전문을 구분 줄과 함께 출력하고 임시 파일을 지운다:
+Fill the variables at the top of the block:
+
+- First run: `RERUN` is empty. `TOPIC` is the topic, `WT` is `$WT` from T1, and `USER_FORCE`·`USER_DISCARD`·`USER_KEEP_ORIGINAL` are `1` when the user gave `--force`·`--discard-unarchived`·`--keep-original`, otherwise empty. Leave `ARG_FORCE`·`ARG_DISCARD`·`ARG_KEEP_ORIGINAL` empty; the block computes them, including the automatic `--force` from `git status`.
+- Rerun: `RERUN` is `1`. Fill `TOPIC` and `WT` as in the first run, and copy `ARG_FORCE`·`ARG_DISCARD`·`ARG_KEEP_ORIGINAL` exactly from the first run's printed `ARG_FORCE=`·`ARG_DISCARD=`·`ARG_KEEP_ORIGINAL=` lines. With `RERUN=1` the block skips the argument computation and the `git status` check, so the rerun uses the first run's arguments, including an automatically attached `--force`.
+
+The block captures the script's stdout and stderr in two `mktemp` files, prints `exit=<N>` and the arguments it used, prints both outputs with separator lines, and removes the temporary files:
 
 ```bash
 TEARDOWN_SH=".claude/skills/wf-worktree-context/scripts/teardown.sh"
 TOPIC="<topic>"
 WT="<WT>"
+RERUN=""
 USER_FORCE=""
 USER_DISCARD=""
 USER_KEEP_ORIGINAL=""
+ARG_FORCE=""
+ARG_DISCARD=""
+ARG_KEEP_ORIGINAL=""
+if [ -z "$RERUN" ]; then
+  ARG_FORCE="$USER_FORCE"
+  if [ -n "$(git -C "$WT" status --porcelain 2>/dev/null)" ]; then ARG_FORCE=1; fi
+  ARG_DISCARD="$USER_DISCARD"
+  ARG_KEEP_ORIGINAL="$USER_KEEP_ORIGINAL"
+fi
 set -- "$TOPIC"
-if [ -n "$USER_FORCE" ] || [ -n "$(git -C "$WT" status --porcelain 2>/dev/null)" ]; then set -- "$@" --force; fi
-if [ -n "$USER_DISCARD" ]; then set -- "$@" --discard-unarchived; fi
-if [ -n "$USER_KEEP_ORIGINAL" ]; then set -- "$@" --keep-original; fi
+if [ -n "$ARG_FORCE" ]; then set -- "$@" --force; fi
+if [ -n "$ARG_DISCARD" ]; then set -- "$@" --discard-unarchived; fi
+if [ -n "$ARG_KEEP_ORIGINAL" ]; then set -- "$@" --keep-original; fi
 OUT="$(mktemp)"
 ERR="$(mktemp)"
 if bash "$TEARDOWN_SH" "$@" >"$OUT" 2>"$ERR"; then RC=0; else RC=$?; fi
 printf 'exit=%s\n' "$RC"
+printf 'ARG_FORCE=%s\nARG_DISCARD=%s\nARG_KEEP_ORIGINAL=%s\n' "$ARG_FORCE" "$ARG_DISCARD" "$ARG_KEEP_ORIGINAL"
 printf '=== teardown stdout ===\n'
 cat "$OUT"
 printf '=== teardown stderr ===\n'
@@ -267,15 +301,97 @@ cat "$ERR"
 rm -f "$OUT" "$ERR"
 ```
 
-출력된 `exit=` 값으로 판정한다. 첫 일치 행을 적용한다:
+**Run record.** After each run (first run and rerun), record from the block output: the exit code (`exit=`); the last stdout line when it starts with `[partial]` or `[result]` (stdout is the text between `=== teardown stdout ===` and `=== teardown stderr ===`); every stderr `[in-use] pid=<pid> cmd=<command>` line and every `[undecidable] <reason>` line (stderr is the text after `=== teardown stderr ===`); and, for an exit `0` run, the full stdout including the `[discard]` line and the file list lines under it. Keep the records of both runs until T8; the change report and T8 read them.
 
-| 종료 코드 | 동작 |
+For a `7` run, check the last stdout line against `^\[partial\] synced=(yes|no) originals=(purged|kept|absent|untouched)$` before recording it. When the line matches, record it as that run's valid `[partial]` line. When it does not match (or stdout is empty), record that the `7` run has no valid `[partial]` line; that run contributes no values to the merge rule, and its values are not guessed from flags or other lines.
+
+Judge each run by its `exit=` value and its stderr lines. Apply the first matching row. The first-run column applies to the first run; the rerun column applies to the rerun:
+
+| Row | Run result | First run | Rerun |
+|---|---|---|---|
+| 1 | `3` (archive guard refused) | Print {{msg:NOT_DONE_YET}}, then the script stderr from the block (refusal condition, file list) as-is. Stop; do not run T5·T6·T7·T8 | Print {{msg:NOT_DONE_YET}} and the script stderr as-is, then the change report once. Stop |
+| 2 | `6`, or `7` with at least one stderr `[in-use]` line | In-use branch (below) | Print {{msg:RERUN_STILL_IN_USE}}, then the rerun's stderr `[in-use]` lines as-is, then the change report. Stop |
+| 3 | `7` with no stderr `[in-use]` line (only `[undecidable]`) | Do not close any session. Print {{msg:RECHECK_UNDECIDABLE}}, then the change report. Stop | Do not close any other session. Print {{msg:RERUN_RECHECK_UNDECIDABLE}}, then the change report. Stop |
+| 4 | Any other non-zero (`1`·`2`·`4`·`5`) | Show the script output from the block as-is. Stop; do not run T5·T6·T7·T8 | Show the script output from the block as-is, then the change report. Stop |
+| 5 | `0` | Go to T7, then T5 → T6 → T8. The script stdout is used in T8 | Go to T5 → T6 → T8 (skip T7). The rerun's stdout is used in T8 |
+
+In row 3, `{reason}` is the text after `[undecidable] ` on the stderr line of the judged run. In {{msg:RERUN_RECHECK_UNDECIDABLE}}, `{session_state}` is the in-use branch's procedure result: `closed` → {{msg:SESSION_CLOSED}}, `already_closed` → {{msg:SESSION_ALREADY_CLOSED}}, with `{session}` the ref given to the procedure. "Stop" in every row means: do not run T5, T6, T7, or T8, do not run the session close procedure, and do not run `teardown.sh` again. The rerun column never starts the session close procedure or another `teardown.sh` run.
+
+**In-use branch** (row 2, first run only). Apply the first matching row:
+
+| Condition | Action |
 |---|---|
-| `3` (아카이브 가드 거부) | {{msg:NOT_DONE_YET}}을 출력하고, 이어서 블록이 출력한 스크립트 표준 오류(거부 조건·파일 목록)를 그대로 보여 준 뒤 중단한다. T5·T6·T7·T8 을 실행하지 않는다 |
-| 그 밖의 비-0 (`1`·`2`·`4`·`5` 포함) | 블록이 출력한 스크립트 출력을 그대로 보여 주고 중단한다. T5·T6·T7·T8 을 실행하지 않는다 |
-| `0` | T5 로 진행한다. 블록이 출력한 스크립트 표준 출력은 T8 에서 쓴다 |
+| `--workspace <ref>` was given (with or without `--surface`) | Run the workspace close procedure (TS) with that ref. `--surface` is ignored |
+| Only `--surface <ref>` was given | Run the surface close procedure (TS) with that ref |
+| Neither was given | Run the tty lookup (below). Do not close any session. Then print the change report and stop |
 
-`teardown.sh` 의 판정 순서(경로 판정 → 아카이브 충돌 → 아카이브 가드 → sync-back → 원본 폐기 → 제거)와 종료 코드의 뜻은 `wf-worktree-context` 소유다. 종료 코드 3·4·5 는 main 과 worktree 를 바꾸지 않은 상태다.
+Then act on the procedure's `RESULT`:
+
+| `RESULT` | Action |
+|---|---|
+| `closed` or `already_closed` | Keep the result for T8 (`{session_state}`). Run the T4 block once more as the rerun (`RERUN=1`, the first run's `ARG_*` values). Judge the rerun with the state table's rerun column |
+| `stopped` or `undecidable` | Print {{msg:SESSION_CLOSE_STOPPED}}, then the change report. Stop (no rerun, no T5·T6·T7·T8) |
+
+In {{msg:SESSION_CLOSE_STOPPED}}, `{session}` is the ref given to the procedure and `{reason}` is the reason message for the procedure's `REASON` (TS, reason map).
+
+**tty lookup** (in-use branch without a session ref). Collect the pids from the first run's stderr `[in-use] pid=<pid> cmd=<command>` lines. Drop every pid that does not match `^[0-9]+$` before writing anything into the block; a dropped pid is never put in the block and is reported in step 2 with {{msg:TTY_PROCESS}}. When there is no `[in-use]` line, skip the block and print only {{msg:IN_USE_NO_SESSION}} and the change report. When `[in-use]` lines exist but no pid remains after dropping, skip the block and report as in the `CMUX=unavailable` case below. Otherwise write each remaining pid as a separate word after `for PID in` and run the block once:
+
+```bash
+CALLER="$(cmux --json identify 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const r=JSON.parse(s).caller.workspace_ref;process.stdout.write(typeof r==="string"?r:"")}catch(e){}})')"
+printf 'CALLER=%s\n' "$CALLER"
+TTY_JS='let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j=null;try{j=JSON.parse(s)}catch(e){}if(j===null||typeof j!=="object"){process.stdout.write("CMUX=unavailable\n");return}const surf=[];let nws=0;const walk=(o,w)=>{if(Array.isArray(o)){o.forEach(x=>walk(x,w));return}if(!o||typeof o!=="object")return;let c=w;const r=typeof o.ref==="string"?o.ref:"";if(/^workspace:[0-9]+$/.test(r)){nws++;c={ref:r,name:String(o.title??o.name??"").replace(/\s+/g," ")}}else if(/^surface:[0-9]+$/.test(r)&&w&&typeof o.tty==="string"){surf.push({ws:w,ref:r,tty:o.tty.replace(/^\/dev\//,"")})}for(const k of Object.keys(o)){if(o[k]&&typeof o[k]==="object")walk(o[k],c)}};walk(j,null);if(nws===0){process.stdout.write("CMUX=unavailable\n");return}process.stdout.write("CMUX=ok\n");for(const a of process.argv.slice(1)){const i=a.indexOf(":");const pid=a.slice(0,i);const tty=a.slice(i+1).replace(/^\/dev\//,"");const m=(tty&&tty!=="??")?surf.find(x=>x.tty===tty):null;process.stdout.write(m?"MATCH pid="+pid+" workspace="+m.ws.ref+" surface="+m.ref+" name="+m.ws.name+"\n":"OUTSIDE pid="+pid+" tty="+(tty||"none")+"\n")}})'
+set --
+for PID in <pids>; do
+  TTY="$(ps -o tty= -p "$PID" 2>/dev/null | tr -d ' ')"
+  set -- "$@" "$PID:$TTY"
+done
+if TREE="$(cmux --json tree --all 2>/dev/null)"; then :; else TREE=""; fi
+printf '%s' "$TREE" | node -e "$TTY_JS" "$@"
+```
+
+Report from the block output, in this order:
+
+1. Print {{msg:IN_USE_NO_SESSION}}.
+2. When the output has `CMUX=ok`: for each `MATCH` line print {{msg:TTY_MATCH}}, and for each `OUTSIDE` line print {{msg:TTY_OUTSIDE}}, one line per process in pid order. When the output has `CMUX=unavailable` (or no `CMUX=` line), or the block was skipped because no pid remained: print {{msg:TTY_PROCESS}} for each `[in-use]` line instead. In every case, print {{msg:TTY_PROCESS}} for each `[in-use]` line whose pid was dropped.
+3. For each distinct `workspace=` value among the `MATCH` lines: when it equals the block's `CALLER=` value (the workspace running this teardown), print {{msg:TTY_CALLER_WORKSPACE}} once and no rerun hint for it; otherwise print {{msg:TTY_RERUN_HINT}} once. When `CALLER=` is empty, no value equals it.
+4. Print the change report. Stop. Do not close any session, including a matched one.
+
+Values: `{pid}` is the pid, `{command}` is the `cmd=` value of that pid's `[in-use]` line, `{workspace}`·`{surface}`·`{name}` are the `workspace=`·`surface=`·`name=` values of the `MATCH` line, `{topic}` is the topic, and `{options}` is the user's other teardown flags (`--delete-branch`, `--force`, `--discard-unarchived`, `--keep-original`), each preceded by one space, or empty.
+
+**Change report.** Print it exactly once, after the stop reason (after the script output when the row shows it). Use the records of every run so far and apply the first matching row:
+
+| Runs so far | Message |
+|---|---|
+| At least one run exited `7`, and every `7` run has a valid `[partial]` line (run record) | {{msg:CHANGE_PARTIAL}}. `{sync_state}`·`{originals}` are the merged values of the valid `[partial]` lines of every `7` run (merge rule below), mapped with the T8 value messages |
+| At least one run exited `7`, and some `7` run has no valid `[partial]` line | {{msg:CHANGE_UNCONFIRMED}}. Do not print {{msg:CHANGE_PARTIAL}} and do not fill sync-back or originals values from the other runs |
+| No run exited `7`, and the last run exited `1` | {{msg:CHANGE_UNCONFIRMED}} |
+| Otherwise (every run exited `6`, or `6` followed by `3`·`2`·`4`·`5`) | {{msg:CHANGE_NONE}} |
+
+When a rerun exits `1` after a first-run `7` with a valid `[partial]` line, the first row applies: the script output (row 4) is followed by {{msg:CHANGE_PARTIAL}}, not by {{msg:CHANGE_NONE}}.
+
+**Merge rule.** Combine the valid `[partial]` lines (run record) and the `[result]` lines of every run in this teardown (a `6` run has no line and made no change; a `7` run without a valid `[partial]` line contributes nothing):
+
+- `synced`: `yes` when any line has `synced=yes`, otherwise `no`.
+- `originals`: the highest-priority value among the lines, in the order `purged` > `kept` > `absent` > `untouched`.
+- `discarded`: the value from the `[result]` line of the run that exited `0`. `[partial]` lines have no `discarded`.
+
+`teardown.sh` 의 판정 순서(경로 판정 → main 경로·충돌 판정 → 아카이브 가드 → 사용 중 판정 → sync-back → 원본 폐기 → 사용 중 재검사 → 제거)와 종료 코드의 뜻은 `wf-worktree-context` 소유다. Exit codes: `0` success; `1` worktree missing or a copy/remove failure; `2` usage error; `3` archive guard refused; `4` undecidable; `5` sync-back impossible; `6` in use; `7` pre-removal recheck failed. `3`·`4`·`5`·`6` left main and the worktree unchanged. `7` finished sync-back and the originals step and kept the worktree (the stdout `[partial]` line reports what changed); running the same arguments again is safe.
+
+### T7. Post-removal session close (after T4, before T5)
+
+This step sits between T4 and T5 and runs only on this path: the first `teardown.sh` run exited `0`. The order on that path is fixed: `teardown.sh` exit `0` → T7 → T5 → T6 → T8. T7 does not run after T6, and it does not run when T4 reached `0` on the rerun (the in-use branch already handled the session).
+
+Apply the first matching row:
+
+| Condition | Action | `{session_state}` for T8 |
+|---|---|---|
+| `--workspace <ref>` was given (with or without `--surface`) | Run the workspace close procedure (TS) with that ref once | From the result (below) |
+| Only `--surface <ref>` was given | Run the surface close procedure (TS) with that ref once | From the result (below) |
+| Neither was given | Close nothing (a session is not looked up by name, even when a workspace is named after the topic) | {{msg:SESSION_NOT_SPECIFIED}} |
+
+Result mapping: `closed` → {{msg:SESSION_CLOSED}}; `already_closed` → {{msg:SESSION_ALREADY_CLOSED}}; `stopped` or `undecidable` → {{msg:SESSION_NOT_CLOSED}}, where `{reason}` is the reason message for the procedure's `REASON` (TS, reason map). In all three, `{session}` is the ref given to the procedure.
+
+Every result, including `stopped` and `undecidable`, continues to T5 and T6. T7 never stops the teardown: the worktree is already removed, and `teardown.sh` confirmed no process had its working directory inside it.
 
 ### T5. 브랜치 삭제 (선택)
 
@@ -298,40 +414,16 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=phase 2>/dev/n
   && node .harness/scripts/dev-context.js remove-topic --topic=<topic>
 ```
 
-### T7. cmux 세션 정리 (선택)
-
-`--surface <ref>` 가 주어졌으면 그 worktree 세션 surface 를 닫는다:
-
-```bash
-cmux close-surface --workspace "${CMUX_WORKSPACE_ID}" --surface <ref>
-```
-
-`--workspace <ref>` 가 주어졌으면 그 worktree 세션 workspace 를 닫는다. 아래 블록의 `WS` 를 그 값으로 채우고 Bash 호출 한 번으로 실행한다. 블록은 값이 `^workspace:[0-9]+$` 형식인지, 그리고 caller workspace(이 teardown 을 실행하는 main hub 세션의 workspace)가 아닌지 확인한 뒤에만 닫는다:
-
-```bash
-WS="<ref>"
-case "$WS" in
-  workspace:*[!0-9]*|workspace:) printf 'WS_INVALID=%s\n' "$WS"; exit 0 ;;
-  workspace:*) ;;
-  *) printf 'WS_INVALID=%s\n' "$WS"; exit 0 ;;
-esac
-CALLER="$(cmux --json identify 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const r=JSON.parse(s).caller.workspace_ref;process.stdout.write(typeof r==="string"?r:"")}catch(e){}})')"
-if [ -z "$CALLER" ] || [ "$CALLER" = "$WS" ]; then printf 'WS_SKIPPED=%s CALLER=%s\n' "$WS" "$CALLER"; exit 0; fi
-if CMUX_QUIET=1 cmux close-workspace --workspace "$WS"; then printf 'WS_CLOSED=%s\n' "$WS"; else printf 'WS_CLOSE_FAILED=%s\n' "$WS"; fi
-```
-
-출력 줄로 판정한다: `WS_CLOSED=` 면 닫힌 것이다. `WS_INVALID=` 면 형식이 맞지 않아 닫지 않았고, `WS_SKIPPED=` 면 caller workspace 를 알 수 없거나 caller 와 같아 닫지 않았으며, `WS_CLOSE_FAILED=` 면 cmux 가 실패했다. 닫지 않은 경우 그 이유를 대화 언어로 알린다. 어느 경우든 teardown 은 이미 끝났으므로 T8 로 진행한다.
-
-`--surface`·`--workspace` 가 모두 없으면 닫지 않고 안내만 한다(어느 세션인지 확실치 않으면 닫지 않는다 — workspace 이름이 토픽과 같아도 이름으로 찾아 닫지 않는다).
-
 ### T8. 보고
 
-T4 의 종료 코드가 `0` 일 때만 이 단계에 온다. T4 블록이 출력한 스크립트 표준 출력(`=== teardown stdout ===` 과 `=== teardown stderr ===` 사이)의 마지막 줄을 읽는다. 유효한 결과 줄은 정규식 `^\[result\] synced=(yes|no) originals=(purged|kept|absent|untouched) discarded=[0-9]+$` 에 맞는 줄이다. 첫 일치 행을 적용한다:
+This step runs only when the last `teardown.sh` run of T4 exited `0` (the first run, or the rerun of the in-use branch). That run is the **successful run**. Read the last line of the successful run's script stdout (between `=== teardown stdout ===` and `=== teardown stderr ===`). A valid result line matches the regex `^\[result\] synced=(yes|no) originals=(purged|kept|absent|untouched) discarded=[0-9]+$`. Apply the first matching row:
 
 | 마지막 줄 | 동작 |
 |---|---|
 | 유효한 결과 줄 | {{msg:TEARDOWN_DONE}}을 출력하고 아래 값을 채운다 |
-| 결과 줄이 아니거나 정규식에 맞지 않음 | {{msg:TEARDOWN_DONE}}을 출력하지 않고 값을 추정하지 않는다. 스크립트 표준 출력을 그대로 보여 준 뒤, T3·T5·T6 결과를 아래 `{merge_state}`·`{branch_state}`·`{context_state}` 값 메시지로 알린다 |
+| 결과 줄이 아니거나 정규식에 맞지 않음 | {{msg:TEARDOWN_DONE}}을 출력하지 않고 값을 추정하지 않는다. 스크립트 표준 출력을 그대로 보여 준 뒤, T3·T5·T6 결과를 아래 `{merge_state}`·`{branch_state}`·`{context_state}` 값 메시지로 알리고, 세션 결과를 아래 `{session_state}` 값 메시지로 한 줄 따로 알린다 |
+
+In the second row, "script stdout" is the successful run's stdout, and the session result line is the `{session_state}` value message chosen by the path rule below ({{msg:SESSION_CLOSED}}, {{msg:SESSION_ALREADY_CLOSED}}, {{msg:SESSION_NOT_SPECIFIED}}, or {{msg:SESSION_NOT_CLOSED}}), printed on its own line after the `{context_state}` message. Do not fill `{sync_state}`·`{originals}`·`{discard_state}` from an earlier run's `[partial]` line, and do not print {{msg:TEARDOWN_DONE}} with those values. The merge below runs only when the successful run's last line is a valid result line.
 
 `TEARDOWN_DONE` 의 값:
 
@@ -340,13 +432,172 @@ T4 의 종료 코드가 `0` 일 때만 이 단계에 온다. T4 블록이 출력
 - `{merge_state}`: T3 결과에 따라 {{msg:MERGE_MERGED}} 또는 {{msg:MERGE_NOT_MERGED}}.
 - `{branch_state}`: T5 결과에 따라 {{msg:BRANCH_DELETED}} 또는 {{msg:BRANCH_KEPT}}.
 - `{context_state}`: T6 결과에 따라 {{msg:CONTEXT_REMOVED}} 또는 {{msg:CONTEXT_NOT_APPLICABLE}}.
-- `{sync_state}`: 결과 줄 `synced=yes` → {{msg:SYNC_DONE}}, `synced=no` → {{msg:SYNC_SKIPPED}}.
-- `{originals}`: 결과 줄 `originals=purged` → {{msg:ORIGINALS_PURGED}}, `kept` → {{msg:ORIGINALS_KEPT}}, `absent` → {{msg:ORIGINALS_ABSENT}}, `untouched` → {{msg:ORIGINALS_UNTOUCHED}}.
-- `{discard_state}`: 결과 줄 `discarded` 값을 정수로 해석해 0 이면 {{msg:DISCARD_NONE}}, 1 이상이면 {{msg:DISCARD_COUNT}} (`{count}` 는 그 정수).
+- `{sync_state}`: merged `synced` of every run's `[partial]` and `[result]` lines (T4 merge rule): `yes` → {{msg:SYNC_DONE}}, `no` → {{msg:SYNC_SKIPPED}}. With a single run this is that run's result line value.
+- `{originals}`: merged `originals` (T4 merge rule): `purged` → {{msg:ORIGINALS_PURGED}}, `kept` → {{msg:ORIGINALS_KEPT}}, `absent` → {{msg:ORIGINALS_ABSENT}}, `untouched` → {{msg:ORIGINALS_UNTOUCHED}}.
+- `{discard_state}`: the successful run's result line `discarded` value as an integer: 0 → {{msg:DISCARD_NONE}}, 1 or more → {{msg:DISCARD_COUNT}} (`{count}` is that integer).
+- `{session_state}`: the session result, by path:
+  - First run exited `0`: the value T7 set ({{msg:SESSION_CLOSED}}, {{msg:SESSION_ALREADY_CLOSED}}, {{msg:SESSION_NOT_SPECIFIED}}, or {{msg:SESSION_NOT_CLOSED}}).
+  - Rerun exited `0`: from the in-use branch's procedure result, `closed` → {{msg:SESSION_CLOSED}}, `already_closed` → {{msg:SESSION_ALREADY_CLOSED}}, with `{session}` the ref given to the procedure. {{msg:SESSION_NOT_CLOSED}} does not occur on this path.
 
-`discarded` 가 1 이상이면 `TEARDOWN_DONE` 뒤에 스크립트 표준 출력의 `[discard]` 줄과 그 아래 파일 목록 줄을 그대로 보여 준다(버린 파일을 사용자가 확인할 수 있게).
+`discarded` 가 1 이상이면 `TEARDOWN_DONE` 뒤에 성공 실행의 스크립트 표준 출력의 `[discard]` 줄과 그 아래 파일 목록 줄을 그대로 보여 준다(버린 파일을 사용자가 확인할 수 있게).
 
 결과 줄은 `{sync_state}`·`{originals}`·`{discard_state}` 만 정한다. 이 세 값을 플래그(`--keep-original` 등)나 가정으로 정하지 않는다.
+
+### TS. Session close procedure (used by T4 and T7)
+
+The procedure closes one given session and returns `RESULT=<closed|already_closed|stopped|undecidable>` and `REASON=<code>`. Each procedure is one Bash call; run the block once per procedure call and read `RESULT=`, `REASON=`, and `ACTION=` from its output.
+
+Results:
+
+- `closed`: the close command ran and the lookup no longer lists the ref.
+- `already_closed`: the lookup did not list the ref before any close command ran.
+- `stopped`: the procedure did not close the session, or the session is still listed after the close command.
+- `undecidable`: a cmux query failed; treated like `stopped` (T4 stops, T7 reports it as not closed).
+
+**cmux lookup classification.** The lookup is `cmux --json tree --all`, the full list of every window's workspaces and surfaces. Classify each lookup, `list-status`, and `identify` result:
+
+| Class | Condition |
+|---|---|
+| success | Exit code `0` and the output (parsed as JSON for `--json`) is readable. For the lookup: the target ref is in the list |
+| absent | The lookup succeeded and no workspace in the list is (for a surface: contains a surface with) the target ref |
+| undecidable | Anything else: non-zero exit, parse failure, no workspace in the parsed list, cmux missing, caller not identified |
+
+"Already closed" comes only from the `absent` class of a successful lookup. Do not judge it from the exit code or error text of `close-workspace`, `close-surface`, or `tree` (cmux returns exit `1` both for a refused close and for a missing ref).
+
+**`list-status` lines.** A line starting with `claude_code=` is a Claude line. Its value is the text after `claude_code=` up to the first ` icon=` (or the end of the line) and may contain spaces (`Needs input`, `대기 중`). A Claude line is idle when its value is exactly `Idle` or the line has the token `icon=pause.circle.fill`: cmux 0.65.2 shows an idle Claude that finished a long response as a localized value with the same icon (`claude_code=대기 중 icon=pause.circle.fill`), while working, waiting, and input-needed states use other icons (`bolt.fill`, `hourglass`, `bell.fill`). Any other Claude line is busy. A line starting with `program_status=claude-code` is an input-request signal only when `list-status` has no `claude_code=` line at all (cmux 0.65.2 shows the folder-trust prompt this way); when a `claude_code=` line exists, `program_status` lines are general progress lines (an idle Claude that finished work keeps a "done" progress line) and are not used — a pending permission prompt shows `claude_code=Needs input`. Other metadata (`color=`, `work=`, `priority=`) is not used. A busy Claude line and an input-request signal are busy signals; any busy signal wins over idle Claude lines.
+
+**Force close and its scope.** `--force` is used only by the workspace procedure, only when the lookup shows exactly one surface in that workspace, the Claude lines of `list-status` are exactly one idle Claude line, and there is no busy signal. Force close ends the idle Claude session on that surface together with the child processes it started (background shells, dev servers, MCP servers); a removed worktree would break them anyway. It never runs when another surface exists, when Claude is working or waiting for input, or for a non-Claude foreground command — those are protected.
+
+**Workspace close procedure** (`--workspace <ref>`). Before filling the block, check in the conversation that the ref matches `^workspace:[0-9]+$`; when it does not, do not run the block and take `RESULT=stopped REASON=invalid_ref`. Otherwise set `WS` to the ref and run the block once. Pre-checks in order: format (`stopped`, `invalid_ref`), cmux present (`undecidable`, `cmux_unavailable`), caller workspace from `cmux --json identify` (`undecidable`, `identify_failed` when it cannot be read), target equals caller (`stopped`, `caller`). Then the first matching row:
+
+| Row | Condition | Action | Result |
+|---|---|---|---|
+| 1 | Lookup is absent | — | `already_closed` (`absent`) |
+| 2 | Lookup is undecidable | — | `undecidable` (`tree_failed`) |
+| 3 | `list-status --workspace <ref>` is undecidable (non-zero exit) | — | `undecidable` (`status_failed`) |
+| 4 | `list-status` has a busy signal (a busy Claude line, or a `program_status=claude-code` line when there is no `claude_code=` line), even alongside an `Idle` line | Do not close | `stopped` (`claude_busy`) |
+| 5 | The lookup shows one surface in that workspace and the Claude lines are exactly one idle Claude line | `close-workspace --force`, then lookup | absent → `closed`; still listed → `stopped` (`blocked`); lookup undecidable → `undecidable` (`tree_failed`) |
+| 6 | Otherwise (no Claude signal, or two or more surfaces) | `close-workspace` without `--force`, then lookup | absent → `closed`; still listed → `stopped` (`blocked`, a running process refused the close); lookup undecidable → `undecidable` (`tree_failed`) |
+
+```bash
+WS="<ref>"
+TREE_JS='let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j;try{j=JSON.parse(s)}catch(e){return}const t=process.argv[1];const ws=new Map();const walk=(o,cur)=>{if(Array.isArray(o)){o.forEach(x=>walk(x,cur));return}if(!o||typeof o!=="object")return;let c=cur;const r=typeof o.ref==="string"?o.ref:"";if(/^workspace:[0-9]+$/.test(r)){c=ws.get(r)||{ref:r,surfaces:new Set()};ws.set(r,c)}else if(/^surface:[0-9]+$/.test(r)&&cur){cur.surfaces.add(r)}for(const k of Object.keys(o)){if(o[k]&&typeof o[k]==="object")walk(o[k],c)}};walk(j,null);if(!ws.size)return;const hit=[...ws.values()].find(w=>w.ref===t||w.surfaces.has(t));process.stdout.write(hit?"found "+hit.ref+" "+hit.surfaces.size:"absent")})'
+lookup() {
+  TREE_OUT="$(cmux --json tree --all 2>/dev/null)" || return 0
+  printf '%s' "$TREE_OUT" | node -e "$TREE_JS" "$1"
+}
+# cmux shows a close in the list after a short delay: while the ref is still listed, look again (10 tries, 0.5 s apart).
+lookup_after_close() {
+  n=0
+  while :; do
+    out="$(lookup "$1")"
+    case "$out" in "found "*) ;; *) printf '%s' "$out"; return 0 ;; esac
+    n=$((n + 1))
+    if [ "$n" -ge 10 ]; then printf '%s' "$out"; return 0; fi
+    sleep 0.5
+  done
+}
+result() { printf 'RESULT=%s\nREASON=%s\nACTION=%s\n' "$1" "$2" "${3:-none}"; }
+case "$WS" in
+  workspace:*[!0-9]*|workspace:) result stopped invalid_ref; exit 0 ;;
+  workspace:*) ;;
+  *) result stopped invalid_ref; exit 0 ;;
+esac
+if ! command -v cmux >/dev/null 2>&1; then result undecidable cmux_unavailable; exit 0; fi
+CALLER="$(cmux --json identify 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const r=JSON.parse(s).caller.workspace_ref;process.stdout.write(typeof r==="string"?r:"")}catch(e){}})')"
+if [ -z "$CALLER" ]; then result undecidable identify_failed; exit 0; fi
+if [ "$CALLER" = "$WS" ]; then result stopped caller; exit 0; fi
+L="$(lookup "$WS")"
+case "$L" in
+  absent) result already_closed absent; exit 0 ;;
+  "found "*) NSURF="${L##* }" ;;
+  *) result undecidable tree_failed; exit 0 ;;
+esac
+if ! STATUS="$(cmux list-status --workspace "$WS" 2>/dev/null)"; then result undecidable status_failed; exit 0; fi
+COUNTS="$(printf '%s\n' "$STATUS" | awk 'index($0,"claude_code=")==1{v=substr($0,13); k=index(v," icon="); if (k) v=substr(v,1,k-1); if (v=="Idle" || index($0 " "," icon=pause.circle.fill ")) i++; else b++; next} index($0,"program_status=claude-code")==1{p++} END{if (i + b == 0) b += p; printf "%d %d", i, b}')"
+IDLE="${COUNTS% *}"
+BUSY="${COUNTS#* }"
+printf 'SURFACES=%s\nIDLE=%s\nBUSY=%s\n' "$NSURF" "$IDLE" "$BUSY"
+if [ "$BUSY" -gt 0 ]; then result stopped claude_busy; exit 0; fi
+if [ "$NSURF" = "1" ] && [ "$IDLE" = "1" ]; then
+  ACTION=close_force
+  CMUX_QUIET=1 cmux close-workspace --workspace "$WS" --force >/dev/null 2>&1 || true
+else
+  ACTION=close
+  CMUX_QUIET=1 cmux close-workspace --workspace "$WS" >/dev/null 2>&1 || true
+fi
+L="$(lookup_after_close "$WS")"
+case "$L" in
+  absent) result closed closed "$ACTION" ;;
+  "found "*) result stopped blocked "$ACTION" ;;
+  *) result undecidable tree_failed "$ACTION" ;;
+esac
+```
+
+**Surface close procedure** (`--surface <ref>`). The surface procedure never uses `--force`: `list-status` is per workspace, so it cannot show that one surface is idle. Before filling the block, check in the conversation that the ref matches `^surface:[0-9]+$`; when it does not, do not run the block and take `RESULT=stopped REASON=invalid_ref`. Otherwise set `SF` to the ref and run the block once. Pre-checks in order: format (`stopped`, `invalid_ref`), cmux present (`undecidable`, `cmux_unavailable`), caller surface from `cmux --json identify` (`caller.surface_ref`, a `surface:<N>` ref; `undecidable`, `identify_failed` when it cannot be read), target equals caller (`stopped`, `caller`). Do not compare with `CMUX_SURFACE_ID`: it holds a UUID, not a `surface:<N>` ref. Then the first matching row:
+
+| Row | Condition | Action | Result |
+|---|---|---|---|
+| 1 | Lookup is absent | — | `already_closed` (`absent`) |
+| 2 | Lookup is undecidable | — | `undecidable` (`tree_failed`) |
+| 3 | Otherwise | `close-surface --workspace <the workspace that contains the surface> --surface <ref>` without `--force`, then lookup | absent → `closed`; still listed → `stopped` (`last_surface` when that workspace had one surface, otherwise `blocked`); lookup undecidable → `undecidable` (`tree_failed`) |
+
+```bash
+SF="<ref>"
+TREE_JS='let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j;try{j=JSON.parse(s)}catch(e){return}const t=process.argv[1];const ws=new Map();const walk=(o,cur)=>{if(Array.isArray(o)){o.forEach(x=>walk(x,cur));return}if(!o||typeof o!=="object")return;let c=cur;const r=typeof o.ref==="string"?o.ref:"";if(/^workspace:[0-9]+$/.test(r)){c=ws.get(r)||{ref:r,surfaces:new Set()};ws.set(r,c)}else if(/^surface:[0-9]+$/.test(r)&&cur){cur.surfaces.add(r)}for(const k of Object.keys(o)){if(o[k]&&typeof o[k]==="object")walk(o[k],c)}};walk(j,null);if(!ws.size)return;const hit=[...ws.values()].find(w=>w.ref===t||w.surfaces.has(t));process.stdout.write(hit?"found "+hit.ref+" "+hit.surfaces.size:"absent")})'
+lookup() {
+  TREE_OUT="$(cmux --json tree --all 2>/dev/null)" || return 0
+  printf '%s' "$TREE_OUT" | node -e "$TREE_JS" "$1"
+}
+# cmux shows a close in the list after a short delay: while the ref is still listed, look again (10 tries, 0.5 s apart).
+lookup_after_close() {
+  n=0
+  while :; do
+    out="$(lookup "$1")"
+    case "$out" in "found "*) ;; *) printf '%s' "$out"; return 0 ;; esac
+    n=$((n + 1))
+    if [ "$n" -ge 10 ]; then printf '%s' "$out"; return 0; fi
+    sleep 0.5
+  done
+}
+result() { printf 'RESULT=%s\nREASON=%s\nACTION=%s\nWORKSPACE=%s\n' "$1" "$2" "${3:-none}" "${WSREF:-}"; }
+WSREF=""
+case "$SF" in
+  surface:*[!0-9]*|surface:) result stopped invalid_ref; exit 0 ;;
+  surface:*) ;;
+  *) result stopped invalid_ref; exit 0 ;;
+esac
+if ! command -v cmux >/dev/null 2>&1; then result undecidable cmux_unavailable; exit 0; fi
+CALLER="$(cmux --json identify 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const r=JSON.parse(s).caller.surface_ref;process.stdout.write(typeof r==="string"?r:"")}catch(e){}})')"
+if [ -z "$CALLER" ]; then result undecidable identify_failed; exit 0; fi
+if [ "$CALLER" = "$SF" ]; then result stopped caller; exit 0; fi
+L="$(lookup "$SF")"
+case "$L" in
+  absent) result already_closed absent; exit 0 ;;
+  "found "*) REST="${L#found }"; WSREF="${REST%% *}"; NSURF="${REST##* }" ;;
+  *) result undecidable tree_failed; exit 0 ;;
+esac
+CMUX_QUIET=1 cmux close-surface --workspace "$WSREF" --surface "$SF" >/dev/null 2>&1 || true
+L="$(lookup_after_close "$SF")"
+case "$L" in
+  absent) result closed closed close ;;
+  "found "*) if [ "$NSURF" = "1" ]; then result stopped last_surface close; else result stopped blocked close; fi ;;
+  *) result undecidable tree_failed close ;;
+esac
+```
+
+**Reason map** (`REASON` → reason message used as `{reason}`):
+
+| `REASON` | Message |
+|---|---|
+| `invalid_ref` | {{msg:CLOSE_REASON_INVALID_REF}} |
+| `caller` | {{msg:CLOSE_REASON_CALLER}} |
+| `claude_busy` | {{msg:CLOSE_REASON_CLAUDE_BUSY}} |
+| `blocked` | {{msg:CLOSE_REASON_BLOCKED}} |
+| `last_surface` | {{msg:CLOSE_REASON_LAST_SURFACE}} (`{workspace}` is the block's `WORKSPACE=` value) |
+| `cmux_unavailable`, `identify_failed`, `tree_failed`, `status_failed` | {{msg:CLOSE_REASON_UNDECIDABLE}} (`{detail}` is the `REASON` code) |
+
+`absent` and `closed` are not stop reasons and have no message.
 
 ## Operating Rule
 
@@ -354,8 +605,10 @@ worktree 프로비저닝 후 그 토픽의 `/flow-*`(plan 이후 — `/flow-impl
 
 ## Notes
 
-- 프로비저닝·sync-back·제거 로직은 `wf-worktree-context` 소유다. 이 스킬은 중복 정의하지 않고 위임하며, 완료 게이트·브랜치 안전·main dev-context 정합화·cmux 만 소유한다.
-- cmux 는 별도 설치 대상(에이전트용 터미널 스킬)이다. 미설치 시 start 는 수동 폴백을 안내하고, teardown 의 cmux pane 정리(T7)는 건너뛴다.
+- 프로비저닝·sync-back·제거 로직은 `wf-worktree-context` 소유다. 이 스킬은 중복 정의하지 않고 위임하며, 완료 게이트·브랜치 안전·main dev-context 정합화·cmux(세션 기동·세션 종료)만 소유한다.
+- cmux 는 별도 설치 대상(에이전트용 터미널 스킬)이다. 미설치 시 start 는 수동 폴백을 안내한다. teardown 은 worktree 가 사용 중이면 지정한 세션을 닫은 뒤 한 번 다시 실행하는데, cmux 를 쓸 수 없으면 세션 종료 절차가 판정 불가로 끝나 멈춘다(세션 ref 가 없을 때는 tty 대조 대신 `[in-use]` 프로세스 목록만 보여 준다). 제거가 먼저 끝난 경우(첫 실행 0)의 세션 종료 실패는 T8 에 닫지 못함으로 보고된다.
+- teardown 은 사용자가 지정하지 않은 세션을 닫지 않는다 — workspace 이름이 토픽과 같아도, tty 대조로 찾은 workspace 여도 닫지 않고 안내만 한다.
 - cmux 제어(workspace 생성·send·close)는 focus 를 바꾸지 않는다 — `new-workspace --focus false`, `send`·`close-surface`·`close-workspace` 는 focus 이동 없음. 사용자는 별도 workspace 를 보고 있을 수 있으므로 focus 를 뺏지 않는다.
 - workspace 방식은 cmux 0.65.2 에서 확인했다: `new-workspace` 는 `--json` 을 줘도 `OK workspace:<N>` 한 줄을 출력하고, `--group-placement afterCurrent --group-reference <caller>` 로 그룹 안 caller 바로 뒤에 놓인다. `CMUX_QUIET=1` 은 legacy 명령 alias 안내문을 끈다.
+- cmux 0.65.2 는 닫기 거부(`confirmation_required`)와 대상 없음(`Workspace ref not found`)을 같은 종료 코드 1 로 낸다. 그래서 TS 는 닫힘을 `tree --all` 목록 부재로만 판정한다. workspace 의 유일한 surface 는 `close-surface` 로 닫을 수 없다.
 - teardown 은 미머지 브랜치를 강제 삭제하지 않는다 — `-d`(안전 삭제)만 쓰고, docs/specs·코드가 브랜치에만 있는 상태에서 유실을 막는다.

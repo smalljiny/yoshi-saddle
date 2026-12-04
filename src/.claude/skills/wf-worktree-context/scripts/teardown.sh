@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# wf-worktree-context — worktree teardown (아카이브 가드 → sync-back → 제거)
+# wf-worktree-context — worktree teardown (아카이브 가드 → 사용 중 판정 → sync-back → 제거)
 #
 # docs/_local 은 per-worktree 실디렉토리라 /flow-done 이 아카이브한
 # 아카이브(docs/_local/done/<topic>/ 와, 그 경로가 이미 있을 때 /flow-done 이 쓰는
@@ -11,31 +11,48 @@
 #   2. main 경로 판정 (done 파일 1개 이상일 때) — main 원본 backlog/active, 아카이브별 sync-back 목적지,
 #      목적지의 물리 경로가 worktree 안인지, main 기존 아카이브와의 충돌
 #   3. 아카이브 가드 (--keep-worktree 없을 때) — done 파일 0개 또는 backlog·active 파일 1개 이상이면 거부
-#   4. sync-back (아카이브마다 병합 복사) → 원본 폐기 → (--keep-worktree 면 종료) → worktree 제거
+#   3b. 사용 중 판정 (--keep-worktree 없을 때) — lsof -n -P -d cwd -F pcn 으로 worktree 물리 경로와 같거나
+#      그 아래(<경로>/)에 작업 디렉토리를 둔 프로세스를 찾는다 (형제 경로 <topic>2 는 제외).
+#      lsof 는 LC_ALL=C 로 실행하고, 기준 경로의 ASCII 밖 바이트는 lsof 와 같이 \xNN 으로 바꿔 비교한다.
+#      있으면 거부(6). lsof 없음·물리 경로를 얻지 못함·경로에 제어 문자나 백슬래시가 있음·
+#      비-0 이면서 일치 없음·빈 출력이면 판정 불가(4)
+#   4. sync-back (아카이브마다 병합 복사) → 원본 폐기 → (--keep-worktree 면 종료) →
+#      사용 중 재검사 (3b 와 같은 판정을 git worktree remove 직전에 다시 한다. 사용 중이거나 판정 불가면
+#      worktree 를 남기고 7) → worktree 제거
 #
 # Usage:
 #   teardown.sh <topic> [--main <path>] [--force] [--discard-unarchived] [--keep-worktree] [--keep-original]
 #
 #   --force               worktree 에 미커밋 변경이 있어도 제거 (git worktree remove --force).
-#                         아카이브 가드는 넘지 않는다
+#                         아카이브 가드·사용 중 판정·제거 직전 재검사는 넘지 않는다
 #   --discard-unarchived  아카이브 가드만 넘는다 — 아카이브되지 않은 backlog·active 파일을 버리고 제거.
-#                         버린 파일 목록을 stdout 에 남긴다. 판정 불가(종료 코드 4)는 넘지 않는다
+#                         버린 파일 목록을 stdout 에 남긴다. 판정 불가(4)·사용 중(6)·재검사 실패(7)는 넘지 않는다
 #   --keep-worktree       sync-back 만 하고 worktree 는 남긴다 (가드 미적용)
 #   --keep-original       sync-back 후에도 main 의 원본 backlog/active 핸드오프본을 폐기하지 않는다
 #
 # 종료 코드 (exit code):
 #   0  성공
 #   1  worktree 없음, sync-back 복사·검증 실패(main 원본과 worktree 는 남는다), 또는 rm·git worktree remove 실패
-#   2  사용법 오류
+#   2  사용법 오류 (토픽 이름이 A-Za-z0-9_- 밖이거나 - 로 시작하거나 null 이면 포함)
 #   3  아카이브 가드 거부 — main 과 worktree 를 바꾸지 않았다
-#   4  판정 불가 (토픽 경로 유형 오류·상위 경로 조회 불가·탐색 실패·목적지가 worktree 안) —
-#      main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다
+#   4  판정 불가 (토픽 경로 유형 오류·상위 경로 조회 불가·탐색 실패·목적지가 worktree 안·
+#      사용 중 판정 불가) — main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다
 #   5  sync-back 불가 — main 목적지에 같은 경로로 다른 항목이 있거나(내용·종류·링크 대상), 쓸 수 없는
 #      목적지가 있거나, worktree 아카이브에 읽을 수 없거나 지원하지 않는(특수 파일) 항목이 있다.
 #      main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다
+#   6  사용 중 — worktree 안에 작업 디렉토리를 둔 프로세스가 있다. main 과 worktree 를 바꾸지 않았다.
+#      어떤 플래그도 넘지 않는다. 프로세스마다 stderr 에 다음 한 줄을 쓴다.
+#        [in-use] pid=<pid> cmd=<command>
+#   7  제거 직전 재검사 실패 — sync-back·원본 처리 단계를 지난 뒤 worktree 를 남겼다 (무엇이 바뀌었는지는
+#      [partial] 줄이 알린다. synced=no 면 바뀐 것이 없다). 어떤 플래그도 넘지 않는다.
+#      사용 중이면 프로세스마다 stderr 에 [in-use] 줄을, 판정 불가면 stderr 에 다음 한 줄을 쓴다.
+#        [undecidable] <reason>
+#      같은 인자로 다시 실행해도 안전하다 (sync-back 은 같은 항목을 다시 쓰지 않고, 이어서 제거까지 진행한다).
 #
 # 결과 줄: 종료 코드 0 인 모든 실행은 stdout 마지막 줄에 다음 한 줄을 쓴다.
 #   [result] synced=<yes|no> originals=<purged|kept|absent|untouched> discarded=<N>
+# 종료 코드 7 인 실행은 stdout 마지막 줄에 다음 한 줄을 쓴다 (값은 [result] 와 같은 규칙).
+#   [partial] synced=<yes|no> originals=<purged|kept|absent|untouched>
 
 USAGE="usage: teardown.sh <topic> [--main <path>] [--force] [--discard-unarchived] [--keep-worktree] [--keep-original]"
 
@@ -400,6 +417,92 @@ archive_guard() {
   exit 3
 }
 
+# in_use_scan — worktree 물리 경로 안(같거나 <경로>/ 아래)에 작업 디렉토리를 둔 프로세스를 찾는다.
+# lsof -n -P -d cwd -F pcn 의 p(pid)·c(명령)·n(경로) 줄만 읽고 다른 접두 줄은 무시한다.
+# 결과 (첫 일치 행):
+#   실행 불가 (lsof 없음·물리 경로 불가)          → IN_USE=undecidable
+#   일치 1개 이상 (종료 코드 무관)                → IN_USE=busy, IN_USE_LINES 에 [in-use] 줄
+#   (실행 불가에는 경로에 제어 문자·백슬래시가 있어 lsof 표기와 비교할 수 없는 경우도 든다)
+#   exit 0 이고 출력 있음·일치 0                  → IN_USE=pass
+#   그 밖 (비-0 이거나 빈 출력)·일치 0            → IN_USE=undecidable
+# 판정 불가 사유는 IN_USE_REASON 에 넣는다.
+in_use_scan() {
+  local base out rc=0 line pid="" cmd=""
+  IN_USE="undecidable"
+  IN_USE_LINES=""
+  IN_USE_REASON=""
+  if ! command -v lsof >/dev/null 2>&1; then IN_USE_REASON="lsof not found"; return 0; fi
+  if ! base=$(phys_dir "$WT"); then IN_USE_REASON="cannot resolve physical path of $WT"; return 0; fi
+  # lsof 는 C 로케일에서 출력할 수 없는 바이트를 \xNN 으로 바꿔 쓴다. 기준 경로도 같은 규칙으로 바꾼다.
+  # 제어 문자·백슬래시는 lsof 표기와 대응을 확정할 수 없으므로 판정 불가로 둔다.
+  if [ -n "$(printf '%s' "$base" | LC_ALL=C tr -d '\040-\133\135-\176\200-\377')" ]; then
+    IN_USE_REASON="worktree path has control characters or a backslash; cannot compare with lsof output"; return 0
+  fi
+  # set -e 아래에서 perl 실패가 스크립트를 끝내지 않도록 실패를 빈 값으로 받아 판정 불가로 돌린다.
+  base="$(printf '%s' "$base" | LC_ALL=C perl -pe 's/([\x80-\xff])/sprintf("\\x%02x", ord $1)/ge' 2>/dev/null)" || base=""
+  if [ -z "$base" ]; then IN_USE_REASON="cannot encode worktree path for lsof comparison"; return 0; fi
+  out="$(LC_ALL=C lsof -n -P -d cwd -F pcn 2>/dev/null)" || rc=$?
+  while IFS= read -r line; do
+    case "$line" in
+      p*) pid="${line#p}"; cmd="" ;;
+      c*) cmd="${line#c}" ;;
+      n*)
+        case "${line#n}" in
+          "$base"|"$base"/*) IN_USE_LINES="${IN_USE_LINES}[in-use] pid=$pid cmd=$cmd"$'\n' ;;
+        esac ;;
+    esac
+  done <<< "$out"
+  if [ -n "$IN_USE_LINES" ]; then IN_USE="busy"
+  elif [ "$rc" -eq 0 ] && [ -n "$out" ]; then IN_USE="pass"
+  elif [ -z "$out" ]; then IN_USE_REASON="lsof exited $rc with no output"
+  else IN_USE_REASON="lsof exited $rc without a matching entry"
+  fi
+}
+
+# in_use_guard — 단계 3b: 사용 중이면 exit 6, 판정 불가면 exit 4. 아무것도 바꾸지 않는다.
+in_use_guard() {
+  in_use_scan
+  case "$IN_USE" in
+    pass) return 0 ;;
+    busy)
+      {
+        printf '%s' "$IN_USE_LINES"
+        echo "worktree is in use: the processes above have their working directory inside $WT; nothing was changed (exit 6)."
+        echo "Close those sessions or processes and run teardown again. No flag bypasses this check."
+      } >&2
+      exit 6 ;;
+    *)
+      {
+        echo "cannot judge whether the worktree is in use; nothing was changed (exit 4):"
+        echo "  $IN_USE_REASON"
+        echo "Fix the cause above and run teardown again. No flag bypasses this check."
+      } >&2
+      exit 4 ;;
+  esac
+}
+
+# in_use_recheck <synced> — git worktree remove 직전 재검사. 통과가 아니면 stderr 에 [in-use] 줄
+# 또는 [undecidable] 줄을, stdout 마지막 줄에 [partial] 줄을 쓰고 exit 7.
+in_use_recheck() {
+  in_use_scan
+  if [ "$IN_USE" = "pass" ]; then return 0; fi
+  if [ "$IN_USE" = "busy" ]; then
+    {
+      printf '%s' "$IN_USE_LINES"
+      echo "worktree is in use; the worktree was kept (exit 7). See the [partial] line for what changed."
+    } >&2
+  else
+    {
+      printf '[undecidable] %s\n' "${IN_USE_REASON//$'\n'/ }"
+      echo "cannot judge whether the worktree is in use; the worktree was kept (exit 7). See the [partial] line for what changed."
+    } >&2
+  fi
+  echo "Run the same teardown again after fixing the cause; it continues to the removal." >&2
+  printf '[partial] synced=%s originals=%s\n' \
+    "$([ -n "$1" ] && echo yes || echo no)" "$(originals_state "$1")"
+  exit 7
+}
+
 # originals_state <synced> — [result] 의 originals 값. 1b 의 폐기 대상과 같은 단계 2 결과를 쓴다.
 originals_state() {
   if [ -z "$1" ]; then echo "untouched"
@@ -441,6 +544,16 @@ main() {
 
   if [ -z "$TOPIC" ]; then
     echo "$USAGE" >&2
+    exit 2
+  fi
+  # provision.sh 와 같은 토픽 이름 규칙. 경로 조립(rm -rf 대상 포함)에 쓰이므로 ../ 같은 값을 막는다.
+  case "$TOPIC" in
+    -*|*[!A-Za-z0-9_-]*)
+      echo "invalid topic name: $TOPIC (allowed: A-Za-z0-9_-)" >&2
+      exit 2 ;;
+  esac
+  if [ "$TOPIC" = "null" ]; then
+    echo "invalid topic name: null (reserved)" >&2
     exit 2
   fi
 
@@ -495,6 +608,9 @@ main() {
   # --- 단계 3: 아카이브 가드 ---
   if [ -z "$KEEP" ] && [ -z "$DISCARD" ]; then archive_guard; fi
 
+  # --- 단계 3b: 사용 중 판정 (--keep-worktree 가 아닐 때. 어떤 플래그도 넘지 않는다) ---
+  if [ -z "$KEEP" ]; then in_use_guard; fi
+
   # --- 1. sync-back: done 아래 일반 파일이 1개 이상일 때만 ---
   local synced="" name
   if [ "$N_DONE" -ge 1 ]; then
@@ -530,6 +646,9 @@ main() {
     print_result "$synced" 0
     exit 0
   fi
+
+  # --- 1c. 사용 중 재검사: 판정 뒤 들어온 프로세스를 제거 직전에 다시 본다 (통과가 아니면 exit 7) ---
+  in_use_recheck "$synced"
 
   # --- 2. worktree 제거 (--force 는 git 의 미커밋 거부만 넘는다) ---
   local rc=0

@@ -85,8 +85,154 @@ teardown complete: {topic}
   Originals: docs/_local/{backlog,active}/{topic} {originals}
   docs/specs and code: moved through the PR merge (branch merge state: {merge_state})
   Worktree removed: {wt}
+  Session: {session_state}
   Branch feature/{topic}: {branch_state}
   main dev-context: topic removal {context_state}
+```
+
+## SESSION_CLOSED
+
+```text
+{session} closed
+```
+
+## SESSION_ALREADY_CLOSED
+
+```text
+{session} already closed
+```
+
+## SESSION_NOT_SPECIFIED
+
+```text
+not specified (no --workspace or --surface)
+```
+
+## SESSION_NOT_CLOSED
+
+```text
+{session} not closed ({reason})
+```
+
+## CLOSE_REASON_INVALID_REF
+
+```text
+the ref is not in the form workspace:<N> or surface:<N>
+```
+
+## CLOSE_REASON_CALLER
+
+```text
+it is the session running this teardown
+```
+
+## CLOSE_REASON_CLAUDE_BUSY
+
+```text
+Claude Code is working or waiting for input in it
+```
+
+## CLOSE_REASON_BLOCKED
+
+```text
+it is still open after the close command; a running process refused the close
+```
+
+## CLOSE_REASON_LAST_SURFACE
+
+```text
+it is the last surface of {workspace}; use --workspace {workspace} instead
+```
+
+## CLOSE_REASON_UNDECIDABLE
+
+```text
+the cmux state could not be read ({detail})
+```
+
+## SESSION_CLOSE_STOPPED
+
+```text
+The worktree is in use, and session {session} was not closed: {reason}
+Teardown stopped; the worktree was not removed.
+```
+
+## RERUN_STILL_IN_USE
+
+```text
+The worktree is still in use after the session was closed or found already closed. Teardown stopped without closing anything else or running again.
+Processes still using the worktree:
+```
+
+## RECHECK_UNDECIDABLE
+
+```text
+Could not confirm that no process uses the worktree before removal: {reason}
+No session was closed. Fix the cause, then run the same teardown again.
+```
+
+## RERUN_RECHECK_UNDECIDABLE
+
+```text
+Session: {session_state}
+On the rerun, could not confirm that no process uses the worktree before removal: {reason}
+No other session was closed. Fix the cause, then run the same teardown again.
+```
+
+## IN_USE_NO_SESSION
+
+```text
+The worktree is in use. No session was given with --workspace or --surface, so no session was closed.
+Processes using the worktree:
+```
+
+## TTY_MATCH
+
+```text
+  pid {pid} ({command}): workspace {workspace} "{name}", surface {surface}
+```
+
+## TTY_OUTSIDE
+
+```text
+  pid {pid} ({command}): outside cmux
+```
+
+## TTY_PROCESS
+
+```text
+  pid {pid} ({command})
+```
+
+## TTY_RERUN_HINT
+
+```text
+To close that session before removal: /flow-worktree teardown {topic} --workspace {workspace}{options}
+```
+
+## TTY_CALLER_WORKSPACE
+
+```text
+{workspace} is the workspace running this teardown, so no --workspace rerun is suggested for it. End those processes or move them out of the worktree, then run the same teardown again, or run the teardown from another session.
+```
+
+## CHANGE_NONE
+
+```text
+main and the worktree were not changed.
+```
+
+## CHANGE_UNCONFIRMED
+
+```text
+Changes are not confirmed: a run may have changed main or the worktree without a readable result line. Check any script output above and main's docs/_local for changes.
+```
+
+## CHANGE_PARTIAL
+
+```text
+Changes so far: docs sync-back {sync_state}, originals {originals}.
+The worktree was kept. Run the same teardown again to finish removing it.
 ```
 
 ## ORIGINALS_PURGED

@@ -85,8 +85,154 @@ teardown 완료: {topic}
   원본: docs/_local/{backlog,active}/{topic} {originals}
   docs/specs·코드: PR 머지 경로로 이관 (브랜치 머지 상태: {merge_state})
   worktree 제거: {wt}
+  세션: {session_state}
   브랜치 feature/{topic}: {branch_state}
   main dev-context: 토픽 제거 {context_state}
+```
+
+## SESSION_CLOSED
+
+```text
+{session} 닫음
+```
+
+## SESSION_ALREADY_CLOSED
+
+```text
+{session} 이미 닫힘
+```
+
+## SESSION_NOT_SPECIFIED
+
+```text
+지정 없음(--workspace·--surface 없음)
+```
+
+## SESSION_NOT_CLOSED
+
+```text
+{session} 닫지 못함({reason})
+```
+
+## CLOSE_REASON_INVALID_REF
+
+```text
+ref 가 workspace:<N> 또는 surface:<N> 형식이 아님
+```
+
+## CLOSE_REASON_CALLER
+
+```text
+이 teardown 을 실행하는 세션임
+```
+
+## CLOSE_REASON_CLAUDE_BUSY
+
+```text
+Claude Code 가 작업 중이거나 입력을 기다리는 중
+```
+
+## CLOSE_REASON_BLOCKED
+
+```text
+닫기 명령 뒤에도 남아 있음 — 실행 중인 프로세스가 닫기를 거부함
+```
+
+## CLOSE_REASON_LAST_SURFACE
+
+```text
+{workspace} 의 유일한 surface 임 — 대신 --workspace {workspace} 를 쓰세요
+```
+
+## CLOSE_REASON_UNDECIDABLE
+
+```text
+cmux 상태를 읽지 못함({detail})
+```
+
+## SESSION_CLOSE_STOPPED
+
+```text
+worktree 가 사용 중이고 세션 {session} 을 닫지 못했습니다: {reason}
+teardown 을 멈췄습니다. worktree 는 제거하지 않았습니다.
+```
+
+## RERUN_STILL_IN_USE
+
+```text
+세션을 닫거나 이미 닫힌 것을 확인한 뒤에도 worktree 가 사용 중입니다. 더 닫거나 다시 실행하지 않고 teardown 을 멈췄습니다.
+아직 worktree 를 사용하는 프로세스:
+```
+
+## RECHECK_UNDECIDABLE
+
+```text
+제거 직전에 worktree 를 사용하는 프로세스가 없는지 확인하지 못했습니다: {reason}
+세션은 닫지 않았습니다. 원인을 해결한 뒤 같은 teardown 을 다시 실행하세요.
+```
+
+## RERUN_RECHECK_UNDECIDABLE
+
+```text
+세션: {session_state}
+재실행에서 제거 직전에 worktree 를 사용하는 프로세스가 없는지 확인하지 못했습니다: {reason}
+다른 세션은 닫지 않았습니다. 원인을 해결한 뒤 같은 teardown 을 다시 실행하세요.
+```
+
+## IN_USE_NO_SESSION
+
+```text
+worktree 가 사용 중입니다. --workspace·--surface 로 지정한 세션이 없어 어떤 세션도 닫지 않았습니다.
+worktree 를 사용하는 프로세스:
+```
+
+## TTY_MATCH
+
+```text
+  pid {pid} ({command}): workspace {workspace} "{name}", surface {surface}
+```
+
+## TTY_OUTSIDE
+
+```text
+  pid {pid} ({command}): cmux 밖
+```
+
+## TTY_PROCESS
+
+```text
+  pid {pid} ({command})
+```
+
+## TTY_RERUN_HINT
+
+```text
+제거 전에 그 세션을 닫으려면: /flow-worktree teardown {topic} --workspace {workspace}{options}
+```
+
+## TTY_CALLER_WORKSPACE
+
+```text
+{workspace} 는 이 teardown 을 실행하는 workspace 라 --workspace 재실행을 안내하지 않습니다. 그 프로세스를 끝내거나 worktree 밖으로 옮긴 뒤 같은 teardown 을 다시 실행하거나, 다른 세션에서 teardown 을 실행하세요.
+```
+
+## CHANGE_NONE
+
+```text
+main·worktree 변경 없음.
+```
+
+## CHANGE_UNCONFIRMED
+
+```text
+변경을 확인하지 못했습니다: 결과 줄을 읽을 수 없는 실행이 main 이나 worktree 를 바꿨을 수 있습니다. 위 스크립트 출력(있으면)과 main 의 docs/_local 에서 변경 내용을 확인하세요.
+```
+
+## CHANGE_PARTIAL
+
+```text
+지금까지의 변경: 문서 sync-back {sync_state}, 원본 {originals}.
+worktree 는 남아 있습니다. 같은 teardown 을 다시 실행하면 이어서 제거합니다.
 ```
 
 ## ORIGINALS_PURGED
