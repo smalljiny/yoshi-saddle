@@ -4,7 +4,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, rmSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
@@ -192,5 +192,76 @@ describe('exit 3: rule rejections', () => {
       ['force-state', '--topic=missing', '--phase=spec', '--status=drafting'],
     ]
     for (const args of cases) expectExitBoth(EXIT_RULE, args)
+  })
+})
+
+describe('exit 1: corrupted or unreadable state file', () => {
+  const COMMANDS = [
+    ['read', '--field=current_topic'],
+    ['set-field', '--field=config.a.b', '--value=x'],
+    ['register-topic', '--topic=t', `--spec=${SPEC_PATH}`],
+  ]
+
+  // 한 줄 stderr, 접두사, 스택 프레임 없음을 함께 확인한다.
+  function assertOneLineError(stderr, prefix) {
+    const lines = stderr.split('\n')
+    assert.equal(lines.length, 2, `stderr must be exactly one line: ${JSON.stringify(stderr)}`)
+    assert.equal(lines[1], '', 'stderr must end with a newline')
+    assert.ok(lines[0].startsWith(prefix), `stderr must start with ${JSON.stringify(prefix)}: ${JSON.stringify(stderr)}`)
+    assert.ok(!stderr.includes('    at '), 'stderr must not contain a stack frame')
+  }
+
+  const CONTENTS = ['{broken', '[]', 'null', '"str"', '42']
+  for (const content of CONTENTS) {
+    for (const args of COMMANDS) {
+      test(`${args.join(' ')} with state file ${content}`, () => {
+        writeFileSync(CTX_PATH, content, 'utf8')
+        const r = expectExit(EXIT_ERROR, args)
+        assertOneLineError(r.stderr, `dev-context: cannot parse ${CTX_PATH}: `)
+      })
+    }
+  }
+
+  for (const args of COMMANDS) {
+    test(`${args.join(' ')} with DEV_CONTEXT_PATH pointing at a directory`, () => {
+      mkdirSync(CTX_PATH)
+      const r = runRaw(...args)
+      assert.equal(r.status, EXIT_ERROR, `stderr: ${r.stderr}`)
+      assertOneLineError(r.stderr, `dev-context: cannot parse ${CTX_PATH}: `)
+      assert.equal(existsSync(CTX_PATH + '.tmp'), false)
+    })
+  }
+
+  test('write failure (parent path is a regular file) exits 1 with one-line stderr', () => {
+    const parentFile = CTX_PATH + '.parent'
+    writeFileSync(parentFile, 'not a directory', 'utf8')
+    const ctxPath = join(parentFile, 'dev-context.json')
+    try {
+      const r = spawnSync(process.execPath, [SCRIPT, 'register-topic', '--topic=t', `--spec=${SPEC_PATH}`], {
+        encoding: 'utf8',
+        env: { ...process.env, DEV_CONTEXT_PATH: ctxPath },
+      })
+      assert.equal(r.status, EXIT_ERROR, `stderr: ${r.stderr}`)
+      assertOneLineError(r.stderr, `dev-context: cannot write ${ctxPath}: `)
+      assert.equal(readFileSync(parentFile, 'utf8'), 'not a directory')
+    } finally {
+      rmSync(parentFile, { force: true })
+    }
+  })
+
+  describe('missing state file keeps default creation', () => {
+    test('read --field=current_topic prints an empty line and exits 0', () => {
+      const r = runRaw('read', '--field=current_topic')
+      assert.equal(r.status, 0, `stderr: ${r.stderr}`)
+      assert.equal(r.stdout, '\n')
+      assert.equal(existsSync(CTX_PATH), false)
+    })
+
+    test('register-topic creates the state file', () => {
+      runOk('register-topic', '--topic=t', `--spec=${SPEC_PATH}`)
+      const ctx = JSON.parse(readFileSync(CTX_PATH, 'utf8'))
+      assert.equal(ctx.topics.t.phase, 'spec')
+      assert.equal(existsSync(CTX_PATH + '.tmp'), false)
+    })
   })
 })

@@ -2,7 +2,7 @@
 // dev-context.js — dev-context.json 전담 CLI 스크립트
 // 사용법: node .harness/scripts/dev-context.js <subcommand> [options]
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -65,17 +65,17 @@ function coerceConfigValue(value) {
 }
 
 function readContext() {
-  if (!existsSync(DEV_CONTEXT_PATH)) {
+  const ctx = parseContextFile()
+  if (ctx === null) {
     return { current_topic: null, topics: {}, config: {}, updatedAt: new Date().toISOString() }
   }
-  const ctx = JSON.parse(readFileSync(DEV_CONTEXT_PATH, 'utf8'))
-  if (!ctx.topics || typeof ctx.topics !== 'object' || Array.isArray(ctx.topics)) {
+  if (!isPlainObject(ctx.topics)) {
     ctx.topics = {}
   }
   if (!Object.hasOwn(ctx, 'current_topic')) {
     ctx.current_topic = null
   }
-  if (!ctx.config || typeof ctx.config !== 'object' || Array.isArray(ctx.config)) {
+  if (!isPlainObject(ctx.config)) {
     ctx.config = {}
   }
   // 자동 마이그레이션: 기존 currentTask 필드 → currentStory.
@@ -93,14 +93,54 @@ function readContext() {
   return ctx
 }
 
+// 오류 원인을 한 줄로 만든다(stderr 한 줄 계약 유지).
+function oneLineCause(e) {
+  const msg = e instanceof Error ? e.message : String(e)
+  return msg.replace(/\s*[\r\n]+\s*/g, ' ').trim()
+}
+
+function isPlainObject(v) {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+// 상태 파일을 읽고 파싱한다. 파일이 없으면 null.
+// 읽기·파싱 실패와 객체가 아닌 최상위 값은 exit 1.
+function parseContextFile() {
+  let raw
+  try {
+    raw = readFileSync(DEV_CONTEXT_PATH, 'utf8')
+  } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null  // existsSync와 같은 판정
+    fail(EXIT_ERROR, `dev-context: cannot parse ${DEV_CONTEXT_PATH}: ${oneLineCause(e)}`)
+  }
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch (e) {
+    fail(EXIT_ERROR, `dev-context: cannot parse ${DEV_CONTEXT_PATH}: ${oneLineCause(e)}`)
+  }
+  if (!isPlainObject(parsed)) {
+    fail(EXIT_ERROR, `dev-context: cannot parse ${DEV_CONTEXT_PATH}: top-level value is not an object`)
+  }
+  return parsed
+}
+
 function writeContext(ctx) {
   ctx.updatedAt = new Date().toISOString()
-  const dir = dirname(DEV_CONTEXT_PATH)
-  mkdirSync(dir, { recursive: true })
   // 원자적 쓰기: 임시 파일에 쓴 뒤 rename
   const tmp = DEV_CONTEXT_PATH + '.tmp'
-  writeFileSync(tmp, JSON.stringify(ctx, null, 2) + '\n', 'utf8')
-  renameSync(tmp, DEV_CONTEXT_PATH)
+  try {
+    mkdirSync(dirname(DEV_CONTEXT_PATH), { recursive: true })
+    writeFileSync(tmp, JSON.stringify(ctx, null, 2) + '\n', 'utf8')
+    renameSync(tmp, DEV_CONTEXT_PATH)
+  } catch (e) {
+    try {
+      rmSync(tmp, { force: true })
+    } catch {
+      // 정리 실패는 무시한다(원래 오류를 보고한다).
+    }
+    fail(EXIT_ERROR, `dev-context: cannot write ${DEV_CONTEXT_PATH}: ${oneLineCause(e)}`)
+  }
 }
 
 function parseArgs(argv) {
@@ -213,7 +253,7 @@ switch (subcommand) {
       const parsed = parseConfigPath(field)
       if (!parsed.ok) fail(EXIT_USAGE, `set-field: ${parsed.reason}`)
       const ctx = readContext()
-      if (!ctx.config[parsed.ns] || typeof ctx.config[parsed.ns] !== 'object' || Array.isArray(ctx.config[parsed.ns])) {
+      if (!isPlainObject(ctx.config[parsed.ns])) {
         ctx.config[parsed.ns] = {}
       }
       ctx.config[parsed.ns][parsed.key] = coerceConfigValue(value)
