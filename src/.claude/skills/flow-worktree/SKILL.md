@@ -1,5 +1,5 @@
 ---
-version: 11
+version: 12
 name: flow-worktree
 description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session (start), or sync-back documents and remove the worktree (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, session close before removal, completion gate, and main dev-context reconciliation.
 origin: harness
@@ -339,7 +339,7 @@ In {{msg:SESSION_CLOSE_STOPPED}}, `{session}` is the ref given to the procedure 
 ```bash
 CALLER="$(cmux --json identify 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const r=JSON.parse(s).caller.workspace_ref;process.stdout.write(typeof r==="string"?r:"")}catch(e){}})')"
 printf 'CALLER=%s\n' "$CALLER"
-TTY_JS='let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j=null;try{j=JSON.parse(s)}catch(e){}if(j===null||typeof j!=="object"){process.stdout.write("CMUX=unavailable\n");return}const surf=[];const walk=(o,w)=>{if(Array.isArray(o)){o.forEach(x=>walk(x,w));return}if(!o||typeof o!=="object")return;let c=w;const r=typeof o.ref==="string"?o.ref:"";if(/^workspace:[0-9]+$/.test(r)){c={ref:r,name:String(o.title??o.name??"").replace(/\s+/g," ")}}else if(/^surface:[0-9]+$/.test(r)&&w&&typeof o.tty==="string"){surf.push({ws:w,ref:r,tty:o.tty.replace(/^\/dev\//,"")})}for(const k of Object.keys(o)){if(o[k]&&typeof o[k]==="object")walk(o[k],c)}};walk(j,null);process.stdout.write("CMUX=ok\n");for(const a of process.argv.slice(1)){const i=a.indexOf(":");const pid=a.slice(0,i);const tty=a.slice(i+1).replace(/^\/dev\//,"");const m=(tty&&tty!=="??")?surf.find(x=>x.tty===tty):null;process.stdout.write(m?"MATCH pid="+pid+" workspace="+m.ws.ref+" surface="+m.ref+" name="+m.ws.name+"\n":"OUTSIDE pid="+pid+" tty="+(tty||"none")+"\n")}})'
+TTY_JS='let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j=null;try{j=JSON.parse(s)}catch(e){}if(j===null||typeof j!=="object"){process.stdout.write("CMUX=unavailable\n");return}const surf=[];let nws=0;const walk=(o,w)=>{if(Array.isArray(o)){o.forEach(x=>walk(x,w));return}if(!o||typeof o!=="object")return;let c=w;const r=typeof o.ref==="string"?o.ref:"";if(/^workspace:[0-9]+$/.test(r)){nws++;c={ref:r,name:String(o.title??o.name??"").replace(/\s+/g," ")}}else if(/^surface:[0-9]+$/.test(r)&&w&&typeof o.tty==="string"){surf.push({ws:w,ref:r,tty:o.tty.replace(/^\/dev\//,"")})}for(const k of Object.keys(o)){if(o[k]&&typeof o[k]==="object")walk(o[k],c)}};walk(j,null);if(nws===0){process.stdout.write("CMUX=unavailable\n");return}process.stdout.write("CMUX=ok\n");for(const a of process.argv.slice(1)){const i=a.indexOf(":");const pid=a.slice(0,i);const tty=a.slice(i+1).replace(/^\/dev\//,"");const m=(tty&&tty!=="??")?surf.find(x=>x.tty===tty):null;process.stdout.write(m?"MATCH pid="+pid+" workspace="+m.ws.ref+" surface="+m.ref+" name="+m.ws.name+"\n":"OUTSIDE pid="+pid+" tty="+(tty||"none")+"\n")}})'
 set --
 for PID in <pids>; do
   TTY="$(ps -o tty= -p "$PID" 2>/dev/null | tr -d ' ')"

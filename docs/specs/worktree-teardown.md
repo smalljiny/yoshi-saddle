@@ -104,7 +104,7 @@ stdout 마지막 줄은 종료 코드 0과 7에서만 `[result]`·`[partial]` �
 
 | `lsof` 실행 결과 | 판정 |
 |---|---|
-| 실행 불가(`lsof` 없음, 물리 경로를 얻지 못함, 경로에 제어 문자·백슬래시) | 판정 불가 |
+| 실행 불가(`lsof` 없음, 물리 경로를 얻지 못함, 경로에 제어 문자·백슬래시, 기준 경로의 `\xNN` 변환(perl) 실패) | 판정 불가 |
 | 일치 1개 이상(종료 코드 무관) | 사용 중 |
 | 종료 코드 0, 출력 있음, 일치 0 | 통과 |
 | 그 밖(비-0이거나 빈 출력), 일치 0 | 판정 불가 |
@@ -192,7 +192,7 @@ T1 위치 가드 → T2 완료 게이트(스크립트에 위임) → T3 머지 �
 **tty 대조** (세션 ref가 없을 때): 첫 실행 stderr의 `[in-use]` 줄에서 pid를 모은다. `^[0-9]+$`에 맞지 않는 pid는 블록에 넣지 않고 `TTY_PROCESS`로만 보고한다. pid마다 `ps -o tty= -p <pid>`로 tty를 얻고 `cmux --json tree --all`의 surface `tty`(`/dev/` 접두 제거)와 맞춘다. 보고 순서는 다음과 같다.
 
 1. `IN_USE_NO_SESSION`을 출력한다.
-2. 출력에 `CMUX=ok`가 있으면 프로세스마다(pid 순) 일치하면 `TTY_MATCH`(workspace·surface·이름), 아니면(`??`이거나 tty 없음 포함) `TTY_OUTSIDE`를 출력한다. `CMUX=unavailable`이거나 블록을 실행하지 않았으면 `[in-use]` 줄마다 `TTY_PROCESS`를 출력한다.
+2. 출력에 `CMUX=ok`가 있으면 프로세스마다(pid 순) 일치하면 `TTY_MATCH`(workspace·surface·이름), 아니면(`??`이거나 tty 없음 포함) `TTY_OUTSIDE`를 출력한다. `CMUX=unavailable`(JSON을 읽지 못했거나 workspace가 하나도 없음)이거나 블록을 실행하지 않았으면 `[in-use]` 줄마다 `TTY_PROCESS`를 출력한다.
 3. 일치한 workspace마다: caller workspace(`cmux --json identify`의 `caller.workspace_ref`)와 같으면 `TTY_CALLER_WORKSPACE`를 한 번 출력하고 재실행 안내는 하지 않으며, 다르면 `TTY_RERUN_HINT`를 한 번 출력한다.
 4. 변경 보고를 출력하고 멈춘다. 일치한 workspace도 닫지 않는다.
 
@@ -299,7 +299,7 @@ T1 위치 가드 → T2 완료 게이트(스크립트에 위임) → T3 머지 �
 
 ### 테스트
 
-`bash src/.claude/skills/wf-worktree-context/scripts/teardown.test.sh`는 `mktemp -d` 아래 픽스처 저장소(`docs/_local/`을 무시하는 커밋 + `git worktree add`)에서 스크립트를 실행한다. "불변"은 main `docs/`와 worktree 디렉토리 전체의 경로·종류·내용 해시 스냅샷 비교다. FAIL이 하나라도 있으면 종료 코드 1이다. `TEARDOWN=<path>`로 대상 스크립트를 바꿀 수 있다. 현재 288개 검사가 PASS다.
+`bash src/.claude/skills/wf-worktree-context/scripts/teardown.test.sh`는 `mktemp -d` 아래 픽스처 저장소(`docs/_local/`을 무시하는 커밋 + `git worktree add`)에서 스크립트를 실행한다. "불변"은 main `docs/`와 worktree 디렉토리 전체의 경로·종류·내용 해시 스냅샷 비교다. FAIL이 하나라도 있으면 종료 코드 1이다. `TEARDOWN=<path>`로 대상 스크립트를 바꿀 수 있다. 현재 291개 검사가 PASS다.
 
 | 분류 | 시나리오 |
 |---|---|
@@ -317,6 +317,7 @@ T1 위치 가드 → T2 완료 게이트(스크립트에 위임) → T3 머지 �
 | 사용 중 판정 (IU) | IU1(실제 프로세스, exit 6, `[in-use]` 줄, 불변), IU2·IU3(`--force`·`--discard-unarchived`도 6), IU4(형제 경로 `<topic>2`의 프로세스는 거부하지 않음, exit 0), IU5(`--keep-worktree`는 판정하지 않고 sync-back 완료), IU6(아카이브 가드 조건에서는 프로세스가 있어도 3), IU7(`lsof` 대역: 일치 줄 + 비-0 → 6), IU8(일치 없는 줄 + 비-0 → 4), IU9(출력 없음 + 0 → 4), IU10(`PATH`에 `lsof` 없음 → 4, `lsof`를 뺄 수 없으면 SKIP), IU11(한글이 든 worktree 경로: 프로세스 있음 → 6, 없음 → 0, `\xNN` 표기와 비교) |
 | 제거 직전 재검사 (RC) | RC1(첫 판정 통과·재검사 일치 → 7, `[in-use]` 줄, 마지막 줄 `[partial] synced=yes originals=purged`, main done 있음·원본 없음·worktree 남음, `lsof` 2회 호출; 일치 없는 대역으로 재실행 → 0, `[result] synced=yes originals=absent discarded=0`, worktree 제거), RC2(재검사에서 출력 없이 비-0 → 7, `[undecidable]` 한 줄, `[partial]` 줄, worktree 남음), RC3(`--keep-worktree`는 재검사하지 않음, `lsof` 호출 0회), RC4(`--keep-original` + 재검사 일치 → `[partial] synced=yes originals=kept`), RC5(done 없음 + `--discard-unarchived` + 재검사 판정 불가 → `[partial] synced=no originals=untouched`, worktree 파일 유지) |
 | 토픽 이름 (TN) | `../<topic>`·`a/b`·`-x`·`null`·`a$b` → exit 2, `invalid topic name`, main·worktree 불변 |
+| 경로 변환 실패 (PF1) | 실패하는 `perl` stub → exit 4, `cannot encode worktree path`, main·worktree 불변 |
 
 IU 시나리오 중 실제 `lsof`로 프로세스를 찾는 IU1~IU6·IU11은 `lsof`가 없으면 건너뛴다. IU7~IU9는 `-F pcn` 형식을 내는 `lsof` 대역을, RC 시나리오는 호출 횟수를 세는 대역(1번째 호출 통과, 2번째부터 시나리오별 출력)을 `PATH` 앞에 둔다. Y1·Y2는 서브셸에서 스크립트를 source한 뒤 `phys_dir`를 재정의한다. 스크립트 본문은 `main()`이고, 직접 실행할 때만(`BASH_SOURCE[0]`가 `$0`과 같을 때) 호출된다. I·O는 root로 실행하면 SKIP한다.
 

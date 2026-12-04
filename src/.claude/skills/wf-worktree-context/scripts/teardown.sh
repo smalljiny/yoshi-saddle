@@ -438,7 +438,8 @@ in_use_scan() {
   if [ -n "$(printf '%s' "$base" | LC_ALL=C tr -d '\040-\133\135-\176\200-\377')" ]; then
     IN_USE_REASON="worktree path has control characters or a backslash; cannot compare with lsof output"; return 0
   fi
-  base="$(printf '%s' "$base" | LC_ALL=C perl -pe 's/([\x80-\xff])/sprintf("\\x%02x", ord $1)/ge')"
+  # set -e 아래에서 perl 실패가 스크립트를 끝내지 않도록 실패를 빈 값으로 받아 판정 불가로 돌린다.
+  base="$(printf '%s' "$base" | LC_ALL=C perl -pe 's/([\x80-\xff])/sprintf("\\x%02x", ord $1)/ge' 2>/dev/null)" || base=""
   if [ -z "$base" ]; then IN_USE_REASON="cannot encode worktree path for lsof comparison"; return 0; fi
   out="$(LC_ALL=C lsof -n -P -d cwd -F pcn 2>/dev/null)" || rc=$?
   while IFS= read -r line; do

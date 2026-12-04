@@ -1235,6 +1235,20 @@ done
 check "TN main and worktree unchanged" unchanged "$CASE/s"
 
 
+# --- PF1: 경로 변환용 perl 이 실패하면 사용 중 판정 불가(4), 아무것도 바꾸지 않는다 ---
+new_case PF1
+put "$(wt_stage done)/spec.md"
+mkdir -p "$CASE/pstub"
+printf '#!/bin/sh\nexit 1\n' > "$CASE/pstub/perl"; chmod +x "$CASE/pstub/perl"
+take_snap "$CASE/s"
+TD_PATH="$CASE/pstub:$PATH"
+run_td "$CASE/r"
+TD_PATH=""
+check "PF1 exit 4" rc_is "$CASE/r" 4
+check "PF1 stderr names the encoding failure" stderr_has "$CASE/r" "cannot encode worktree path"
+check "PF1 main and worktree unchanged" unchanged "$CASE/s"
+
+
 if [ "$FAILS" -gt 0 ]; then
   printf '%s failure(s)\n' "$FAILS"
   exit 1
