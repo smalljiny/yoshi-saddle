@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 name: meta-dev-context
 description: Shared contract for reading and writing dev-context.json via the dev-context.js CLI. Load this skill whenever a command needs to inspect or mutate topic lifecycle state.
 origin: harness
@@ -30,6 +30,8 @@ node .harness/scripts/dev-context.js <subcommand> [--option=value ...]
 
 Register a new topic at `spec:drafting`. Sets `current_topic`. Fails if the topic already exists.
 
+`--topic` follows the Topic Name Rule. `--spec` follows the path rule in the Topic Field Table; an empty value or `null` is rejected.
+
 ```bash
 node .harness/scripts/dev-context.js register-topic \
   --topic=<name> \
@@ -38,7 +40,7 @@ node .harness/scripts/dev-context.js register-topic \
 
 ### `update-state`
 
-Transition a topic to a new `phase:status`. Validates against the allowed transition table. Fails with non-zero exit on invalid transitions.
+Transition a topic to a new `phase:status`. Validates against the allowed transition table. Exits 3 on a transition the table does not allow or a topic that does not exist, and 2 on a missing argument or a topic name that breaks the Topic Name Rule.
 
 ```bash
 node .harness/scripts/dev-context.js update-state \
@@ -50,6 +52,8 @@ node .harness/scripts/dev-context.js update-state \
 ### `set-field`
 
 Update a single data field on a topic. `phase` and `status` are protected — use `update-state` for those.
+
+`--field` is a writable field in the Topic Field Table, and `--value` passes that field's value rule. The literal `null` is accepted for every writable field and stores JSON null.
 
 ```bash
 node .harness/scripts/dev-context.js set-field \
@@ -69,6 +73,8 @@ node .harness/scripts/dev-context.js remove-topic --topic=<name>
 ### `read`
 
 Print a single field value to stdout.
+
+For a topic-level read, `--field` is a field in the Topic Field Table. A field in the table that is not stored prints an empty line (exit 0). Stored values are printed as they are, even when they break the current write rules.
 
 ```bash
 # Topic-level field
@@ -95,6 +101,45 @@ node .harness/scripts/dev-context.js set-field \
 ```
 
 > `--field=current_topic` must NOT be combined with `--topic`.
+
+---
+
+## Topic Name Rule
+
+A topic name passes when all of these hold:
+
+- It matches `^[A-Za-z0-9_-]+$`.
+- It does not start with `-`.
+- It is not `null` (`set-field` stores `null` as JSON null).
+- It is not `__proto__`, `constructor`, or `prototype`.
+
+Every subcommand that takes `--topic` applies this rule before reading the state file, and exits 2 on a violation.
+
+## Topic Field Table
+
+`read --topic` and `set-field --topic` accept only the fields below. Any other field exits 2 (`unknown topic field`) before the state file is read. Value rules apply to writes only (`set-field`, and `register-topic --spec` for `spec`).
+
+| Field | Read | Write (`set-field`) | Write value rule (besides `null`) |
+|---|---|---|---|
+| `phase`, `status` | yes | no — `update-state`/`force-state` only | — |
+| `createdAt`, `updatedAt` | yes | no | — |
+| `spec`, `plan`, `specReview`, `planReview`, `refDoc` | yes | yes | Repo-relative path accepted by `resolveSafePath` in `validate-path.js`: no absolute path, no `..`, no leading `-`, only `[A-Za-z0-9_./-]` |
+| `currentStory` | yes | yes | `^[A-Za-z0-9._-]+$` |
+| `reviewBaseline` | yes | yes | empty string, or `^(spec\|plan)-review-\d{12}\.md$` |
+| `baseBranch` | yes | yes | `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$` |
+
+A rejected value exits 2 with `<subcommand>: invalid value for <field>: <reason>` and leaves the file unchanged.
+
+## Exit Codes
+
+| Code | Meaning | Cases |
+|---|---|---|
+| `0` | Success | — |
+| `1` | Error | State file cannot be parsed or its top-level value is not an object; the targeted topic entry is not an object; the file cannot be read or written |
+| `2` | Usage or input error | Missing argument or an option given without a value; unknown subcommand; Topic Name Rule violation; field outside the Topic Field Table; value rule violation; malformed config path; invalid config array value; `--topic` combined with a global field; write to a protected or read-only field |
+| `3` | Rule rejection | Transition not allowed; registering a topic that already exists; topic not found; `force-state` to an unknown state, or a forward `force-state` without its flag |
+
+Input errors (exit 2) are detected before the state file is read. Error messages are one line on stderr. Callers may keep treating any non-zero exit as failure; the codes only add detail.
 
 ---
 
@@ -179,4 +224,4 @@ No `dev-context.json` calls. This command runs quality gates (build, type-check,
 | `impl:in-progress` | `review:in-progress` |
 | `review:in-progress` | `impl:in-progress` (review failure → re-impl) |
 
-Any transition not listed above will exit non-zero with an error message.
+Any transition not listed above exits 3 with an error message.
