@@ -39,6 +39,16 @@
 #   (X2) X 에서 main 아래 docs 없음                            → exit 4, 같은 사유, docs 미생성
 #   (Y1) phys_dir 가 worktree 경로에서만 실패                  → exit 4, `cannot resolve physical path`, 불변
 #   (Y2) phys_dir 가 main 비교 대상에서만 실패                 → exit 4, 같은 사유, 불변
+#   (IU1) worktree 안에 cwd 를 둔 sleep 프로세스              → exit 6, [in-use] 줄, 불변
+#   (IU2·IU3) IU1 + --force / --discard-unarchived            → exit 6 (어떤 플래그도 넘지 않는다)
+#   (IU4) 형제 경로 <topic>2 안의 프로세스                     → 거부 안 함 (exit 0)
+#   (IU5) --keep-worktree + 프로세스                          → exit 0, sync-back 완료
+#   (IU6) 아카이브 가드 조건 + 프로세스                        → exit 3 (가드가 먼저)
+#   (IU7) lsof 대역: 일치 줄 + exit 1                         → exit 6, [in-use] 줄, 불변
+#   (IU8) lsof 대역: 일치 없는 줄 + exit 1                    → exit 4, 불변
+#   (IU9) lsof 대역: 출력 없음 + exit 0                       → exit 4, 불변
+#   (IU10) PATH 에 lsof 없음                                  → exit 4, 불변 (lsof 를 뺄 수 없으면 SKIP)
+#   (IU11) 한글이 든 worktree 경로: 프로세스 있음 → 6, 없음 → 0 (lsof 의 \xNN 표기와 비교)
 # FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -51,8 +61,13 @@ TEARDOWN="${TEARDOWN:-$SCRIPT_DIR/teardown.sh}"
 TOPIC="demo-topic"
 
 WORK="$(mktemp -d)"
+# 사용 중 판정 픽스처 프로세스 PID (공백 구분). 케이스 끝과 EXIT 에서 종료한다.
+FIXTURE_PIDS=""
 # I·O 시나리오가 제거한 권한을 되돌려야 지울 수 있다.
-trap 'chmod -R u+rwx "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
+trap 'for p in $FIXTURE_PIDS; do kill "$p" 2>/dev/null; done; chmod -R u+rwx "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
+BASH_BIN="$(command -v bash)"
+# TD_PATH 가 비어 있지 않으면 teardown.sh 를 그 PATH 로 실행한다 (lsof 대역·lsof 없음 시험).
+TD_PATH=""
 FAILS=0
 
 pass() { printf 'PASS %s\n' "$1"; }
@@ -124,7 +139,7 @@ unchanged() {
 run_td() {
   local out="$1"; shift
   mkdir -p "$out"
-  bash "$TEARDOWN" "$TOPIC" --main "$REPO" "$@" >"$out/stdout" 2>"$out/stderr"
+  PATH="${TD_PATH:-$PATH}" "$BASH_BIN" "$TEARDOWN" "$TOPIC" --main "$REPO" "$@" >"$out/stdout" 2>"$out/stderr"
   printf '%s\n' "$?" > "$out/rc"
 }
 
@@ -903,6 +918,194 @@ check "Z22 link copied with the same target" eval '[ "$(readlink -n "$(main_stag
 
 # --- Z4: 파일 계수가 로케일에 의존하지 않는다 (LC_ALL=C) ---
 check "Z4 NUL count uses LC_ALL=C" grep -qF "LC_ALL=C tr -cd" "$TEARDOWN"
+
+# ===== 사용 중 판정 (IU) =====
+
+# lsof_escape — stdin 경로의 ASCII 밖 바이트를 LC_ALL=C lsof 처럼 \xNN 으로 바꾼다.
+lsof_escape() { LC_ALL=C perl -pe 's/([\x80-\xff])/sprintf("\\x%02x", ord $1)/ge'; }
+
+# start_cwd_proc <dir> — <dir> 에 cwd 를 둔 sleep 을 띄우고 PROC_PID 에 넣는다.
+# lsof 가 그 cwd 를 보일 때까지 기다리고 (최대 5초), 끝내 보이지 않으면 비-0.
+start_cwd_proc() {
+  local dir="$1" key i
+  key="$(cd -P -- "$dir" && pwd -P | lsof_escape)"
+  ( cd "$dir" && exec sleep 60 ) &
+  PROC_PID=$!
+  FIXTURE_PIDS="$FIXTURE_PIDS $PROC_PID"
+  for i in $(seq 1 50); do
+    if LC_ALL=C lsof -a -p "$PROC_PID" -d cwd -Fn 2>/dev/null | grep -qxF "n$key"; then return 0; fi
+    sleep 0.1
+  done
+  return 1
+}
+# stop_cwd_proc — start_cwd_proc 가 띄운 프로세스를 끝내고 EXIT 정리 목록에서 뺀다.
+stop_cwd_proc() {
+  kill "$PROC_PID" 2>/dev/null
+  wait "$PROC_PID" 2>/dev/null
+  FIXTURE_PIDS="${FIXTURE_PIDS/ $PROC_PID/}"
+  return 0
+}
+# need_proc <case> <dir> — start_cwd_proc 가 실패하면 원인을 FAIL 로 드러낸다.
+need_proc() {
+  start_cwd_proc "$2" || fail "$1 fixture process not visible to lsof"
+}
+
+# with_lsof_stub <mode> — -F pcn 형식을 내는 lsof 대역을 만들고 TD_PATH 를 정한다.
+#   match-nonzero   worktree 물리 경로 아래 cwd 줄 + exit 1
+#   nomatch-nonzero 일치 없는 cwd 줄 + exit 1
+#   empty-zero      출력 없음 + exit 0
+# 대역은 미리 써 둔 출력 파일을 그대로 내고 정한 종료 코드로 끝난다.
+with_lsof_stub() {
+  local stub="$CASE/stub" code
+  mkdir -p "$stub"
+  case "$1" in
+    match-nonzero)
+      printf 'p4242\ncfakeproc\nfcwd\nn%s/sub\n' "$(cd -P -- "$WT" && pwd -P | lsof_escape)" > "$stub/out"; code=1 ;;
+    nomatch-nonzero)
+      printf 'p4242\ncfakeproc\nfcwd\nn/elsewhere\n' > "$stub/out"; code=1 ;;
+    empty-zero)
+      : > "$stub/out"; code=0 ;;
+  esac
+  printf '#!/bin/sh\ncat "$(dirname "$0")/out"\nexit %s\n' "$code" > "$stub/lsof"
+  chmod +x "$stub/lsof"
+  TD_PATH="$stub:$PATH"
+}
+
+# without_lsof_path — lsof 가 든 PATH 디렉토리를 빼고, 그 디렉토리에서만 찾던 필요 도구는
+# 링크 디렉토리로 덧붙인 PATH 를 TD_PATH 에 넣는다. lsof 를 뺄 수 없으면 비-0.
+without_lsof_path() {
+  local links="$CASE/tools" kept="" d tool src
+  mkdir -p "$links"
+  local IFS=:
+  for d in $PATH; do
+    if [ -n "$d" ] && [ -x "$d/lsof" ]; then continue; fi
+    kept="${kept:+$kept:}$d"
+  done
+  unset IFS
+  for tool in git mktemp find tr wc perl cmp readlink dirname basename rm cat printf sort; do
+    if ! PATH="$kept" command -v "$tool" >/dev/null 2>&1; then
+      src="$(command -v "$tool")" && ln -sf "$src" "$links/$tool"
+    fi
+  done
+  TD_PATH="$kept:$links"
+  ! PATH="$TD_PATH" command -v lsof >/dev/null 2>&1
+}
+
+# iu_case <name> — done 아카이브 + main 원본 backlog 픽스처 (가드 통과 조건).
+iu_case() {
+  new_case "$1"
+  put "$(wt_stage done)/spec.md"
+  put "$(main_stage backlog)/spec.md"
+}
+
+# IU1~IU6·IU11 은 실제 lsof 로 실제 프로세스를 찾는다 — lsof 가 없으면 건너뛴다.
+real_lsof_cases() {
+# --- IU1: worktree 안 프로세스 → 6 ---
+iu_case IU1
+need_proc IU1 "$WT"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+check "IU1 exit 6" rc_is "$CASE/r" 6
+check "IU1 stderr [in-use] line" stderr_has "$CASE/r" "[in-use] pid=$PROC_PID cmd=sleep"
+check "IU1 main and worktree unchanged" unchanged "$CASE/s"
+check "IU1 no result line" eval '[ "$(grep -c "^\[result\] " "$CASE/r/stdout")" = 0 ]'
+
+# --- IU2·IU3: 같은 조건 + --force / --discard-unarchived → 6 ---
+run_td "$CASE/r2" --force
+check "IU2 --force exit 6" rc_is "$CASE/r2" 6
+run_td "$CASE/r3" --discard-unarchived
+check "IU3 --discard-unarchived exit 6" rc_is "$CASE/r3" 6
+check "IU2/IU3 main and worktree unchanged" unchanged "$CASE/s"
+stop_cwd_proc
+
+# --- IU4: 형제 경로 <topic>2 안의 프로세스는 거부하지 않는다 ---
+iu_case IU4
+SIBLING="$CASE/repo.worktrees/${TOPIC}2"
+mkdir -p "$SIBLING"
+need_proc IU4 "$SIBLING"
+run_td "$CASE/r"
+stop_cwd_proc
+check "IU4 sibling path exit 0" rc_is "$CASE/r" 0
+check "IU4 worktree removed" absent "$WT"
+
+# --- IU5: --keep-worktree 는 판정하지 않는다 ---
+iu_case IU5
+need_proc IU5 "$WT"
+run_td "$CASE/r" --keep-worktree
+stop_cwd_proc
+check "IU5 --keep-worktree exit 0" rc_is "$CASE/r" 0
+check "IU5 sync-back done" exists "$(main_stage done)/spec.md"
+check "IU5 worktree kept" exists "$WT"
+
+# --- IU6: 아카이브 가드가 먼저 ---
+new_case IU6
+put "$(wt_stage active)/a.md"
+need_proc IU6 "$WT"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+stop_cwd_proc
+check "IU6 archive guard first: exit 3" rc_is "$CASE/r" 3
+check "IU6 main and worktree unchanged" unchanged "$CASE/s"
+
+# --- IU11: 경로에 ASCII 밖 문자(한글) — lsof 의 \xNN 표기와 비교한다 ---
+iu_case "IU11-한글"
+need_proc IU11 "$WT"
+take_snap "$CASE/s"
+run_td "$CASE/r"
+stop_cwd_proc
+check "IU11 non-ASCII path in use: exit 6" rc_is "$CASE/r" 6
+check "IU11 main and worktree unchanged" unchanged "$CASE/s"
+run_td "$CASE/r2"
+check "IU11 non-ASCII path not in use: exit 0" rc_is "$CASE/r2" 0
+check "IU11 worktree removed" absent "$WT"
+}
+if command -v lsof >/dev/null 2>&1; then
+  real_lsof_cases
+else
+  skip "IU1-IU6, IU11 (lsof not installed)"
+fi
+
+# --- IU7: 대역 match-nonzero → 6 (종료 코드와 무관하게 일치면 사용 중) ---
+iu_case IU7
+with_lsof_stub match-nonzero
+take_snap "$CASE/s"
+run_td "$CASE/r"
+TD_PATH=""
+check "IU7 exit 6" rc_is "$CASE/r" 6
+check "IU7 stderr [in-use] line" stderr_has "$CASE/r" "[in-use] pid=4242 cmd=fakeproc"
+check "IU7 main and worktree unchanged" unchanged "$CASE/s"
+
+# --- IU8: 대역 nomatch-nonzero → 4 ---
+iu_case IU8
+with_lsof_stub nomatch-nonzero
+take_snap "$CASE/s"
+run_td "$CASE/r"
+TD_PATH=""
+check "IU8 exit 4" rc_is "$CASE/r" 4
+check "IU8 main and worktree unchanged" unchanged "$CASE/s"
+
+# --- IU9: 대역 empty-zero → 4 ---
+iu_case IU9
+with_lsof_stub empty-zero
+take_snap "$CASE/s"
+run_td "$CASE/r"
+TD_PATH=""
+check "IU9 exit 4" rc_is "$CASE/r" 4
+check "IU9 main and worktree unchanged" unchanged "$CASE/s"
+
+# --- IU10: lsof 없음 → 4 ---
+iu_case IU10
+if without_lsof_path; then
+  take_snap "$CASE/s"
+  run_td "$CASE/r"
+  TD_PATH=""
+  check "IU10 exit 4" rc_is "$CASE/r" 4
+  check "IU10 stderr says lsof not found" stderr_has "$CASE/r" "lsof not found"
+  check "IU10 main and worktree unchanged" unchanged "$CASE/s"
+else
+  TD_PATH=""
+  skip "IU10 (cannot remove lsof from PATH)"
+fi
 
 if [ "$FAILS" -gt 0 ]; then
   printf '%s failure(s)\n' "$FAILS"
