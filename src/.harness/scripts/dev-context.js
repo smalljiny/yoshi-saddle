@@ -5,8 +5,11 @@
 import { readFileSync, writeFileSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { resolveSafePath } from './validate-path.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
+// 경로 필드 값 검증 기준(spec §3.1): 기본 DEV_CONTEXT_PATH와 같은 두 단계 위
+const REPO_ROOT = join(__dirname, '../..')
 const DEV_CONTEXT_PATH = process.env.DEV_CONTEXT_PATH
   ?? join(__dirname, '../../docs/_local/dev-context.json')
 
@@ -24,21 +27,40 @@ const VALID_TRANSITIONS = {
   'pr:created':       ['docs:generated'],                         // PR 수정 시 참조 문서 재작성 후 재push 경로
 }
 
+// 쓰기 값 규칙(spec §3.3). 통과하면 null, 위반하면 한 줄 사유를 돌려준다.
+function pathRule(value) {
+  const r = resolveSafePath(REPO_ROOT, value)
+  return r.ok ? null : quoteForMessage(r.reason)
+}
+
+// 메시지의 패턴 설명은 정규식 원문(re.source)에서 만든다. prefix는 그 앞에 붙는 허용 값 설명이다.
+function patternRule(re, prefix = '') {
+  const description = prefix + re.source
+  return (value) => (re.test(value) ? null : `'${quoteForMessage(value)}' does not match ${description}`)
+}
+
+const currentStoryRule = patternRule(/^[A-Za-z0-9._-]+$/)
+// review-guard-lib.js의 PUBLISHED_NAME_RE와 같은 형식이다. 한쪽을 바꾸면 다른 쪽도 맞춘다.
+const reviewBaselineNameRule = patternRule(/^(spec|plan)-review-\d{12}\.md$/, "'' or ")
+const reviewBaselineRule = (value) => (value === '' ? null : reviewBaselineNameRule(value))
+const baseBranchRule = patternRule(/^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$/)
+
 // 토픽 필드 표(spec §3.3). 표의 모든 필드는 읽을 수 있다. Map이라 조회가 상속 속성에 걸리지 않는다.
 // write: set-field로 쓸 수 있는지. reservedFor: 전용 서브커맨드로만 바꾸는 필드.
+// validate: 쓰기 값 규칙(literal 'null'은 규칙 검사 전에 허용된다).
 const TOPIC_FIELDS = new Map([
   ['phase', { write: false, reservedFor: 'update-state' }],
   ['status', { write: false, reservedFor: 'update-state' }],
   ['createdAt', { write: false }],
   ['updatedAt', { write: false }],
-  ['spec', { write: true }],
-  ['plan', { write: true }],
-  ['specReview', { write: true }],
-  ['planReview', { write: true }],
-  ['refDoc', { write: true }],
-  ['currentStory', { write: true }],
-  ['reviewBaseline', { write: true }],
-  ['baseBranch', { write: true }],
+  ['spec', { write: true, validate: pathRule }],
+  ['plan', { write: true, validate: pathRule }],
+  ['specReview', { write: true, validate: pathRule }],
+  ['planReview', { write: true, validate: pathRule }],
+  ['refDoc', { write: true, validate: pathRule }],
+  ['currentStory', { write: true, validate: currentStoryRule }],
+  ['reviewBaseline', { write: true, validate: reviewBaselineRule }],
+  ['baseBranch', { write: true, validate: baseBranchRule }],
 ])
 
 // 프로토타입 오염 방지: config 경로 세그먼트에 예약 키 금지
@@ -207,6 +229,18 @@ function requireTopicField(label, field) {
   return fieldSpec
 }
 
+// 쓰기 값 규칙 위반은 상태 파일을 읽기 전에 exit 2로 끝낸다. 'null'은 규칙 검사 전에 허용한다.
+// literal 'null'은 JSON null로 저장되므로 규칙 검사 전에 허용한다(allowNull=false이면 거부).
+function requireValidFieldValue(label, field, fieldSpec, value, { allowNull = true } = {}) {
+  if (value === 'null') {
+    if (allowNull) return
+    fail(EXIT_USAGE, `${label}: invalid value for ${field}: 'null' is not allowed`)
+  }
+  if (!fieldSpec.validate) return
+  const reason = fieldSpec.validate(value)
+  if (reason !== null) fail(EXIT_USAGE, `${label}: invalid value for ${field}: ${reason}`)
+}
+
 // 이름 규칙 위반은 상태 파일을 읽기 전에 exit 2로 끝낸다.
 function requireValidTopicName(label, topic) {
   if (!isValidTopicName(topic)) {
@@ -242,6 +276,8 @@ switch (subcommand) {
     if (!topic) fail(EXIT_USAGE, 'register-topic: --topic required')
     if (!spec) fail(EXIT_USAGE, 'register-topic: --spec required')
     requireValidTopicName('register-topic', topic)
+    // 등록되는 토픽은 스펙 경로가 있어야 하므로 'null'은 거부한다(빈 값은 위 필수 검사에서 거부).
+    requireValidFieldValue('register-topic', 'spec', TOPIC_FIELDS.get('spec'), spec, { allowNull: false })
 
     const ctx = readContext()
 
@@ -345,6 +381,7 @@ switch (subcommand) {
       fail(EXIT_USAGE, `set-field: field '${quoteForMessage(field)}' is not writable`)
     }
     requireValidTopicName('set-field', topic)
+    requireValidFieldValue('set-field', field, fieldSpec, value)
 
     const ctx = readContext()
     const t = findTopic('set-field', ctx, topic)

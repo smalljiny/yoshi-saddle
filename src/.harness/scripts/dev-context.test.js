@@ -646,12 +646,13 @@ describe('dev-context.js', () => {
       assert.equal(prefixes.length, 0)
     })
 
-    test('회귀: 토픽 필드 set-field에는 배열 추론 미적용 (문자열 그대로 저장)', () => {
+    test('회귀: 토픽 필드 set-field에는 배열을 저장하지 않는다 (경로 규칙 위반으로 exit 2, 값 불변)', async () => {
       run('register-topic', '--topic=arr-reg', '--spec=some/spec.md')
-      run('set-field', '--topic=arr-reg', '--field=plan', '--value=["x"]')
+      const err = await runExpectFail('set-field', '--topic=arr-reg', '--field=plan', '--value=["x"]')
+      assert.equal(err.code, 2)
+      assert.match(err.stderr, /^set-field: invalid value for plan: /)
       const ctx = readCtx()
-      assert.equal(ctx.topics['arr-reg'].plan, '["x"]')
-      assert.equal(typeof ctx.topics['arr-reg'].plan, 'string')
+      assert.equal(ctx.topics['arr-reg'].plan, null)
     })
   })
 

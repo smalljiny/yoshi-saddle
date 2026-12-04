@@ -638,3 +638,115 @@ describe('topic field table (spec §3.3)', () => {
     }
   })
 })
+
+describe('topic field write value rules (spec §3.3, goal 4)', () => {
+  const PATH_FIELDS = ['spec', 'plan', 'specReview', 'planReview', 'refDoc']
+  const WRITABLE_FIELDS = [...PATH_FIELDS, 'currentStory', 'reviewBaseline', 'baseBranch']
+
+  // 거부 케이스: exit 2, 한 줄 메시지, 파일 불변
+  function expectInvalidValue(field, value) {
+    test(`set-field --field=${field} --value=${JSON.stringify(value)} → exit 2`, () => {
+      seedTopic()
+      const r = expectExit(EXIT_USAGE, ['set-field', '--topic=t', `--field=${field}`, `--value=${value}`])
+      assertOneLineError(r.stderr, `set-field: invalid value for ${field}: `)
+    })
+  }
+
+  // 허용 케이스: exit 0, 값 저장
+  function expectValidValue(field, value) {
+    test(`set-field --field=${field} --value=${JSON.stringify(value)} → exit 0, stored`, () => {
+      seedTopic()
+      runOk('set-field', '--topic=t', `--field=${field}`, `--value=${value}`)
+      assert.equal(readCtx().topics.t[field], value)
+    })
+  }
+
+  describe('path fields use resolveSafePath', () => {
+    expectValidValue('spec', 'docs/_local/backlog/t/spec.md')
+    // 빈 값은 저장소 루트로 해석되어 통과한다(spec §3.3: 경로 규칙만 적용, 빈 값 별도 거부 없음).
+    expectValidValue('refDoc', '')
+    // 다섯 필드가 같은 규칙을 쓰므로 전체 거부 값은 spec에서, 나머지 필드는 plan T7.1의 네 유형만 확인한다.
+    for (const value of ['../../etc/passwd', '/etc/passwd', '-rf', 'docs/a b.md', 'docs/x\ny.md', '["x"]']) {
+      expectInvalidValue('spec', value)
+    }
+    for (const field of PATH_FIELDS.filter((f) => f !== 'spec')) {
+      for (const value of ['../../etc/passwd', '/etc/passwd', '-rf', 'docs/a b.md']) {
+        expectInvalidValue(field, value)
+      }
+    }
+    test('the reason is quoted on one line (newline value)', () => {
+      seedTopic()
+      const r = expectExit(EXIT_USAGE, ['set-field', '--topic=t', '--field=spec', '--value=docs/x\ny.md'])
+      assert.ok(r.stderr.includes('docs/x\\ny.md'), r.stderr)
+    })
+  })
+
+  describe('currentStory', () => {
+    for (const v of ['S2', 'Story3', '1.2']) expectValidValue('currentStory', v)
+    for (const v of ['Story 2', 'a/b', '']) expectInvalidValue('currentStory', v)
+  })
+
+  describe('reviewBaseline', () => {
+    for (const v of ['', 'spec-review-261204101826.md', 'plan-review-261204101826.md']) {
+      expectValidValue('reviewBaseline', v)
+    }
+    for (const v of ['spec-review-2612041018.md', 'foo.md', 'docs/spec-review-261204101826.md']) {
+      expectInvalidValue('reviewBaseline', v)
+    }
+  })
+
+  describe('baseBranch', () => {
+    for (const v of ['develop', 'feature/x-y.1']) expectValidValue('baseBranch', v)
+    for (const v of ['-x', '/x', 'a b', '']) expectInvalidValue('baseBranch', v)
+  })
+
+  describe('literal null is accepted on every writable field (stored as JSON null)', () => {
+    for (const field of WRITABLE_FIELDS) {
+      test(`set-field --field=${field} --value=null → exit 0, null`, () => {
+        seedTopic()
+        runOk('set-field', '--topic=t', `--field=${field}`, '--value=null')
+        assert.equal(readCtx().topics.t[field], null)
+      })
+    }
+  })
+
+  describe('value checks run before reading the state file', () => {
+    test('invalid spec value on a corrupted state file exits 2', () => {
+      writeFileSync(CTX_PATH, '{broken', 'utf8')
+      expectExit(EXIT_USAGE, ['set-field', '--topic=t', '--field=spec', '--value=/etc/passwd'],
+        { stderr: /^set-field: invalid value for spec: / })
+    })
+  })
+
+  describe('register-topic --spec uses the path rule and rejects empty or null', () => {
+    for (const spec of ['../x.md', 'null', '', '/etc/passwd']) {
+      for (const seeded of [false, true]) {
+        test(`register-topic --spec=${JSON.stringify(spec)} (${seeded ? 'seeded' : 'no state file'}) → exit 2`, () => {
+          if (seeded) seedTopic()
+          const r = expectExit(EXIT_USAGE, ['register-topic', '--topic=t2', `--spec=${spec}`])
+          assertOneLineError(r.stderr, 'register-topic: ')
+        })
+      }
+    }
+    test('a valid --spec still registers', () => {
+      runOk('register-topic', '--topic=t2', `--spec=${SPEC_PATH}`)
+      assert.equal(readCtx().topics.t2.spec, SPEC_PATH)
+    })
+  })
+
+  describe('stored values violating the write rules are still readable', () => {
+    const stored = {
+      spec: '/etc/passwd', plan: '../x.md', currentStory: 'Story 2',
+      reviewBaseline: 'foo.md', baseBranch: '-x',
+    }
+    for (const [field, value] of Object.entries(stored)) {
+      test(`read --field=${field} prints ${JSON.stringify(value)}, exit 0`, () => {
+        seedTopic()
+        const ctx = readCtx()
+        ctx.topics.t[field] = value
+        writeFileSync(CTX_PATH, JSON.stringify(ctx, null, 2) + '\n', 'utf8')
+        assert.equal(runOk('read', '--topic=t', `--field=${field}`).stdout, value + '\n')
+      })
+    }
+  })
+})

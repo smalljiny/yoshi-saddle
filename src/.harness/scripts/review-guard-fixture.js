@@ -87,7 +87,7 @@ export function git(root, ...args) {
   return r.stdout
 }
 
-// 임시 git 저장소: dev-context.js 사본과 커밋된 README·.gitignore, 미추적 notes.txt.
+// 임시 git 저장소: dev-context.js·validate-path.js 사본과 커밋된 README·.gitignore, 미추적 notes.txt.
 // ignoreLocal=false면 docs/_local/을 무시하지 않는 배포(--skip-gitignore)를 흉내 낸다.
 export function makeGitRepo({ ignoreLocal = true } = {}) {
   const root = makeRepo()
@@ -95,6 +95,7 @@ export function makeGitRepo({ ignoreLocal = true } = {}) {
   mkdirSync(scripts, { recursive: true })
   copyFileSync(join(SCRIPTS_DIR, 'package.json'), join(scripts, 'package.json'))
   copyFileSync(join(SCRIPTS_DIR, 'dev-context.js'), join(scripts, 'dev-context.js'))
+  copyFileSync(join(SCRIPTS_DIR, 'validate-path.js'), join(scripts, 'validate-path.js'))  // dev-context.js가 import한다
   writeFileSync(join(root, '.gitignore'), ignoreLocal ? 'docs/_local/\n' : '', 'utf8')
   writeFileSync(join(root, 'README.md'), '# fixture\n', 'utf8')
   git(root, 'init', '-q')
