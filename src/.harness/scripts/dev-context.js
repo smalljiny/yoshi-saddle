@@ -144,9 +144,10 @@ function writeContext(ctx) {
 }
 
 function parseArgs(argv) {
-  const args = {}
+  // 사용자 입력 키가 Object.prototype 속성과 섞이지 않도록 프로토타입 없는 객체를 쓴다.
+  const args = Object.create(null)
   for (const arg of argv) {
-    const m = arg.match(/^--([^=]+)=(.*)$/)
+    const m = arg.match(/^--([^=]+)=([\s\S]*)$/)
     if (m) {
       args[m[1]] = m[2]
     } else if (/^--[a-zA-Z]/.test(arg)) {
@@ -167,8 +168,22 @@ function fail(code, msg) {
   process.exit(code)
 }
 
+// 문자열 값이 필요한 옵션. 값 없이 넘기면(불리언 true) 입력 오류다(spec §3.4 "값 없는 옵션").
+// 값 없는 플래그는 --allow-unsafe-force 하나뿐이다.
+const STRING_OPTIONS = ['topic', 'field', 'value', 'spec', 'phase', 'status']
+
+// 서브커맨드 분기와 상태 파일 접근보다 먼저 실행한다.
+function rejectValuelessOptions(label, args) {
+  for (const k of STRING_OPTIONS) {
+    if (Object.hasOwn(args, k) && typeof args[k] !== 'string') {
+      fail(EXIT_USAGE, `${label}: --${k} requires a value`)
+    }
+  }
+}
+
 const [,, subcommand, ...rest] = process.argv
 const args = parseArgs(rest)
+rejectValuelessOptions(subcommand || 'dev-context', args)
 
 switch (subcommand) {
   case 'register-topic': {

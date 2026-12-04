@@ -37,6 +37,11 @@ function runOk(...args) {
   return r
 }
 
+// 상태 파일을 파싱해 돌려준다.
+function readCtx() {
+  return JSON.parse(readFileSync(CTX_PATH, 'utf8'))
+}
+
 // 상태 파일 바이트(없으면 null).
 function snapshotBytes() {
   return existsSync(CTX_PATH) ? readFileSync(CTX_PATH) : null
@@ -259,9 +264,65 @@ describe('exit 1: corrupted or unreadable state file', () => {
 
     test('register-topic creates the state file', () => {
       runOk('register-topic', '--topic=t', `--spec=${SPEC_PATH}`)
-      const ctx = JSON.parse(readFileSync(CTX_PATH, 'utf8'))
+      const ctx = readCtx()
       assert.equal(ctx.topics.t.phase, 'spec')
       assert.equal(existsSync(CTX_PATH + '.tmp'), false)
     })
+  })
+})
+
+describe('valueless string options and newline values', () => {
+  describe('valueless string options exit 2 before touching the state file', () => {
+    const cases = [
+      ['set-field', '--topic=t', '--field=spec', '--value'],
+      ['read', '--topic', '--field=phase'],
+      ['register-topic', '--topic=t3', '--spec'],
+      ['read', '--field'],
+      ['set-field', '--field', '--value=x'],
+      ['update-state', '--topic=t', '--phase', '--status=reviewing'],
+      ['update-state', '--topic=t', '--phase=spec', '--status'],
+      ['force-state', '--topic=t', '--phase=plan', '--status', '--allow-unsafe-force'],
+      ['foo', '--topic'],
+    ]
+    for (const args of cases) expectExitBoth(EXIT_USAGE, args)
+
+    test('stderr names the subcommand and the valueless option', () => {
+      seedTopic()
+      expectExit(EXIT_USAGE, ['set-field', '--topic=t', '--field=spec', '--value'], {
+        stderr: /^set-field: --value requires a value\n$/,
+      })
+    })
+  })
+
+  test('a real newline in --topic is parsed and rejected (current_topic unchanged)', () => {
+    seedTopic()
+    // 줄바꿈 값이 파싱되지 않으면 --topic이 없는 것으로 처리되어 exit 0으로 통과한다.
+    expectExit(EXIT_USAGE, ['set-field', '--topic=a\nb', '--field=current_topic', '--value=x'], {
+      stderr: /^set-field: .*topic/,
+    })
+    const ctx = readCtx()
+    assert.equal(ctx.current_topic, 't')
+  })
+
+  describe('boundaries: values given with = are present', () => {
+    test('--value=true stays the string "true"', () => {
+      seedTopic()
+      runOk('set-field', '--topic=t', '--field=plan', '--value=true')
+      const ctx = readCtx()
+      assert.equal(ctx.topics.t.plan, 'true')
+    })
+
+    test('--value= (empty string) is a value: set-field --field=config.a.b exits 0', () => {
+      const r = runRaw('set-field', '--field=config.a.b', '--value=')
+      assert.equal(r.status, 0, `stderr: ${r.stderr}`)
+    })
+  })
+
+  test('--allow-unsafe-force stays a valueless flag (forward force-state exits 0)', () => {
+    seedTopic()
+    runOk('force-state', '--topic=t', '--phase=plan', '--status=ready', '--allow-unsafe-force')
+    const ctx = readCtx()
+    assert.equal(ctx.topics.t.phase, 'plan')
+    assert.equal(ctx.topics.t.status, 'ready')
   })
 })
