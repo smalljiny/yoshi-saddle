@@ -106,6 +106,25 @@ function expectExit(code, args, { stderr } = {}) {
   return r
 }
 
+// 한 줄 stderr, 접두사, 스택 프레임 없음을 함께 확인한다.
+function assertOneLineError(stderr, prefix = '') {
+  const lines = stderr.split('\n')
+  assert.equal(lines.length, 2, `stderr must be exactly one line: ${JSON.stringify(stderr)}`)
+  assert.equal(lines[1], '', 'stderr must end with a newline')
+  assert.ok(lines[0].startsWith(prefix), `stderr must start with ${JSON.stringify(prefix)}: ${JSON.stringify(stderr)}`)
+  assert.ok(!stderr.includes('    at '), 'stderr must not contain a stack frame')
+}
+
+// --topic을 받는 서브커맨드별 명령 생성기.
+const TOPIC_COMMANDS = {
+  'register-topic': (n) => ['register-topic', `--topic=${n}`, `--spec=${SPEC_PATH}`],
+  read: (n) => ['read', `--topic=${n}`, '--field=phase'],
+  'update-state': (n) => ['update-state', `--topic=${n}`, '--phase=spec', '--status=reviewing'],
+  'set-field': (n) => ['set-field', `--topic=${n}`, '--field=spec', `--value=${SPEC_PATH}`],
+  'remove-topic': (n) => ['remove-topic', `--topic=${n}`],
+  'force-state': (n) => ['force-state', `--topic=${n}`, '--phase=spec', '--status=drafting'],
+}
+
 beforeEach(() => {
   CTX_PATH = join(tmpdir(), `dev-context-validation-${Date.now()}-${Math.random().toString(36).slice(2)}.json`)
 })
@@ -206,15 +225,6 @@ describe('exit 1: corrupted or unreadable state file', () => {
     ['set-field', '--field=config.a.b', '--value=x'],
     ['register-topic', '--topic=t', `--spec=${SPEC_PATH}`],
   ]
-
-  // 한 줄 stderr, 접두사, 스택 프레임 없음을 함께 확인한다.
-  function assertOneLineError(stderr, prefix) {
-    const lines = stderr.split('\n')
-    assert.equal(lines.length, 2, `stderr must be exactly one line: ${JSON.stringify(stderr)}`)
-    assert.equal(lines[1], '', 'stderr must end with a newline')
-    assert.ok(lines[0].startsWith(prefix), `stderr must start with ${JSON.stringify(prefix)}: ${JSON.stringify(stderr)}`)
-    assert.ok(!stderr.includes('    at '), 'stderr must not contain a stack frame')
-  }
 
   const CONTENTS = ['{broken', '[]', 'null', '"str"', '42']
   for (const content of CONTENTS) {
@@ -325,4 +335,142 @@ describe('valueless string options and newline values', () => {
     assert.equal(ctx.topics.t.phase, 'plan')
     assert.equal(ctx.topics.t.status, 'ready')
   })
+})
+
+describe('topic name rule (spec §3.2)', () => {
+  const BAD_NAMES = ['bad name/../x', '-x', 'null', '__proto__', 'constructor', 'prototype', 'a\nb', 'a.b', 'ㄱ']
+
+  describe('every --topic subcommand rejects invalid names with exit 2', () => {
+    // 이름 규칙은 순수 판정이므로 모든 이름은 register-topic 하나로, 모든 서브커맨드는 대표 이름 하나로 확인한다.
+    const cases = [
+      ...BAD_NAMES.map((name) => TOPIC_COMMANDS['register-topic'](name)),
+      ...Object.values(TOPIC_COMMANDS).map((make) => make('constructor')),
+    ]
+    for (const args of cases) {
+      for (const seeded of [false, true]) {
+        test(`${JSON.stringify(args)} (${seeded ? 'seeded' : 'no state file'})`, () => {
+          if (seeded) seedTopic()
+          const r = expectExit(EXIT_USAGE, args)
+          assertOneLineError(r.stderr, `${args[0]}: invalid topic name '`)
+        })
+      }
+    }
+
+    test('newline in the name is escaped in stderr', () => {
+      const r = expectExit(EXIT_USAGE, ['register-topic', '--topic=a\nb', `--spec=${SPEC_PATH}`])
+      assert.equal(r.stderr, "register-topic: invalid topic name 'a\\nb'\n")
+    })
+
+    test('name rule is checked before the state file is read (corrupt file still exits 2)', () => {
+      writeFileSync(CTX_PATH, '{broken', 'utf8')
+      expectExit(EXIT_USAGE, ['read', '--topic=constructor', '--field=phase'])
+    })
+  })
+
+  describe('valid names pass', () => {
+    for (const name of ['a', 'A_b-1', '_x', '9', 'null-x', 'nullx']) {
+      test(`register-topic --topic=${name} exits 0`, () => {
+        runOk('register-topic', `--topic=${name}`, `--spec=${SPEC_PATH}`)
+        assert.equal(readCtx().current_topic, name)
+      })
+    }
+  })
+
+  describe('set-field --field=current_topic value', () => {
+    for (const value of ['bad/name', '', '-x', '__proto__', 'constructor', 'a\nb']) {
+      test(`--value=${JSON.stringify(value)} exits 2 and keeps current_topic`, () => {
+        seedTopic()
+        const r = expectExit(EXIT_USAGE, ['set-field', '--field=current_topic', `--value=${value}`], {
+          stderr: /^set-field: invalid topic name '.*' for current_topic\n$/,
+        })
+        assertOneLineError(r.stderr)
+        assert.equal(readCtx().current_topic, 't')
+      })
+    }
+
+    test('--value=null stores JSON null', () => {
+      seedTopic()
+      runOk('set-field', '--field=current_topic', '--value=null')
+      assert.equal(readCtx().current_topic, null)
+    })
+
+    test('a valid name is stored', () => {
+      seedTopic()
+      runOk('set-field', '--field=current_topic', '--value=other_1')
+      assert.equal(readCtx().current_topic, 'other_1')
+    })
+  })
+
+  describe('global-field --topic rejection still exits 2', () => {
+    expectExitSeeded(EXIT_USAGE, ['set-field', '--topic=bad/name', '--field=current_topic', '--value=t'])
+    expectExitSeeded(EXIT_USAGE, ['read', '--topic=bad/name', '--field=current_topic'])
+    expectExitSeeded(EXIT_USAGE, ['set-field', '--topic=t', '--field=config.ns.key', '--value=x'])
+  })
+})
+
+describe('topic lookup uses own keys only (Object.hasOwn)', () => {
+  // 상속 속성 이름과 미등록 이름을 서브커맨드마다, 나머지 상속 이름은 read로 확인한다.
+  const lookupCommands = Object.entries(TOPIC_COMMANDS).filter(([k]) => k !== 'register-topic').map(([, make]) => make)
+  const cases = [
+    ...lookupCommands.flatMap((make) => [make('toString'), make('no-such-topic')]),
+    TOPIC_COMMANDS.read('hasOwnProperty'),
+    TOPIC_COMMANDS.read('valueOf'),
+  ]
+  for (const args of cases) {
+    const name = args[1].slice('--topic='.length)
+    test(`${args.join(' ')} exits 3 with "not found"`, () => {
+      seedTopic()
+      expectExit(EXIT_RULE, args, { stderr: new RegExp(`^${args[0]}: topic '${name}' not found\\n$`) })
+    })
+  }
+
+  test('register-topic --topic=toString succeeds (inherited name is not an existing topic)', () => {
+    seedTopic()
+    runOk('register-topic', '--topic=toString', `--spec=${SPEC_PATH}`)
+    const ctx = readCtx()
+    assert.ok(Object.hasOwn(ctx.topics, 'toString'))
+    assert.equal(ctx.topics.toString.phase, 'spec')
+  })
+
+  describe('register-topic duplicate check is key existence', () => {
+    for (const [label, raw] of [['null', null], ['false', false], ['0', 0], ['empty string', ''], ['string', 'x']]) {
+      test(`existing ${label} value → exit 3, value kept, no state suffix`, () => {
+        seedTopic('t', { topics: { bad: raw } })
+        expectExit(EXIT_RULE, ['register-topic', '--topic=bad', `--spec=${SPEC_PATH}`], {
+          stderr: /^register-topic: topic 'bad' already exists\n$/,
+        })
+        const ctx = readCtx()
+        assert.ok(Object.hasOwn(ctx.topics, 'bad'))
+        assert.equal(ctx.topics.bad, raw)
+      })
+    }
+
+    test('existing object value keeps the state suffix', () => {
+      seedTopic()
+      expectExit(EXIT_RULE, ['register-topic', '--topic=t', `--spec=${SPEC_PATH}`], {
+        stderr: /^register-topic: topic 't' already exists \(current spec:drafting\)\n$/,
+      })
+    })
+  })
+
+  test('remove-topic removes a key whose value is falsy (hasOwn existence)', () => {
+    seedTopic('t', { topics: { bad: null } })
+    runOk('remove-topic', '--topic=bad')
+    assert.equal(Object.hasOwn(readCtx().topics, 'bad'), false)
+  })
+})
+
+describe('read checks every input before reading the state file', () => {
+  // 손상된 상태 파일이어도 입력 오류는 exit 2로 먼저 끝난다.
+  const cases = [
+    [['read', '--topic=t', '--field=current_topic'], /^read: current_topic is a global field/],
+    [['read', '--topic=t', '--field=config.ns.key'], /^read: config\.\* is a global field/],
+    [['read', '--field=config.a'], /^read: config path must be/],
+  ]
+  for (const [args, stderr] of cases) {
+    test(`${args.join(' ')} on a corrupted state file`, () => {
+      writeFileSync(CTX_PATH, '{broken', 'utf8')
+      expectExit(EXIT_USAGE, args, { stderr })
+    })
+  }
 })
