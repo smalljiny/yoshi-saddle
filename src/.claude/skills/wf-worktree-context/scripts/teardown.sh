@@ -33,7 +33,7 @@
 # 종료 코드 (exit code):
 #   0  성공
 #   1  worktree 없음, sync-back 복사·검증 실패(main 원본과 worktree 는 남는다), 또는 rm·git worktree remove 실패
-#   2  사용법 오류
+#   2  사용법 오류 (토픽 이름이 A-Za-z0-9_- 밖이거나 - 로 시작하거나 null 이면 포함)
 #   3  아카이브 가드 거부 — main 과 worktree 를 바꾸지 않았다
 #   4  판정 불가 (토픽 경로 유형 오류·상위 경로 조회 불가·탐색 실패·목적지가 worktree 안·
 #      사용 중 판정 불가) — main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다
@@ -439,6 +439,7 @@ in_use_scan() {
     IN_USE_REASON="worktree path has control characters or a backslash; cannot compare with lsof output"; return 0
   fi
   base="$(printf '%s' "$base" | LC_ALL=C perl -pe 's/([\x80-\xff])/sprintf("\\x%02x", ord $1)/ge')"
+  if [ -z "$base" ]; then IN_USE_REASON="cannot encode worktree path for lsof comparison"; return 0; fi
   out="$(LC_ALL=C lsof -n -P -d cwd -F pcn 2>/dev/null)" || rc=$?
   while IFS= read -r line; do
     case "$line" in
@@ -542,6 +543,16 @@ main() {
 
   if [ -z "$TOPIC" ]; then
     echo "$USAGE" >&2
+    exit 2
+  fi
+  # provision.sh 와 같은 토픽 이름 규칙. 경로 조립(rm -rf 대상 포함)에 쓰이므로 ../ 같은 값을 막는다.
+  case "$TOPIC" in
+    -*|*[!A-Za-z0-9_-]*)
+      echo "invalid topic name: $TOPIC (allowed: A-Za-z0-9_-)" >&2
+      exit 2 ;;
+  esac
+  if [ "$TOPIC" = "null" ]; then
+    echo "invalid topic name: null (reserved)" >&2
     exit 2
   fi
 

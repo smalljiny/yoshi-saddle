@@ -124,7 +124,7 @@ snap() {
       if [ -L "$f" ]; then printf 'L %q %s\n' "$f" "$(readlink "$f")"
       elif [ -d "$f" ]; then printf 'D %q\n' "$f"
       elif [ ! -f "$f" ]; then printf 'S %q\n' "$f"
-      else printf 'F %q %s\n' "$f" "$(shasum < "$f" 2>/dev/null | cut -d' ' -f1)"
+      else printf 'F %q %s\n' "$f" "$({ shasum < "$f"; } 2>/dev/null | cut -d' ' -f1)"
       fi
     done
   )
@@ -1219,6 +1219,20 @@ run_td "$CASE/r" --keep-worktree
 TD_PATH=""
 check "RC3 exit 0" rc_is "$CASE/r" 0
 check "RC3 lsof not called" eval '[ "$(stub_calls)" = 0 ]'
+
+
+# --- TN: 토픽 이름 검증 — 규칙 밖 이름은 사용법 오류(2), 아무것도 바꾸지 않는다 ---
+new_case TN
+put "$(wt_stage done)/spec.md"
+take_snap "$CASE/s"
+for bad in "../$TOPIC" "a/b" "-x" "null" 'a$b'; do
+  mkdir -p "$CASE/tn"
+  PATH="$PATH" "$BASH_BIN" "$TEARDOWN" "$bad" --main "$REPO" >"$CASE/tn/stdout" 2>"$CASE/tn/stderr"
+  printf '%s\n' "$?" > "$CASE/tn/rc"
+  check "TN '$bad' exit 2" rc_is "$CASE/tn" 2
+  check "TN '$bad' stderr reports invalid name" stderr_has "$CASE/tn" "invalid topic name"
+done
+check "TN main and worktree unchanged" unchanged "$CASE/s"
 
 
 if [ "$FAILS" -gt 0 ]; then

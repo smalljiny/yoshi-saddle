@@ -41,7 +41,7 @@
   {"file": ".claude/skills/flow-worktree/SKILL.md", "text": "/flow-worktree teardown <topic> --delete-branch   + 머지된 feature/<topic> 브랜치 삭제", "reason": "instructions-en: X1"},
   {"file": ".claude/skills/flow-worktree/SKILL.md", "text": "/flow-worktree teardown <topic> --surface <ref>   + worktree 가 사용 중이면 지정한 세션 pane 을 제거 전에 닫음 (아니면 제거 뒤 닫음)", "reason": "instructions-en: X1"},
   {"file": ".claude/skills/flow-worktree/SKILL.md", "text": "/flow-worktree teardown <topic> --workspace <ref> + worktree 가 사용 중이면 지정한 세션 workspace 를 제거 전에 닫음 (아니면 제거 뒤 닫음, 예: workspace:12)", "reason": "instructions-en: X1"},
-  {"file": ".claude/skills/flow-worktree/SKILL.md", "text": "/flow-worktree teardown <topic> --force           미커밋 변경이 있어도 제거 (아카이브 가드는 넘지 않음)", "reason": "instructions-en: X1"},
+  {"file": ".claude/skills/flow-worktree/SKILL.md", "text": "/flow-worktree teardown <topic> --force           미커밋 변경이 있어도 제거 (아카이브 가드·사용 중 판정은 넘지 않음)", "reason": "instructions-en: X1"},
   {"file": ".claude/skills/flow-worktree/SKILL.md", "text": "/flow-worktree teardown <topic> --discard-unarchived   아카이브되지 않은 backlog·active 산출물을 버리고 제거 (아카이브 가드만 넘음)", "reason": "instructions-en: X1"},
   {"file": ".claude/skills/adapter-review-cli/SKILL.md", "text": "spec-review 스킬로 <spec>를 리뷰해줘", "reason": "instructions-en: X1"},
   {"file": ".claude/skills/adapter-review-cli/SKILL.md", "text": "plan-review 스킬로 <plan>를 리뷰해줘", "reason": "instructions-en: X1"},

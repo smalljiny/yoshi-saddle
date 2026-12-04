@@ -1,5 +1,5 @@
 ---
-version: 11
+version: 12
 name: wf-worktree-context
 description: Provision an isolated sibling git worktree for a confirmed topic and inject the git-untracked harness context (shared tooling symlinks, .harness copy, per-worktree docs/_local, spec/plan handoff copy, env, dev-context isolation), then tear it down with a docs/_local/done sync-back. Use when a topic moves to worktree-rooted implementation so /flow-* runs isolated from the main hub's dev-context, or when removing such a worktree. Not for browser/cmux control — pane targeting stays with the caller.
 origin: harness
@@ -116,7 +116,7 @@ bash .claude/skills/wf-worktree-context/scripts/teardown.sh <topic>
 |---|---|
 | 0 | 성공. stdout 마지막 줄이 `[result]` 줄이다 |
 | 1 | worktree 없음, sync-back 복사·검증 실패(main 원본과 worktree 는 남는다), 또는 `rm`·`git worktree remove` 실패(그때까지 한 변경은 되돌리지 않는다) |
-| 2 | 사용법 오류 |
+| 2 | 사용법 오류 (토픽 이름이 `^[A-Za-z0-9_-]+$` 밖이거나 `-` 로 시작하거나 `null` 이면 포함) |
 | 3 | 아카이브 가드 거부. main 과 worktree 를 바꾸지 않았다 |
 | 4 | 판정 불가(경로 판정 불가, 또는 첫 사용 중 판정 불가). main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다 |
 | 5 | sync-back 불가(main 충돌, 쓸 수 없는 목적지, 읽을 수 없거나 지원하지 않는 아카이브 항목). main 과 worktree 를 바꾸지 않았다. 어떤 플래그도 넘지 않는다 |

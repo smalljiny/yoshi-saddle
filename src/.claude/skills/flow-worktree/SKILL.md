@@ -1,5 +1,5 @@
 ---
-version: 10
+version: 11
 name: flow-worktree
 description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session (start), or sync-back documents and remove the worktree (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, session close before removal, completion gate, and main dev-context reconciliation.
 origin: harness
@@ -23,7 +23,7 @@ user-invocable: true
 /flow-worktree teardown <topic> --delete-branch   + 머지된 feature/<topic> 브랜치 삭제
 /flow-worktree teardown <topic> --surface <ref>   + worktree 가 사용 중이면 지정한 세션 pane 을 제거 전에 닫음 (아니면 제거 뒤 닫음)
 /flow-worktree teardown <topic> --workspace <ref> + worktree 가 사용 중이면 지정한 세션 workspace 를 제거 전에 닫음 (아니면 제거 뒤 닫음, 예: workspace:12)
-/flow-worktree teardown <topic> --force           미커밋 변경이 있어도 제거 (아카이브 가드는 넘지 않음)
+/flow-worktree teardown <topic> --force           미커밋 변경이 있어도 제거 (아카이브 가드·사용 중 판정은 넘지 않음)
 /flow-worktree teardown <topic> --discard-unarchived   아카이브되지 않은 backlog·active 산출물을 버리고 제거 (아카이브 가드만 넘음)
 ```
 
@@ -197,6 +197,8 @@ Teardown 은 worktree 안에 작업 디렉토리를 둔 프로세스가 없을 �
 
 ### T1. 실행 위치 가드 — main hub 에서만
 
+Before running any block in this procedure, check the topic name with the S1 rule (`^[a-zA-Z0-9_-]+$`, not starting with `-`, not `null`). If it fails, output {{msg:common:INVALID_TOPIC_NAME}} and stop without running any block; the topic is substituted into the shell blocks below and into paths that `teardown.sh` deletes.
+
 worktree 안에서 실행하면 자기가 앉은 디렉토리를 제거하려다 실패한다. 현재 git 루트가 worktree 면 중단한다:
 
 ```bash
@@ -254,7 +256,7 @@ Run the block once as the **first run**. Run it a second time only as the **reru
 
 플래그 전달은 1:1 이다:
 
-- 사용자 `--force` → 스크립트 `--force` 만. 아카이브 가드는 넘지 않는다.
+- 사용자 `--force` → 스크립트 `--force` 만. 아카이브 가드·사용 중 판정·제거 직전 재검사는 넘지 않는다.
 - 사용자 `--discard-unarchived` → 스크립트 `--discard-unarchived` 만.
 - worktree 에 미커밋 변경이 있으면 첫 실행에서 블록이 스크립트에 `--force` 만 자동으로 붙인다(기존 동작). `--force` 는 가드를 넘지 않으므로 안전하다. 자동 부착은 `--discard-unarchived` 를 붙이지 않는다.
 - 사용자 `--keep-original` → 스크립트 `--keep-original`.
