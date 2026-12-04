@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SCRIPT = join(HERE, 'detect-and-cache.js')
 const DEV_CONTEXT_SRC = join(HERE, '../../../.harness/scripts/dev-context.js')
+const VALIDATE_PATH_SRC = join(HERE, '../../../.harness/scripts/validate-path.js')
 
 // stub agy: 하위 명령별 stdout·종료 코드를 환경 변수로 받고, 호출 인자를 로그 파일에 남긴다.
 const AGY_STUB = `#!/bin/sh
@@ -32,6 +33,7 @@ function makeFixture() {
   mkdirSync(join(root, 'bin'), { recursive: true })
   mkdirSync(join(root, 'home'), { recursive: true })
   copyFileSync(DEV_CONTEXT_SRC, join(root, '.harness/scripts/dev-context.js'))
+  copyFileSync(VALIDATE_PATH_SRC, join(root, '.harness/scripts/validate-path.js'))  // dev-context.js가 import한다
   // PATH는 fixture bin만 둔다. 스크립트가 PATH의 node로 자식 프로세스를 띄우므로 현재 node를 링크한다.
   symlinkSync(process.execPath, join(root, 'bin/node'))
   writeFileSync(join(root, 'docs/_local/dev-context.json'),

@@ -2,11 +2,14 @@
 // dev-context.js — dev-context.json 전담 CLI 스크립트
 // 사용법: node .harness/scripts/dev-context.js <subcommand> [options]
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { resolveSafePath } from './validate-path.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
+// 경로 필드 값 검증 기준(spec §3.1): 기본 DEV_CONTEXT_PATH와 같은 두 단계 위
+const REPO_ROOT = join(__dirname, '../..')
 const DEV_CONTEXT_PATH = process.env.DEV_CONTEXT_PATH
   ?? join(__dirname, '../../docs/_local/dev-context.json')
 
@@ -24,8 +27,41 @@ const VALID_TRANSITIONS = {
   'pr:created':       ['docs:generated'],                         // PR 수정 시 참조 문서 재작성 후 재push 경로
 }
 
-// phase/status 설정 금지 필드
-const PROTECTED_FIELDS = new Set(['phase', 'status'])
+// 쓰기 값 규칙(spec §3.3). 통과하면 null, 위반하면 한 줄 사유를 돌려준다.
+function pathRule(value) {
+  const r = resolveSafePath(REPO_ROOT, value)
+  return r.ok ? null : quoteForMessage(r.reason)
+}
+
+// 메시지의 패턴 설명은 정규식 원문(re.source)에서 만든다. prefix는 그 앞에 붙는 허용 값 설명이다.
+function patternRule(re, prefix = '') {
+  const description = prefix + re.source
+  return (value) => (re.test(value) ? null : `'${quoteForMessage(value)}' does not match ${description}`)
+}
+
+const currentStoryRule = patternRule(/^[A-Za-z0-9._-]+$/)
+// review-guard-lib.js의 PUBLISHED_NAME_RE와 같은 형식이다. 한쪽을 바꾸면 다른 쪽도 맞춘다.
+const reviewBaselineNameRule = patternRule(/^(spec|plan)-review-\d{12}\.md$/, "'' or ")
+const reviewBaselineRule = (value) => (value === '' ? null : reviewBaselineNameRule(value))
+const baseBranchRule = patternRule(/^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$/)
+
+// 토픽 필드 표(spec §3.3). 표의 모든 필드는 읽을 수 있다. Map이라 조회가 상속 속성에 걸리지 않는다.
+// write: set-field로 쓸 수 있는지. reservedFor: 전용 서브커맨드로만 바꾸는 필드.
+// validate: 쓰기 값 규칙(literal 'null'은 규칙 검사 전에 허용된다).
+const TOPIC_FIELDS = new Map([
+  ['phase', { write: false, reservedFor: 'update-state' }],
+  ['status', { write: false, reservedFor: 'update-state' }],
+  ['createdAt', { write: false }],
+  ['updatedAt', { write: false }],
+  ['spec', { write: true, validate: pathRule }],
+  ['plan', { write: true, validate: pathRule }],
+  ['specReview', { write: true, validate: pathRule }],
+  ['planReview', { write: true, validate: pathRule }],
+  ['refDoc', { write: true, validate: pathRule }],
+  ['currentStory', { write: true, validate: currentStoryRule }],
+  ['reviewBaseline', { write: true, validate: reviewBaselineRule }],
+  ['baseBranch', { write: true, validate: baseBranchRule }],
+])
 
 // 프로토타입 오염 방지: config 경로 세그먼트에 예약 키 금지
 const FORBIDDEN_CONFIG_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype'])
@@ -54,10 +90,10 @@ function coerceConfigValue(value) {
     try {
       parsed = JSON.parse(value)
     } catch (e) {
-      die(`config value parse error: failed to parse JSON array — ${e.message} (input: ${value})`)
+      fail(EXIT_USAGE, `config value parse error: failed to parse JSON array — ${e.message} (input: ${value})`)
     }
     if (!Array.isArray(parsed) || !parsed.every(el => typeof el === 'string' && !/[\r\n]/.test(el))) {
-      die('config array values allow only string elements — no newlines or non-string elements (e.g. [".claude/", ".harness/"])')
+      fail(EXIT_USAGE, 'config array values allow only string elements — no newlines or non-string elements (e.g. [".claude/", ".harness/"])')
     }
     return parsed
   }
@@ -65,24 +101,24 @@ function coerceConfigValue(value) {
 }
 
 function readContext() {
-  if (!existsSync(DEV_CONTEXT_PATH)) {
+  const ctx = parseContextFile()
+  if (ctx === null) {
     return { current_topic: null, topics: {}, config: {}, updatedAt: new Date().toISOString() }
   }
-  const ctx = JSON.parse(readFileSync(DEV_CONTEXT_PATH, 'utf8'))
-  if (!ctx.topics || typeof ctx.topics !== 'object' || Array.isArray(ctx.topics)) {
+  if (!isPlainObject(ctx.topics)) {
     ctx.topics = {}
   }
   if (!Object.hasOwn(ctx, 'current_topic')) {
     ctx.current_topic = null
   }
-  if (!ctx.config || typeof ctx.config !== 'object' || Array.isArray(ctx.config)) {
+  if (!isPlainObject(ctx.config)) {
     ctx.config = {}
   }
   // 자동 마이그레이션: 기존 currentTask 필드 → currentStory.
   // 두 필드 동시 존재 시 no-op으로 currentTask를 보존 (수동 정리 대상으로 남긴다).
   for (const topicName of Object.keys(ctx.topics)) {
     const t = ctx.topics[topicName]
-    if (!t || typeof t !== 'object') continue
+    if (!isPlainObject(t)) continue  // 객체가 아닌 항목(배열 포함)은 그대로 둔다
     const hasOld = Object.hasOwn(t, 'currentTask')
     const hasNew = Object.hasOwn(t, 'currentStory')
     if (hasOld && !hasNew) {
@@ -93,20 +129,61 @@ function readContext() {
   return ctx
 }
 
+// 오류 원인을 한 줄로 만든다(stderr 한 줄 계약 유지).
+function oneLineCause(e) {
+  const msg = e instanceof Error ? e.message : String(e)
+  return msg.replace(/\s*[\r\n]+\s*/g, ' ').trim()
+}
+
+function isPlainObject(v) {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+// 상태 파일을 읽고 파싱한다. 파일이 없으면 null.
+// 읽기·파싱 실패와 객체가 아닌 최상위 값은 exit 1.
+function parseContextFile() {
+  let raw
+  try {
+    raw = readFileSync(DEV_CONTEXT_PATH, 'utf8')
+  } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null  // existsSync와 같은 판정
+    fail(EXIT_ERROR, `dev-context: cannot parse ${DEV_CONTEXT_PATH}: ${oneLineCause(e)}`)
+  }
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch (e) {
+    fail(EXIT_ERROR, `dev-context: cannot parse ${DEV_CONTEXT_PATH}: ${oneLineCause(e)}`)
+  }
+  if (!isPlainObject(parsed)) {
+    fail(EXIT_ERROR, `dev-context: cannot parse ${DEV_CONTEXT_PATH}: top-level value is not an object`)
+  }
+  return parsed
+}
+
 function writeContext(ctx) {
   ctx.updatedAt = new Date().toISOString()
-  const dir = dirname(DEV_CONTEXT_PATH)
-  mkdirSync(dir, { recursive: true })
   // 원자적 쓰기: 임시 파일에 쓴 뒤 rename
   const tmp = DEV_CONTEXT_PATH + '.tmp'
-  writeFileSync(tmp, JSON.stringify(ctx, null, 2) + '\n', 'utf8')
-  renameSync(tmp, DEV_CONTEXT_PATH)
+  try {
+    mkdirSync(dirname(DEV_CONTEXT_PATH), { recursive: true })
+    writeFileSync(tmp, JSON.stringify(ctx, null, 2) + '\n', 'utf8')
+    renameSync(tmp, DEV_CONTEXT_PATH)
+  } catch (e) {
+    try {
+      rmSync(tmp, { force: true })
+    } catch {
+      // 정리 실패는 무시한다(원래 오류를 보고한다).
+    }
+    fail(EXIT_ERROR, `dev-context: cannot write ${DEV_CONTEXT_PATH}: ${oneLineCause(e)}`)
+  }
 }
 
 function parseArgs(argv) {
-  const args = {}
+  // 사용자 입력 키가 Object.prototype 속성과 섞이지 않도록 프로토타입 없는 객체를 쓴다.
+  const args = Object.create(null)
   for (const arg of argv) {
-    const m = arg.match(/^--([^=]+)=(.*)$/)
+    const m = arg.match(/^--([^=]+)=([\s\S]*)$/)
     if (m) {
       args[m[1]] = m[2]
     } else if (/^--[a-zA-Z]/.test(arg)) {
@@ -117,24 +194,98 @@ function parseArgs(argv) {
   return args
 }
 
-function die(msg) {
+// 종료 코드 (spec §3.4)
+const EXIT_ERROR = 1  // 상태 파일 파싱·읽기·쓰기 오류
+const EXIT_USAGE = 2  // 사용법·입력 오류
+const EXIT_RULE = 3   // 규칙 거부
+
+function fail(code, msg) {
   process.stderr.write(msg + '\n')
-  process.exit(1)
+  process.exit(code)
+}
+
+// 문자열 값이 필요한 옵션. 값 없이 넘기면(불리언 true) 입력 오류다(spec §3.4 "값 없는 옵션").
+// 값 없는 플래그는 --allow-unsafe-force 하나뿐이다.
+const STRING_OPTIONS = ['topic', 'field', 'value', 'spec', 'phase', 'status']
+
+// 토픽 이름 규칙 (spec §3.2). 순수 함수.
+const RESERVED_TOPIC_NAMES = new Set([...FORBIDDEN_CONFIG_SEGMENTS, 'null'])
+function isValidTopicName(name) {
+  return typeof name === 'string'
+    && /^[A-Za-z0-9_-]+$/.test(name)
+    && !name.startsWith('-')
+    && !RESERVED_TOPIC_NAMES.has(name)
+}
+
+// 메시지에 넣는 사용자 값을 한 줄로 만든다(줄바꿈·제어 문자는 JSON 이스케이프).
+function quoteForMessage(value) {
+  return JSON.stringify(String(value)).slice(1, -1)
+}
+
+// 토픽 필드 표에 없는 필드는 상태 파일을 읽기 전에 exit 2로 끝낸다. 표 항목을 돌려준다.
+function requireTopicField(label, field) {
+  const fieldSpec = TOPIC_FIELDS.get(field)
+  if (!fieldSpec) fail(EXIT_USAGE, `${label}: unknown topic field '${quoteForMessage(field)}'`)
+  return fieldSpec
+}
+
+// 쓰기 값 규칙 위반은 상태 파일을 읽기 전에 exit 2로 끝낸다. 'null'은 규칙 검사 전에 허용한다.
+// literal 'null'은 JSON null로 저장되므로 규칙 검사 전에 허용한다(allowNull=false이면 거부).
+function requireValidFieldValue(label, field, fieldSpec, value, { allowNull = true } = {}) {
+  if (value === 'null') {
+    if (allowNull) return
+    fail(EXIT_USAGE, `${label}: invalid value for ${field}: 'null' is not allowed`)
+  }
+  if (!fieldSpec.validate) return
+  const reason = fieldSpec.validate(value)
+  if (reason !== null) fail(EXIT_USAGE, `${label}: invalid value for ${field}: ${reason}`)
+}
+
+// 이름 규칙 위반은 상태 파일을 읽기 전에 exit 2로 끝낸다.
+function requireValidTopicName(label, topic) {
+  if (!isValidTopicName(topic)) {
+    fail(EXIT_USAGE, `${label}: invalid topic name '${quoteForMessage(topic)}'`)
+  }
+}
+
+// 토픽 항목을 own key로만 찾는다. 키가 없으면 규칙 거부(exit 3),
+// 값이 일반 객체가 아니면 손상 항목으로 오류(exit 1, spec §3.5).
+function findTopic(label, ctx, topic) {
+  if (!Object.hasOwn(ctx.topics, topic)) fail(EXIT_RULE, `${label}: topic '${topic}' not found`)
+  const t = ctx.topics[topic]
+  if (!isPlainObject(t)) fail(EXIT_ERROR, `dev-context: topic '${topic}' in ${DEV_CONTEXT_PATH} is not an object`)
+  return t
+}
+
+// 서브커맨드 분기와 상태 파일 접근보다 먼저 실행한다.
+function rejectValuelessOptions(label, args) {
+  for (const k of STRING_OPTIONS) {
+    if (Object.hasOwn(args, k) && typeof args[k] !== 'string') {
+      fail(EXIT_USAGE, `${label}: --${k} requires a value`)
+    }
+  }
 }
 
 const [,, subcommand, ...rest] = process.argv
 const args = parseArgs(rest)
+rejectValuelessOptions(subcommand || 'dev-context', args)
 
 switch (subcommand) {
   case 'register-topic': {
     const { topic, spec } = args
-    if (!topic) die('register-topic: --topic required')
-    if (!spec) die('register-topic: --spec required')
+    if (!topic) fail(EXIT_USAGE, 'register-topic: --topic required')
+    if (!spec) fail(EXIT_USAGE, 'register-topic: --spec required')
+    requireValidTopicName('register-topic', topic)
+    // 등록되는 토픽은 스펙 경로가 있어야 하므로 'null'은 거부한다(빈 값은 위 필수 검사에서 거부).
+    requireValidFieldValue('register-topic', 'spec', TOPIC_FIELDS.get('spec'), spec, { allowNull: false })
 
     const ctx = readContext()
 
-    if (ctx.topics[topic]) {
-      die(`register-topic: topic '${topic}' already exists (current ${ctx.topics[topic].phase}:${ctx.topics[topic].status})`)
+    // 키 존재로 판정한다(값이 null·false·0·빈 문자열이어도 덮어쓰지 않음).
+    if (Object.hasOwn(ctx.topics, topic)) {
+      const existing = ctx.topics[topic]
+      const suffix = isPlainObject(existing) ? ` (current ${existing.phase}:${existing.status})` : ''
+      fail(EXIT_RULE, `register-topic: topic '${topic}' already exists${suffix}`)
     }
 
     // 기존 레거시 필드 정리
@@ -160,13 +311,13 @@ switch (subcommand) {
 
   case 'update-state': {
     const { topic, phase, status } = args
-    if (!topic) die('update-state: --topic required')
-    if (!phase) die('update-state: --phase required')
-    if (!status) die('update-state: --status required')
+    if (!topic) fail(EXIT_USAGE, 'update-state: --topic required')
+    if (!phase) fail(EXIT_USAGE, 'update-state: --phase required')
+    if (!status) fail(EXIT_USAGE, 'update-state: --status required')
+    requireValidTopicName('update-state', topic)
 
     const ctx = readContext()
-    const t = ctx.topics[topic]
-    if (!t) die(`update-state: topic '${topic}' not found`)
+    const t = findTopic('update-state', ctx, topic)
 
     const from = `${t.phase}:${t.status}`
     const to = `${phase}:${status}`
@@ -178,7 +329,7 @@ switch (subcommand) {
 
     const allowed = VALID_TRANSITIONS[from]
     if (!allowed || !allowed.includes(to)) {
-      die(`update-state: invalid transition '${from}' → '${to}'\nAllowed: ${allowed ? allowed.join(', ') : 'none'}`)
+      fail(EXIT_RULE, `update-state: invalid transition '${from}' → '${to}'\nAllowed: ${allowed ? allowed.join(', ') : 'none'}`)
     }
 
     t.phase = phase
@@ -190,12 +341,15 @@ switch (subcommand) {
 
   case 'set-field': {
     const { topic, field, value } = args
-    if (!field) die('set-field: --field required')
-    if (value === undefined) die('set-field: --value required')
+    if (!field) fail(EXIT_USAGE, 'set-field: --field required')
+    if (value === undefined) fail(EXIT_USAGE, 'set-field: --value required')
 
     // 글로벌 필드: current_topic (--topic 없이 사용, read와 대칭)
     if (field === 'current_topic') {
-      if (topic) die('set-field: current_topic is a global field and cannot be used with --topic')
+      if (topic) fail(EXIT_USAGE, 'set-field: current_topic is a global field and cannot be used with --topic')
+      if (value !== 'null' && !isValidTopicName(value)) {
+        fail(EXIT_USAGE, `set-field: invalid topic name '${quoteForMessage(value)}' for current_topic`)
+      }
       const ctx = readContext()
       ctx.current_topic = value === 'null' ? null : value
       writeContext(ctx)
@@ -204,11 +358,11 @@ switch (subcommand) {
 
     // 글로벌 config 점 경로 (config.<ns>.<key>)
     if (field === 'config' || field.startsWith('config.')) {
-      if (topic) die('set-field: config.* is a global field and cannot be used with --topic')
+      if (topic) fail(EXIT_USAGE, 'set-field: config.* is a global field and cannot be used with --topic')
       const parsed = parseConfigPath(field)
-      if (!parsed.ok) die(`set-field: ${parsed.reason}`)
+      if (!parsed.ok) fail(EXIT_USAGE, `set-field: ${parsed.reason}`)
       const ctx = readContext()
-      if (!ctx.config[parsed.ns] || typeof ctx.config[parsed.ns] !== 'object' || Array.isArray(ctx.config[parsed.ns])) {
+      if (!isPlainObject(ctx.config[parsed.ns])) {
         ctx.config[parsed.ns] = {}
       }
       ctx.config[parsed.ns][parsed.key] = coerceConfigValue(value)
@@ -216,20 +370,21 @@ switch (subcommand) {
       break
     }
 
-    if (!topic) die('set-field: --topic required (except current_topic)')
+    if (!topic) fail(EXIT_USAGE, 'set-field: --topic required (except current_topic)')
 
-    if (PROTECTED_FIELDS.has(field)) {
-      die(`set-field: field '${field}' is reserved for update-state`)
+    // 필드 표 검사(표 밖 필드·읽기 전용 필드)는 상태 파일을 읽기 전에 한다.
+    const fieldSpec = requireTopicField('set-field', field)
+    if (fieldSpec.reservedFor) {
+      fail(EXIT_USAGE, `set-field: field '${field}' is reserved for ${fieldSpec.reservedFor}`)
     }
-
-    // 프로토타입 오염 방지: topic 필드 예약 키 금지
-    if (field === '__proto__' || field === 'constructor' || field === 'prototype') {
-      die(`set-field: field '${field}' is not allowed`)
+    if (!fieldSpec.write) {
+      fail(EXIT_USAGE, `set-field: field '${quoteForMessage(field)}' is not writable`)
     }
+    requireValidTopicName('set-field', topic)
+    requireValidFieldValue('set-field', field, fieldSpec, value)
 
     const ctx = readContext()
-    const t = ctx.topics[topic]
-    if (!t) die(`set-field: topic '${topic}' not found`)
+    const t = findTopic('set-field', ctx, topic)
 
     // null 문자열 처리
     t[field] = value === 'null' ? null : value
@@ -240,10 +395,11 @@ switch (subcommand) {
 
   case 'remove-topic': {
     const { topic } = args
-    if (!topic) die('remove-topic: --topic required')
+    if (!topic) fail(EXIT_USAGE, 'remove-topic: --topic required')
+    requireValidTopicName('remove-topic', topic)
 
     const ctx = readContext()
-    if (!ctx.topics[topic]) die(`remove-topic: topic '${topic}' not found`)
+    if (!Object.hasOwn(ctx.topics, topic)) fail(EXIT_RULE, `remove-topic: topic '${topic}' not found`)
 
     delete ctx.topics[topic]
 
@@ -259,7 +415,7 @@ switch (subcommand) {
 
   case 'read': {
     const { topic, field } = args
-    if (!field) die([
+    if (!field) fail(EXIT_USAGE, [
       'read: --field required',
       '',
       'Available invocation forms:',
@@ -268,20 +424,30 @@ switch (subcommand) {
       '  read --topic=<topic> --field=<phase|status|spec|specReview|plan|planReview|currentStory>',
     ].join('\n'))
 
+    const isConfigField = field === 'config' || field.startsWith('config.')
+    // 입력 검사는 모두 상태 파일을 읽기 전에 한다.
+    if (field === 'current_topic') {
+      if (topic) fail(EXIT_USAGE, 'read: current_topic is a global field and cannot be used with --topic')
+    } else if (isConfigField) {
+      if (topic) fail(EXIT_USAGE, 'read: config.* is a global field and cannot be used with --topic')
+    } else {
+      if (!topic) fail(EXIT_USAGE, 'read: --topic required (except current_topic)')
+      requireValidTopicName('read', topic)
+      requireTopicField('read', field)
+    }
+    const parsed = isConfigField ? parseConfigPath(field) : null
+    if (parsed && !parsed.ok) fail(EXIT_USAGE, `read: ${parsed.reason}`)
+
     const ctx = readContext()
 
     if (field === 'current_topic') {
-      if (topic) die('read: current_topic is a global field and cannot be used with --topic')
       const val = ctx.current_topic
       process.stdout.write((val === null || val === undefined ? '' : String(val)) + '\n')
       break
     }
 
     // 글로벌 config 점 경로 (config.<ns>.<key>)
-    if (field === 'config' || field.startsWith('config.')) {
-      if (topic) die('read: config.* is a global field and cannot be used with --topic')
-      const parsed = parseConfigPath(field)
-      if (!parsed.ok) die(`read: ${parsed.reason}`)
+    if (parsed) {
       // Object.prototype 상속 속성이 own property로 읽히지 않도록 hasOwn 가드
       const hasNs = ctx.config && Object.hasOwn(ctx.config, parsed.ns)
       const nsObj = hasNs ? ctx.config[parsed.ns] : undefined
@@ -297,36 +463,31 @@ switch (subcommand) {
       break
     }
 
-    if (!topic) die('read: --topic required (except current_topic)')
+    const t = findTopic('read', ctx, topic)
 
-    const t = ctx.topics[topic]
-    if (!t) die(`read: topic '${topic}' not found`)
-
-    const val = t[field]
+    // 표에 있는 필드도 own key일 때만 읽는다(미설정 = 빈 줄).
+    const val = Object.hasOwn(t, field) ? t[field] : undefined
     process.stdout.write((val === null || val === undefined ? '' : String(val)) + '\n')
     break
   }
 
   case 'force-state': {
     const { topic, phase, status } = args
-    if (!topic) die('force-state: --topic required')
-    if (!phase) die('force-state: --phase required')
-    if (!status) die('force-state: --status required')
+    if (!topic) fail(EXIT_USAGE, 'force-state: --topic required')
+    if (!phase) fail(EXIT_USAGE, 'force-state: --phase required')
+    if (!status) fail(EXIT_USAGE, 'force-state: --status required')
 
-    // 예약어 토픽 이름 거부 (prototype pollution 방지)
-    if (topic === '__proto__' || topic === 'constructor' || topic === 'prototype') {
-      die(`force-state: topic name '${topic}' is not allowed`)
-    }
+    // 토픽 이름 규칙 (예약어 거부 포함, spec §3.2)
+    requireValidTopicName('force-state', topic)
 
     const KNOWN_STATES = new Set(Object.keys(VALID_TRANSITIONS))
     const to = `${phase}:${status}`
     if (!KNOWN_STATES.has(to)) {
-      die(`force-state: unknown state '${to}'\nAllowed: ${[...KNOWN_STATES].join(', ')}`)
+      fail(EXIT_RULE, `force-state: unknown state '${to}'\nAllowed: ${[...KNOWN_STATES].join(', ')}`)
     }
 
     const ctx = readContext()
-    const t = ctx.topics[topic]
-    if (!t) die(`force-state: topic '${topic}' not found`)
+    const t = findTopic('force-state', ctx, topic)
 
     const from = `${t.phase}:${t.status}`
     if (from === to) break  // idempotent: 동일 상태는 무시
@@ -342,7 +503,7 @@ switch (subcommand) {
     const toIdx = STATE_ORDER.indexOf(to)
     const isForward = fromIdx !== -1 && toIdx !== -1 && toIdx > fromIdx
     if (isForward && !args['allow-unsafe-force']) {
-      die(
+      fail(EXIT_RULE,
         `force-state: '${from}' → '${to}' is a forward jump.\n` +
         `Moving to a later state without artifact verification bypasses workflow gates.\n` +
         `If intended, add the --allow-unsafe-force flag (not needed for backward recovery).`
@@ -360,5 +521,5 @@ switch (subcommand) {
   }
 
   default:
-    die(`unknown subcommand: ${subcommand}\nAvailable: register-topic, update-state, set-field, remove-topic, read, force-state`)
+    fail(EXIT_USAGE, `unknown subcommand: ${subcommand}\nAvailable: register-topic, update-state, set-field, remove-topic, read, force-state`)
 }
