@@ -101,7 +101,7 @@ S3은 `--base` 값이 주어지면 `^[A-Za-z0-9._/-]+$`이고 `-`로 시작하�
 
 S4는 세션을 띄울 곳을 정한다. `--surface <ref>`가 있으면 그 surface에 `cd <WT> && claude`를 보낸다(S5, caller surface와 같으면 중단). 없으면 새 workspace를 만든다. `cmux identify`로 caller workspace ref를 얻고, `workspace-group list`에서 그 ref를 멤버로 가진 그룹을 찾는다. 그룹이 있으면 `new-workspace --group <g> --group-placement afterCurrent --group-reference <caller>`로 그 그룹 안 caller 바로 뒤에, 없으면 그룹 밖에 만든다. 새 workspace는 이름이 토픽, 작업 디렉토리가 `WT`이고 `--command claude`로 세션을 바로 띄운다. focus는 옮기지 않는다. cmux 0.65.2의 `new-workspace`는 `OK workspace:<N>` 한 줄을 출력하며, 이 ref를 얻지 못하면 출력을 보여 주고 수동 폴백(`READY_MANUAL`)으로 끝난다.
 
-S6의 `READY` 메시지에서 `{branch}`는 S3이 읽은 요청 base다. 이미 있는 worktree를 다시 프로비저닝했다면 처음 만들 때 쓴 base와 다를 수 있다. `{target}`은 surface ref이거나, 새 workspace ref와 그룹 이름이다. workspace로 띄웠으면 teardown에서 `--workspace <ref>`로 그 workspace를 닫을 수 있다고 함께 안내한다. teardown T7은 이 값이 `workspace:<숫자>` 형식이고 caller workspace가 아닐 때만 `close-workspace`를 실행하며, 이름으로 workspace를 찾아 닫지는 않는다.
+S6의 `READY` 메시지에서 `{branch}`는 S3이 읽은 요청 base다. 이미 있는 worktree를 다시 프로비저닝했다면 처음 만들 때 쓴 base와 다를 수 있다. `{target}`은 surface ref이거나, 새 workspace ref와 그룹 이름이다. workspace로 띄웠으면 teardown에서 `--workspace <ref>`로 그 workspace를 닫을 수 있다고 함께 안내한다. teardown은 이 값이 `workspace:<숫자>` 형식이고 caller workspace가 아닐 때만 세션 종료 절차로 닫으며(worktree가 사용 중이면 제거 전에, 아니면 제거 뒤에), 이름으로 workspace를 찾아 닫지는 않는다. 절차는 `docs/specs/worktree-teardown.md`에 있다.
 
 ### flow-worktree teardown (T3)
 
