@@ -24,8 +24,22 @@ const VALID_TRANSITIONS = {
   'pr:created':       ['docs:generated'],                         // PR 수정 시 참조 문서 재작성 후 재push 경로
 }
 
-// phase/status 설정 금지 필드
-const PROTECTED_FIELDS = new Set(['phase', 'status'])
+// 토픽 필드 표(spec §3.3). 표의 모든 필드는 읽을 수 있다. Map이라 조회가 상속 속성에 걸리지 않는다.
+// write: set-field로 쓸 수 있는지. reservedFor: 전용 서브커맨드로만 바꾸는 필드.
+const TOPIC_FIELDS = new Map([
+  ['phase', { write: false, reservedFor: 'update-state' }],
+  ['status', { write: false, reservedFor: 'update-state' }],
+  ['createdAt', { write: false }],
+  ['updatedAt', { write: false }],
+  ['spec', { write: true }],
+  ['plan', { write: true }],
+  ['specReview', { write: true }],
+  ['planReview', { write: true }],
+  ['refDoc', { write: true }],
+  ['currentStory', { write: true }],
+  ['reviewBaseline', { write: true }],
+  ['baseBranch', { write: true }],
+])
 
 // 프로토타입 오염 방지: config 경로 세그먼트에 예약 키 금지
 const FORBIDDEN_CONFIG_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype'])
@@ -186,6 +200,13 @@ function quoteForMessage(value) {
   return JSON.stringify(String(value)).slice(1, -1)
 }
 
+// 토픽 필드 표에 없는 필드는 상태 파일을 읽기 전에 exit 2로 끝낸다. 표 항목을 돌려준다.
+function requireTopicField(label, field) {
+  const fieldSpec = TOPIC_FIELDS.get(field)
+  if (!fieldSpec) fail(EXIT_USAGE, `${label}: unknown topic field '${quoteForMessage(field)}'`)
+  return fieldSpec
+}
+
 // 이름 규칙 위반은 상태 파일을 읽기 전에 exit 2로 끝낸다.
 function requireValidTopicName(label, topic) {
   if (!isValidTopicName(topic)) {
@@ -315,13 +336,13 @@ switch (subcommand) {
 
     if (!topic) fail(EXIT_USAGE, 'set-field: --topic required (except current_topic)')
 
-    if (PROTECTED_FIELDS.has(field)) {
-      fail(EXIT_USAGE, `set-field: field '${field}' is reserved for update-state`)
+    // 필드 표 검사(표 밖 필드·읽기 전용 필드)는 상태 파일을 읽기 전에 한다.
+    const fieldSpec = requireTopicField('set-field', field)
+    if (fieldSpec.reservedFor) {
+      fail(EXIT_USAGE, `set-field: field '${field}' is reserved for ${fieldSpec.reservedFor}`)
     }
-
-    // 프로토타입 오염 방지: topic 필드 예약 키 금지
-    if (FORBIDDEN_CONFIG_SEGMENTS.has(field)) {
-      fail(EXIT_USAGE, `set-field: field '${field}' is not allowed`)
+    if (!fieldSpec.write) {
+      fail(EXIT_USAGE, `set-field: field '${quoteForMessage(field)}' is not writable`)
     }
     requireValidTopicName('set-field', topic)
 
@@ -375,6 +396,7 @@ switch (subcommand) {
     } else {
       if (!topic) fail(EXIT_USAGE, 'read: --topic required (except current_topic)')
       requireValidTopicName('read', topic)
+      requireTopicField('read', field)
     }
     const parsed = isConfigField ? parseConfigPath(field) : null
     if (parsed && !parsed.ok) fail(EXIT_USAGE, `read: ${parsed.reason}`)
@@ -406,7 +428,8 @@ switch (subcommand) {
 
     const t = findTopic('read', ctx, topic)
 
-    const val = t[field]
+    // 표에 있는 필드도 own key일 때만 읽는다(미설정 = 빈 줄).
+    const val = Object.hasOwn(t, field) ? t[field] : undefined
     process.stdout.write((val === null || val === undefined ? '' : String(val)) + '\n')
     break
   }

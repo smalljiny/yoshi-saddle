@@ -540,3 +540,101 @@ describe('non-object topic entries (spec §3.5)', () => {
     assert.equal(Object.hasOwn(ctx.topics.legacy, 'currentTask'), false)
   })
 })
+
+describe('topic field table (spec §3.3)', () => {
+  const READ_FIELDS = [
+    'phase', 'status', 'createdAt', 'updatedAt', 'spec', 'plan', 'specReview',
+    'planReview', 'refDoc', 'currentStory', 'reviewBaseline', 'baseBranch',
+  ]
+  // Story 7 값 규칙에서도 통과할 값(spec §1.1 호출자 쓰기 필드 + baseBranch)
+  const WRITE_VALUES = {
+    spec: 'docs/_local/backlog/t/x.md',
+    plan: 'docs/_local/backlog/t/x.md',
+    specReview: 'docs/_local/backlog/t/x.md',
+    planReview: 'docs/_local/backlog/t/x.md',
+    refDoc: 'docs/_local/backlog/t/x.md',
+    currentStory: 'S2',
+    reviewBaseline: 'spec-review-261204101826.md',
+    baseBranch: 'develop',
+  }
+
+  describe('fields outside the table exit 2 with a one-line message, file unchanged', () => {
+    const cases = [
+      [['read', '--topic=t', '--field=constructor'], "read: unknown topic field 'constructor'"],
+      [['read', '--topic=t', '--field=foo'], "read: unknown topic field 'foo'"],
+      [['read', '--topic=t', '--field=__proto__'], "read: unknown topic field '__proto__'"],
+      [['read', '--topic=t', '--field=toString'], "read: unknown topic field 'toString'"],
+      [['set-field', '--topic=t', '--field=foo', '--value=x'], "set-field: unknown topic field 'foo'"],
+      [['set-field', '--topic=t', '--field=__proto__', '--value=x'], "set-field: unknown topic field '__proto__'"],
+      [['set-field', '--topic=t', '--field=constructor', '--value=x'], "set-field: unknown topic field 'constructor'"],
+      [['set-field', '--topic=t', '--field=prototype', '--value=x'], "set-field: unknown topic field 'prototype'"],
+      [['set-field', '--topic=t', '--field=a\nb', '--value=x'], "set-field: unknown topic field 'a\\nb'"],
+    ]
+    for (const [args, message] of cases) {
+      test(JSON.stringify(args), () => {
+        seedTopic()
+        const r = expectExit(EXIT_USAGE, args)
+        assert.equal(r.stderr, message + '\n')
+        assertOneLineError(r.stderr)
+      })
+    }
+  })
+
+  describe('read-only fields', () => {
+    for (const field of ['createdAt', 'updatedAt']) {
+      test(`set-field --field=${field} → exit 2 "not writable"`, () => {
+        seedTopic()
+        const r = expectExit(EXIT_USAGE, ['set-field', '--topic=t', `--field=${field}`, '--value=x'])
+        assert.equal(r.stderr, `set-field: field '${field}' is not writable\n`)
+      })
+    }
+    for (const field of ['phase', 'status']) {
+      test(`set-field --field=${field} keeps the reserved message`, () => {
+        seedTopic()
+        const r = expectExit(EXIT_USAGE, ['set-field', '--topic=t', `--field=${field}`, '--value=x'])
+        assert.equal(r.stderr, `set-field: field '${field}' is reserved for update-state\n`)
+      })
+    }
+  })
+
+  describe('every table field is readable', () => {
+    for (const field of READ_FIELDS) {
+      test(`read --field=${field} → exit 0`, () => {
+        seedTopic()
+        const r = runRaw('read', '--topic=t', `--field=${field}`)
+        assert.equal(r.status, 0, r.stderr)
+      })
+    }
+    for (const field of ['refDoc', 'baseBranch', 'reviewBaseline']) {
+      test(`unset ${field} → empty line, exit 0`, () => {
+        seedTopic()
+        assert.equal(runOk('read', '--topic=t', `--field=${field}`).stdout, '\n')
+      })
+    }
+  })
+
+  describe('every writable field accepts a write', () => {
+    for (const [field, value] of Object.entries(WRITE_VALUES)) {
+      test(`set-field --field=${field} --value=${value} → exit 0, stored`, () => {
+        seedTopic()
+        runOk('set-field', '--topic=t', `--field=${field}`, `--value=${value}`)
+        assert.equal(readCtx().topics.t[field], value)
+        assert.equal(runOk('read', '--topic=t', `--field=${field}`).stdout, value + '\n')
+      })
+    }
+  })
+
+  describe('field checks run before reading the state file', () => {
+    const cases = [
+      [['read', '--topic=t', '--field=foo'], /^read: unknown topic field 'foo'/],
+      [['set-field', '--topic=t', '--field=foo', '--value=x'], /^set-field: unknown topic field 'foo'/],
+      [['set-field', '--topic=t', '--field=createdAt', '--value=x'], /^set-field: field 'createdAt' is not writable/],
+    ]
+    for (const [args, stderr] of cases) {
+      test(`${args.join(' ')} on a corrupted state file`, () => {
+        writeFileSync(CTX_PATH, '{broken', 'utf8')
+        expectExit(EXIT_USAGE, args, { stderr })
+      })
+    }
+  })
+})
