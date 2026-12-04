@@ -474,3 +474,69 @@ describe('read checks every input before reading the state file', () => {
     })
   }
 })
+
+describe('non-object topic entries (spec §3.5)', () => {
+  // CTX_PATH는 테스트마다 바뀌므로 테스트 안에서 부른다.
+  const notObject = (name) => `dev-context: topic '${name}' in ${CTX_PATH} is not an object\n`
+  const lookupCases = [
+    ['read', TOPIC_COMMANDS.read('bad')],
+    ['set-field', TOPIC_COMMANDS['set-field']('bad')],
+    ['update-state', TOPIC_COMMANDS['update-state']('bad')],
+    ['force-state', TOPIC_COMMANDS['force-state']('bad')],
+  ]
+
+  for (const [label, args] of lookupCases) {
+    test(`${label} on a string entry → exit 1, one-line error, file unchanged`, () => {
+      seedTopic('t', { topics: { bad: 'x' } })
+      const r = expectExit(EXIT_ERROR, args)
+      assert.equal(r.stderr, notObject('bad'))
+    })
+  }
+
+  test('remove-topic on a string entry → exit 0, key deleted', () => {
+    seedTopic('t', { topics: { bad: 'x' } })
+    runOk('remove-topic', '--topic=bad')
+    assert.equal(Object.hasOwn(readCtx().topics, 'bad'), false)
+  })
+
+  test('other topic and global field commands are unaffected by a string entry', () => {
+    seedTopic('t', { topics: { bad: 'x' } })
+    assert.equal(runOk('read', '--topic=t', '--field=phase').stdout, 'spec\n')
+    assert.equal(runOk('read', '--field=current_topic').stdout, 't\n')
+    runOk('set-field', '--field=config.a.b', '--value=x')
+    runOk('set-field', '--topic=t', '--field=plan', '--value=null')
+    runOk('update-state', '--topic=t', '--phase=spec', '--status=reviewing')
+    const ctx = readCtx()
+    assert.equal(ctx.config.a.b, 'x')
+    assert.equal(ctx.topics.t.status, 'reviewing')
+    assert.equal(ctx.topics.bad, 'x')
+  })
+
+  test('input errors still exit 2 before the entry type is checked', () => {
+    seedTopic('t', { topics: { bad: 'x' } })
+    expectExit(EXIT_USAGE, ['read', '--topic=bad'])
+    expectExit(EXIT_USAGE, ['update-state', '--topic=bad', '--phase=spec'])
+  })
+
+  for (const [label, raw] of [['null', null], ['false', false], ['0', 0], ['empty string', ''], ['array', []], ['number', 42]]) {
+    test(`${label} entry: register-topic exit 3 (kept), read exit 1 "not an object"`, () => {
+      seedTopic('t', { topics: { bad: raw } })
+      expectExit(EXIT_RULE, TOPIC_COMMANDS['register-topic']('bad'))
+      const ctx = readCtx()
+      assert.ok(Object.hasOwn(ctx.topics, 'bad'))
+      assert.deepEqual(ctx.topics.bad, raw)
+      const r = expectExit(EXIT_ERROR, TOPIC_COMMANDS.read('bad'))
+      assert.equal(r.stderr, notObject('bad'))
+    })
+  }
+
+  test('currentTask migration skips an array entry and migrates the object entry', () => {
+    seedTopic('t', { topics: { arr: ['a'], legacy: { phase: 'impl', status: 'in-progress', currentTask: 'S2' } } })
+    assert.equal(runOk('read', '--topic=legacy', '--field=currentStory').stdout, 'S2\n')
+    runOk('set-field', '--field=config.a.b', '--value=x')
+    const ctx = readCtx()
+    assert.deepEqual(ctx.topics.arr, ['a'])
+    assert.equal(ctx.topics.legacy.currentStory, 'S2')
+    assert.equal(Object.hasOwn(ctx.topics.legacy, 'currentTask'), false)
+  })
+})

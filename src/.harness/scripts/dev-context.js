@@ -82,7 +82,7 @@ function readContext() {
   // 두 필드 동시 존재 시 no-op으로 currentTask를 보존 (수동 정리 대상으로 남긴다).
   for (const topicName of Object.keys(ctx.topics)) {
     const t = ctx.topics[topicName]
-    if (!t || typeof t !== 'object') continue
+    if (!isPlainObject(t)) continue  // 객체가 아닌 항목(배열 포함)은 그대로 둔다
     const hasOld = Object.hasOwn(t, 'currentTask')
     const hasNew = Object.hasOwn(t, 'currentStory')
     if (hasOld && !hasNew) {
@@ -193,10 +193,12 @@ function requireValidTopicName(label, topic) {
   }
 }
 
-// 토픽 항목을 own key로만 찾는다. 없거나 값이 비어 있으면 규칙 거부(exit 3).
+// 토픽 항목을 own key로만 찾는다. 키가 없으면 규칙 거부(exit 3),
+// 값이 일반 객체가 아니면 손상 항목으로 오류(exit 1, spec §3.5).
 function findTopic(label, ctx, topic) {
-  const t = Object.hasOwn(ctx.topics, topic) ? ctx.topics[topic] : undefined
-  if (!t) fail(EXIT_RULE, `${label}: topic '${topic}' not found`)
+  if (!Object.hasOwn(ctx.topics, topic)) fail(EXIT_RULE, `${label}: topic '${topic}' not found`)
+  const t = ctx.topics[topic]
+  if (!isPlainObject(t)) fail(EXIT_ERROR, `dev-context: topic '${topic}' in ${DEV_CONTEXT_PATH} is not an object`)
   return t
 }
 
