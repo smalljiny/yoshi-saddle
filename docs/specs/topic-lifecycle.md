@@ -95,9 +95,45 @@
 - `set-field --topic=<n> --field=<f> --value=<v>` — 단일 필드 업데이트 (`phase`/`status` 보호됨). `--field=current_topic`은 `--topic` 없이 사용. `--field=config.<ns>.<key>`(깊이 2 고정) 경로는 전역 config 필드로 처리되며 config 경로에서만 타입 추론(`true`/`false` → boolean, 정수 리터럴 → number, 그 외 → string) 적용
 - `remove-topic --topic=<n>` — 토픽 제거, `current_topic` 자동 전환
 - `read --topic=<n> --field=<f>` / `read --field=current_topic` / `read --field=config.<ns>.<key>` — 필드 값 stdout 출력. config 경로는 `Object.hasOwn` 가드로 상속 속성을 제외하고 own property만 조회
-- `force-state --topic=<n> --phase=<p> --status=<s>` — 관리자 전용 강제 전환. `VALID_TRANSITIONS`를 우회하여 알려진 상태로 직접 전환. **역방향 복구(예: plan:confirmed → plan:reviewing)** 가 주 용도이며 플래그 없이 사용 가능. 순방향 점프는 `--allow-unsafe-force` 플래그 필요. 항상 stderr에 경고 출력. `__proto__`·`constructor`·`prototype` 토픽 이름과 알 수 없는 상태 값은 거부.
+- `force-state --topic=<n> --phase=<p> --status=<s>` — 관리자 전용 강제 전환. `VALID_TRANSITIONS`를 우회하여 알려진 상태로 직접 전환. **역방향 복구(예: plan:confirmed → plan:reviewing)** 가 주 용도이며 플래그 없이 사용 가능. 순방향 점프는 `--allow-unsafe-force` 플래그 필요. 항상 stderr에 경고 출력. 알 수 없는 상태 값은 거부.
 
 쓰기는 원자적 (tmp → rename), 부모 디렉토리 자동 생성. `DEV_CONTEXT_PATH` 환경변수로 경로 오버라이드 가능 (테스트 격리용).
+
+#### 입력 검증
+
+입력 검사는 모두 상태 파일을 읽기 전에 한다. 새 거부 메시지는 stderr 한 줄이며, 입력 값은 JSON 이스케이프해 넣는다.
+
+- **값 없는 옵션**: `--topic`·`--field`·`--value`·`--spec`·`--phase`·`--status`를 `=` 없이 주면 `<subcommand>: --<option> requires a value`. 옵션 값은 줄바꿈을 포함해 그대로 파싱한다.
+- **토픽 이름 규칙**: `^[A-Za-z0-9_-]+$`, 선행 `-` 금지, `null`·`__proto__`·`constructor`·`prototype` 금지. `--topic`을 받는 모든 서브커맨드와 `set-field --field=current_topic`의 값(`null` 제외)에 적용한다. 토픽 조회는 `Object.hasOwn`으로 한다.
+- **토픽 필드 표**: `read --topic`·`set-field --topic`은 아래 12개 필드만 받는다. 그 밖의 필드는 `unknown topic field`로 거부한다. 표에 있지만 저장되지 않은 필드를 읽으면 빈 줄을 출력한다.
+
+| 필드 | `set-field` 쓰기 | 쓰기 값 규칙 (`null`은 항상 허용, JSON null 저장) |
+|---|---|---|
+| `phase`, `status` | 불가 (`reserved for update-state`) | — |
+| `createdAt`, `updatedAt` | 불가 (`is not writable`) | — |
+| `spec`, `plan`, `specReview`, `planReview`, `refDoc` | 가능 | `validate-path.js`의 `resolveSafePath`가 받는 저장소 안 상대 경로 |
+| `currentStory` | 가능 | `^[A-Za-z0-9._-]+$` |
+| `reviewBaseline` | 가능 | 빈 문자열 또는 `^(spec\|plan)-review-\d{12}\.md$` |
+| `baseBranch` | 가능 | `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$` |
+
+값 규칙은 쓰기에만 적용한다. 규칙 전에 저장된 값은 `read`로 그대로 읽힌다. `register-topic --spec`은 같은 경로 규칙을 따르고, 빈 값과 `null`은 거부한다. 위반은 `<subcommand>: invalid value for <field>: <사유>`로 끝난다.
+
+#### 손상된 파일
+
+- 파싱 실패, 최상위 값이 객체가 아님, 읽기 실패: `dev-context: cannot parse <path>: <원인>` (exit 1). 파일이 없으면 기본값으로 시작한다.
+- 쓰기 실패: `dev-context: cannot write <path>: <원인>` (exit 1). 남은 임시 파일은 지운다.
+- 대상 토픽 값이 객체가 아님: `read --topic`·`set-field --topic`·`update-state`·`force-state`는 `dev-context: topic '<name>' in <path> is not an object` (exit 1). `register-topic`은 같은 이름이 있으면 값과 무관하게 exit 3, `remove-topic`은 키를 지운다. 다른 토픽과 전역 필드 명령은 영향이 없다.
+
+#### 종료 코드
+
+| 코드 | 의미 | 해당 경로 |
+|---|---|---|
+| 0 | 성공 | — |
+| 1 | 오류 | 상태 파일 파싱·읽기·쓰기 실패, 대상 토픽 값이 객체가 아님 |
+| 2 | 사용법·입력 오류 | 인자 누락, 값 없는 옵션, 알 수 없는 서브커맨드, 이름 규칙 위반, 필드 표 밖 필드, 값 규칙 위반, config 경로·값 오류, 전역 필드에 `--topic` 사용, 보호·읽기 전용 필드 쓰기 |
+| 3 | 규칙 거부 | 허용되지 않는 상태 전이, 이미 있는 토픽 등록, 없는 토픽, 알 수 없는 상태로 `force-state`, 플래그 없는 순방향 `force-state` |
+
+호출자는 0과 0이 아닌 값만 구분해도 된다.
 
 전역 `config` 섹션 스키마와 첫 키 `config.dev_impl.auto_start`의 사용 계약은 `dev-context-config.md` 참조.
 
@@ -134,7 +170,8 @@
 
 - 토픽은 `/flow-spec` 이전에 등록 불가 — `register-topic`은 spec 초안 저장 직후 호출
 - `phase`/`status` 직접 수정 불가 — `update-state` 전용 (역방향 복구에는 `force-state` 사용)
-- 허용되지 않은 상태 전환 시 non-zero exit, 허용 전환 목록 stderr 출력
+- 허용되지 않은 상태 전환 시 exit 3, 허용 전환 목록 stderr 출력
+- 토픽 이름·필드·값은 `dev-context.js`가 검사한다 — 호출자가 규칙 밖 값을 쓰면 exit 2로 거부되고 파일은 바뀌지 않는다
 - `force-state` 순방향 점프는 `--allow-unsafe-force` 플래그 필요 — 워크플로우 게이트를 우회하지 않기 위해
 - `/flow-done`은 `pr:created` 상태에서만 실행 가능 — `remove-topic`으로 토픽 제거
 - `docs/specs/` 참조 문서만 git-tracked; `docs/_local/`은 git-ignored
