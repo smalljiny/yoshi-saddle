@@ -37,7 +37,7 @@ origin remote이 없습니다. git remote add origin <url> 로 먼저 추가하�
 ## BASE_CHECK_FAILED
 
 ```text
-  ⚠ {pull_remote}/{base_branch} 확인 실패. main을 기본값으로 제안합니다. Step 8에서 수정 가능합니다.
+  ⚠ {pull_remote}/{base_branch} 확인 실패. baseBranch를 미설정으로 둡니다. Step 8에서 입력하세요.
 ```
 
 ## UNSET_VALUE
@@ -95,4 +95,10 @@ origin remote이 없습니다. git remote add origin <url> 로 먼저 추가하�
   branchPattern: {branch_pattern}
 
 이제 /flow-pr, /flow-docs, /flow-review가 이 값을 사용합니다.
+```
+
+## BASE_REQUIRED
+
+```text
+baseBranch가 설정되지 않았습니다. baseBranch=<branch> 형식으로 입력하세요.
 ```
