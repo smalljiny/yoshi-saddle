@@ -138,3 +138,9 @@ Done.
 
 Next: create the PR with /flow-pr.
 ```
+
+## BASE_NOT_CONFIGURED
+
+```text
+The base branch is not configured. Set config.git.baseBranch with /flow-setup git, then run this again.
+```

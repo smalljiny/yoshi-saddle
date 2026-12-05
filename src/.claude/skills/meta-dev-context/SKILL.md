@@ -1,5 +1,5 @@
 ---
-version: 8
+version: 10
 name: meta-dev-context
 description: Shared contract for reading and writing dev-context.json via the dev-context.js CLI. Load this skill whenever a command needs to inspect or mutate topic lifecycle state.
 origin: harness
@@ -86,6 +86,32 @@ node .harness/scripts/dev-context.js read --field=current_topic
 
 > `--field=current_topic` must NOT be combined with `--topic`.
 
+### `resolve-base`
+
+Decide a topic's base branch and print it on one line. Callers use this instead of reading `config.git.baseBranch` or the topic's `baseBranch` directly. It never runs git.
+
+```bash
+node .harness/scripts/dev-context.js resolve-base [--topic=<name>] [--explicit=<branch>] [--pin]
+```
+
+Decision order: the topic's recorded `baseBranch` → `--explicit` → `config.git.baseBranch`. An empty string or `null` counts as absent. There is no default branch.
+
+- `--pin` and `--explicit` require `--topic`. `--pin` takes no value.
+- `--explicit` must pass the Branch Name Rule.
+- With `--pin`, the decided value is written to the topic's `baseBranch` only when the topic has no recorded value (same write path as `set-field`). The file is re-read before the write; if a value was recorded in between, it is kept and printed instead. Without `--pin`, the state file is never written.
+
+| Case | stdout | stderr | Exit |
+|---|---|---|---|
+| Argument error: `--pin`/`--explicit` without `--topic`, `--pin=<value>`, empty `--explicit`, Topic Name Rule or Branch Name Rule violation (checked before the state file is read) | — | one line | `2` |
+| Topic not registered, or `--topic` given and the state file is missing | — | `resolve-base: topic not found: <topic>` | `3` |
+| Recorded value (valid) differs from `--explicit` | — | `resolve-base: explicit base <b> conflicts with recorded <r>` | `3` |
+| Nothing decided | — | `resolve-base: base branch not configured` | `3` |
+| Recorded value or decided value breaks the Branch Name Rule (a broken record is reported before the `--explicit` conflict check) | — | `resolve-base: invalid baseBranch in <topic\|config>: <value>` | `2` |
+| State file cannot be parsed, the topic entry is not an object, or the `--pin` write fails | — | one line | `1` |
+| Success | the branch | — | `0` |
+
+Callers handle the result the same way: exit 0 → use stdout; stderr exactly `resolve-base: base branch not configured` → show the skill's "not configured" message and stop; any other non-zero → show stderr and stop.
+
 ### `set-field` (global variant)
 
 `set-field` also supports setting the global `current_topic` field without `--topic` (parallel to `read`):
@@ -128,18 +154,20 @@ Every subcommand that takes `--topic` applies this rule before reading the state
 | `spec`, `plan`, `specReview`, `planReview`, `refDoc` | yes | yes | Repo-relative path accepted by `resolveSafePath` in `validate-path.js`: no absolute path, no `..`, no leading `-`, only `[A-Za-z0-9_./-]` |
 | `currentStory` | yes | yes | `^[A-Za-z0-9._-]+$` |
 | `reviewBaseline` | yes | yes | empty string, or `^(spec\|plan)-review-\d{12}\.md$` |
-| `baseBranch` | yes | yes | `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$` |
+| `baseBranch` | yes | yes | Branch Name Rule |
 
 A rejected value exits 2 with `<subcommand>: invalid value for <field>: <reason>` and leaves the file unchanged.
+
+**Branch Name Rule** — the value is a string, matches `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$`, does not contain `..`, and is not `null`, `true`, `false`, or an integer string (`^-?\d+$`). The same rule applies to `set-field --field=config.git.baseBranch` (checked before the state file is read; the literal `null` is rejected there) and to `resolve-base`.
 
 ## Exit Codes
 
 | Code | Meaning | Cases |
 |---|---|---|
 | `0` | Success | — |
-| `1` | Error | State file cannot be parsed or its top-level value is not an object; the targeted topic entry is not an object; the file cannot be read or written |
-| `2` | Usage or input error | Missing argument or an option given without a value; unknown subcommand; Topic Name Rule violation; field outside the Topic Field Table; value rule violation; malformed config path; invalid config array value; `--topic` combined with a global field; write to a protected or read-only field |
-| `3` | Rule rejection | Transition not allowed; registering a topic that already exists; topic not found; `force-state` to an unknown state, or a forward `force-state` without its flag |
+| `1` | Error | State file cannot be parsed or its top-level value is not an object; the targeted topic entry is not an object; the file cannot be read or written (including the `resolve-base --pin` write) |
+| `2` | Usage or input error | Missing argument or an option given without a value; unknown subcommand; Topic Name Rule violation; field outside the Topic Field Table; value rule violation; malformed config path; invalid config array value; `--topic` combined with a global field; write to a protected or read-only field; `resolve-base` argument error or a decided value that breaks the Branch Name Rule |
+| `3` | Rule rejection | Transition not allowed; registering a topic that already exists; topic not found; `force-state` to an unknown state, or a forward `force-state` without its flag; `resolve-base` conflict between the record and `--explicit`, or base branch not configured |
 
 Input errors (exit 2) are detected before the state file is read. Messages for the input, name, field, value, and corrupted-file checks are one line on stderr; the usage, transition, and `force-state` messages keep their earlier multi-line text. Callers may keep treating any non-zero exit as failure; the codes only add detail.
 
@@ -198,7 +226,21 @@ Then check `$PHASE:$STATUS` against the required state. If it does not match, ha
 | Step | Call |
 |------|------|
 | Gate check | `read --topic=<name> --field=phase` + `read --topic=<name> --field=status` → must be `impl:in-progress` |
+| Before the transition | `resolve-base --topic=<name> --pin` |
 | On start | `update-state --topic=<name> --phase=review --status=in-progress` |
+
+### `/flow-docs`, `/flow-pr`
+
+| Step | Call |
+|------|------|
+| `/flow-docs` Step 3 (before collecting the diff) and `/flow-pr` Step 3 (Read config) | `resolve-base --topic=<name> --pin` |
+
+### `/flow-worktree` (worktree provisioning and teardown)
+
+| Step | Call |
+|------|------|
+| Provisioning, before creating the worktree (against the main state file) | `resolve-base --topic=<name> [--explicit=<base>]`, then, when creating a new worktree, after the branch existence check `resolve-base --topic=<name> --pin --explicit=<value>` |
+| Teardown merge check (against the main state file) | `resolve-base --topic=<name>` (no `--pin`) |
 
 ### `/flow-verify`
 

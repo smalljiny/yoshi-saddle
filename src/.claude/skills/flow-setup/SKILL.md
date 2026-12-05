@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 name: flow-setup
 description: Configure project-level settings in dev-context.json. Subcommand `git` auto-detects git remotes and saves config.git.* fields used by /flow-pr, /flow-docs, and /flow-review.
 origin: harness
@@ -74,7 +74,7 @@ If the cached ref is present, use it. Otherwise try the network (may be slow on 
 LC_ALL=C git remote show <pullRemote> 2>/dev/null | grep "HEAD branch" | sed 's/.*HEAD branch: //'
 ```
 
-If either command succeeds and returns a non-empty value, use it as the proposed `baseBranch`. Otherwise propose `main`.
+If either command succeeds and returns a non-empty value, use it as the proposed `baseBranch`. Otherwise leave the proposed `baseBranch` unset (do not substitute a default).
 
 ### 5. Propose branchPattern
 
@@ -88,15 +88,16 @@ Before presenting to the user, validate each value:
 - Must match `^[a-zA-Z0-9_.-]+$` and must not start with `-`
 - Must be reachable: `git remote get-url <remote>` must exit 0
 
-**Branch name** (`baseBranch`):
+**Branch name** (`baseBranch`) — skip these checks when the proposed `baseBranch` is unset:
 - Must match `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$` (leading `-` rejected)
 - Must NOT contain `..` (path traversal) — reject before any git command
+- Must NOT be exactly `null`, `true`, `false`, or an integer string (`^-?\d+$`) — the same branch name rule that `dev-context.js set-field` and `resolve-base` apply
 - Must exist on the remote: `git rev-parse --quiet --verify refs/remotes/<pullRemote>/<baseBranch>` must exit 0
 - If the ref is not cached locally, fetch first:
   ```bash
   git fetch <pullRemote> <baseBranch> --no-tags 2>/dev/null
   ```
-  If fetch fails (e.g. network unavailable), warn and fall back to `main` with a note: output {{msg:BASE_CHECK_FAILED}} (`{pull_remote}`, `{base_branch}`: the values checked).
+  If the fetch fails (e.g. network unavailable) or the ref still does not verify, for a detected value output {{msg:BASE_CHECK_FAILED}} (`{pull_remote}`, `{base_branch}`: the values checked) and leave the proposed `baseBranch` unset. For a value the user enters in Step 8, either failure is a validation failure.
 
 **branchPattern** (regex string):
 - Must not be empty
@@ -126,9 +127,10 @@ If all four are empty, skip this step and go directly to Step 8.
 
 ### 8. Present and confirm
 
-Show the proposed values and ask for confirmation with {{msg:DETECTED_CONFIRM}} as a plain-text question (`{push_remote}`, `{pull_remote}`, `{base_branch}`, `{branch_pattern}`: the proposed values). Answer-required ID: `DETECTED_CONFIRM`. Apply the answer-required check; if it stops, do not save any `config.git` value.
+Show the proposed values and ask for confirmation with {{msg:DETECTED_CONFIRM}} as a plain-text question (`{push_remote}`, `{pull_remote}`, `{base_branch}`, `{branch_pattern}`: the proposed values; when the proposed `baseBranch` is unset, `{base_branch}` is the `UNSET_VALUE` message). Answer-required IDs: `DETECTED_CONFIRM`, and `UNSET_VALUE` when the proposed `baseBranch` is unset. Apply the answer-required check; if it stops, do not save any `config.git` value.
 
-- `y`: save all four values (proceed to Step 9)
+- `y` while the proposed `baseBranch` is unset: do not save. Output {{msg:BASE_REQUIRED}}, then ask the same question again.
+- `y` while the proposed `baseBranch` is set: save all four values (proceed to Step 9)
 - `n`: stop without changes
 - `<field>=<value>` input: update that field in the proposed set, re-validate, re-display. Repeat until `y` or `n`.
 

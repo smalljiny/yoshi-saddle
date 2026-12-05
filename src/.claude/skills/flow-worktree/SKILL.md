@@ -1,5 +1,5 @@
 ---
-version: 12
+version: 13
 name: flow-worktree
 description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session (start), or sync-back documents and remove the worktree (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, session close before removal, completion gate, and main dev-context reconciliation.
 origin: harness
@@ -17,7 +17,7 @@ user-invocable: true
 ```
 /flow-worktree <topic>                        (start) 프로비저닝 + 호출 workspace 그룹의 새 workspace 에 세션 기동
 /flow-worktree <topic> --surface <ref>        start — 기존 surface(예: surface:71)에 기동
-/flow-worktree <topic> --base <branch>        start — worktree base 브랜치(생략 시 config.git.baseBranch, 없으면 develop)
+/flow-worktree <topic> --base <branch>        start — worktree base 브랜치(토픽 기록 → --base → config.git.baseBranch 순서, 모두 없으면 정지)
 
 /flow-worktree teardown <topic>               문서 sync-back + worktree 제거 + main dev-context 정합화
 /flow-worktree teardown <topic> --delete-branch   + 머지된 feature/<topic> 브랜치 삭제
@@ -218,20 +218,22 @@ worktree 디렉토리(`$WT`)가 없으면 {{msg:WT_MISSING}}을 출력하고 중
 
 ### T3. 브랜치 머지 확인
 
-`feature/<topic>` 가 base 에 머지됐는지 확인한다. base 는 main 상태 파일의 `config.git.baseBranch` 값이고, 읽기가 실패하거나 출력이 비면 develop 이다. remote 반영을 위해 먼저 fetch 한다:
+`feature/<topic>` 가 base 에 머지됐는지 확인한다. base 는 main 상태 파일을 대상으로 한 `resolve-base --topic=<topic>`(고정 없음)의 출력이다(토픽 기록 → `config.git.baseBranch`, 기본값 없음). remote 반영을 위해 먼저 fetch 한다:
 
 이 블록은 T1 과 다른 Bash 호출에서 실행되므로 첫 줄에서 `MAIN` 을 다시 정한다:
 
 ```bash
 MAIN="$(git rev-parse --show-toplevel)"
-BASE="$(DEV_CONTEXT_PATH="$MAIN/docs/_local/dev-context.json" node "$MAIN/.harness/scripts/dev-context.js" read --field=config.git.baseBranch 2>/dev/null || true)"
-[ -n "$BASE" ] || BASE="develop"
-case "$BASE" in
-  -*|*[!A-Za-z0-9._/-]*) BASE_OK="" ;;
-  *) BASE_OK=1 ;;
-esac
-if [ -z "$BASE_OK" ]; then
-  printf 'BASE_INVALID=%s\n' "$BASE"
+ERR="$(mktemp)"
+if BASE="$(DEV_CONTEXT_PATH="$MAIN/docs/_local/dev-context.json" node "$MAIN/.harness/scripts/dev-context.js" resolve-base --topic=<topic> 2>"$ERR")"; then RB_RC=0; else RB_RC=$?; fi
+RB_MSG="$(head -n 1 "$ERR")"
+rm -f "$ERR"
+if [ "$RB_RC" -ne 0 ]; then
+  if [ "$RB_MSG" = "resolve-base: base branch not configured" ]; then
+    printf 'BASE_UNSET=1\n'
+  else
+    printf 'BASE_ERROR=%s (exit %s)\n' "$RB_MSG" "$RB_RC"
+  fi
 else
   git -C "$MAIN" fetch --quiet origin "$BASE" 2>/dev/null || true
   if git -C "$MAIN" merge-base --is-ancestor "feature/<topic>" "origin/$BASE" 2>/dev/null \
@@ -244,7 +246,10 @@ else
 fi
 ```
 
-출력에 `BASE_INVALID=` 줄이 있으면 base 값이 `^[A-Za-z0-9._/-]+$` 에 맞지 않거나 `-` 로 시작하는 것이다. 이때 git 명령은 실행되지 않았다. T4 전에 중단하고, 그 이유와 `config.git.baseBranch` 를 고친 뒤 다시 실행하라는 안내를 대화 언어로 알린다. 그 밖에는 출력의 `BASE`·`MERGED` 값을 이후 단계에 쓴다.
+`resolve-base` 가 0 이 아닌 코드로 끝나면 git 명령은 실행되지 않는다. 출력에 따라 처리한다:
+- `BASE_UNSET=` 줄: {{msg:BASE_NOT_CONFIGURED}}를 출력하고 T4 전에 중단한다.
+- `BASE_ERROR=` 줄: 그 값(`resolve-base` 의 stderr 첫 줄과 종료 코드, 예: `topic not found`·규칙 위반)을 보여 주고 T4 전에 중단한다.
+- 그 밖에는 출력의 `BASE`·`MERGED` 값을 이후 단계에 쓴다.
 
 이 단계는 경고를 출력하지 않는다. 미머지(`MERGED` 비어 있음)여도 worktree 제거는 진행(브랜치가 커밋을 보존)하되 브랜치는 삭제하지 않는다. 미머지 경고는 T4 의 마지막 `teardown.sh` 실행이 종료 코드 0 으로 끝난 뒤 T5 처음에 출력한다 — T4 가 제거를 거부하는 실행에서 제거를 예고하는 경고가 먼저 나오지 않게 한다.
 
