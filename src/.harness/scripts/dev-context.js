@@ -43,7 +43,20 @@ const currentStoryRule = patternRule(/^[A-Za-z0-9._-]+$/)
 // review-guard-lib.js의 PUBLISHED_NAME_RE와 같은 형식이다. 한쪽을 바꾸면 다른 쪽도 맞춘다.
 const reviewBaselineNameRule = patternRule(/^(spec|plan)-review-\d{12}\.md$/, "'' or ")
 const reviewBaselineRule = (value) => (value === '' ? null : reviewBaselineNameRule(value))
-const baseBranchRule = patternRule(/^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$/)
+// 브랜치 이름 규칙(spec §3.2). 토픽 baseBranch·config.git.baseBranch의 set-field와 resolve-base가 함께 쓴다.
+// set-field가 다른 JSON 타입으로 저장하는 문자열(null·true·false·정수)은 다시 읽으면 같은 문자열이 아니므로 거부한다.
+const branchNamePatternRule = patternRule(/^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$/)
+const BRANCH_NAME_RESERVED_RE = /^(null|true|false|-?\d+)$/
+function branchNameRule(value) {
+  if (typeof value !== 'string') return `'${quoteForMessage(String(value))}' is not a string`
+  const patternReason = branchNamePatternRule(value)
+  if (patternReason !== null) return patternReason
+  if (value.includes('..')) return `'${quoteForMessage(value)}' must not contain '..'`
+  if (BRANCH_NAME_RESERVED_RE.test(value)) {
+    return `'${quoteForMessage(value)}' is reserved (null, true, false, or an integer)`
+  }
+  return null
+}
 
 // 토픽 필드 표(spec §3.3). 표의 모든 필드는 읽을 수 있다. Map이라 조회가 상속 속성에 걸리지 않는다.
 // write: set-field로 쓸 수 있는지. reservedFor: 전용 서브커맨드로만 바꾸는 필드.
@@ -60,7 +73,7 @@ const TOPIC_FIELDS = new Map([
   ['refDoc', { write: true, validate: pathRule }],
   ['currentStory', { write: true, validate: currentStoryRule }],
   ['reviewBaseline', { write: true, validate: reviewBaselineRule }],
-  ['baseBranch', { write: true, validate: baseBranchRule }],
+  ['baseBranch', { write: true, validate: branchNameRule }],
 ])
 
 // 프로토타입 오염 방지: config 경로 세그먼트에 예약 키 금지
@@ -361,6 +374,11 @@ switch (subcommand) {
       if (topic) fail(EXIT_USAGE, 'set-field: config.* is a global field and cannot be used with --topic')
       const parsed = parseConfigPath(field)
       if (!parsed.ok) fail(EXIT_USAGE, `set-field: ${parsed.reason}`)
+      // 기준 브랜치는 타입 변환 전 원문을 브랜치 이름 규칙으로 검사한다(상태 파일을 읽기 전).
+      if (field === 'config.git.baseBranch') {
+        const reason = branchNameRule(value)
+        if (reason !== null) fail(EXIT_USAGE, `set-field: invalid value for ${field}: ${reason}`)
+      }
       const ctx = readContext()
       if (!isPlainObject(ctx.config[parsed.ns])) {
         ctx.config[parsed.ns] = {}
