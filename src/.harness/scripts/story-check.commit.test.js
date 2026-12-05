@@ -401,6 +401,25 @@ describe('precommit and postcommit', () => {
     })
   }
 
+  test('report and retest runs both without command → retest-incomplete', () => {
+    addFoo()
+    const path = `${REPORTS_DIR}/S2.json`
+    write(root, path, JSON.stringify({ ...readJson(root, path), testRuns: [{ exitCode: 0, summary: 'x' }] }))
+    patchFinal({ retestNeeded: true, retestRuns: [{ exitCode: 0, summary: 'x' }] })
+    assert.deepEqual(codes(precommit(root).out), ['retest-incomplete'])
+  })
+
+  for (const retestNeeded of [undefined, 'true', 1]) {
+    test(`final.json retestNeeded ${JSON.stringify(retestNeeded)} → malformed, exits non-zero`, () => {
+      addFoo()
+      patchFinal({ retestNeeded })
+      const { code, out } = precommit(root)
+      assert.notEqual(code, 0)
+      assert.match(out.error, /final\.json is malformed/)
+      assert.equal(exists(root, rec('precommit')), false)
+    })
+  }
+
   test('retest needed and every report command passed → precommit passes', () => {
     addFoo()
     withReportRun()

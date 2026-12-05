@@ -322,7 +322,7 @@ describe('verify', () => {
       { command: 'node --test a', exitCode: 0, summary: 'pass 1' },
     ] }))
     const { out } = verify(root, 'S2')
-    assert.deepEqual(out.problems, [{ code: 'test-run-failed', detail: 'node --test a exited 1' }])
+    assert.deepEqual(out.problems, [{ code: 'test-run-failed', detail: '"node --test a" exited 1' }])
   })
 
   // 재시험이 셸로 다시 실행하므로 명령 형식은 스크립트가 결정론적으로 막는다

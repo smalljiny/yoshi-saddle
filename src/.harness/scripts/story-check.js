@@ -141,7 +141,7 @@ function testRunProblems(report, type) {
   }
   if (report.result === 'complete') {
     problems.push(...runs.filter(t => t.exitCode !== 0)
-      .map(t => ({ code: 'test-run-failed', detail: `${t.command} exited ${t.exitCode}` })))
+      .map(t => ({ code: 'test-run-failed', detail: `${JSON.stringify(t.command)} exited ${t.exitCode}` })))
   }
   if (NEEDS_TEST_RUN.has(type) && !runs.some(t => t.exitCode === 0)) {
     problems.push({ code: 'no-test-run', detail: `${type} Story needs a test run with exitCode 0` })
@@ -203,7 +203,8 @@ function loadVerified(root, topicDir, storyId, baseline) {
 // final.json을 읽는다. 형식이 깨졌거나 기준선과 다른 시도의 기록이면 CheckError
 function loadFinal(root, topicDir, storyId, baseline) {
   const final = readRecord(root, topicDir, storyId, 'final')
-  if (final.attempt !== baseline.attempt || !Array.isArray(final.finalFiles) || !isPlainObject(final.hashes)) {
+  if (final.attempt !== baseline.attempt || !Array.isArray(final.finalFiles) || !isPlainObject(final.hashes)
+    || typeof final.retestNeeded !== 'boolean') {
     throw new CheckError(`${recordPath(topicDir, storyId, 'final')} is malformed; run finalize again`)
   }
   return final
@@ -348,7 +349,8 @@ function recordProblems(root, topicDir, storyId, final) {
       ? report.value.testRuns.map(t => own(t, 'command')) : null
     const runs = Array.isArray(final.retestRuns) ? final.retestRuns : null
     const same = expected !== null && runs !== null && runs.length === expected.length
-      && runs.every((r, i) => isPlainObject(r) && r.command === expected[i] && r.exitCode === 0)
+      && runs.every((r, i) => isPlainObject(r) && typeof expected[i] === 'string' && r.command === expected[i]
+        && r.exitCode === 0)
     if (!same) problems.push({ code: 'retest-incomplete', detail: 'retestRuns do not show every report test command passing' })
   }
   if (!Array.isArray(final.criteria)) problems.push({ code: 'criteria-missing', detail: 'criteria not recorded' })
