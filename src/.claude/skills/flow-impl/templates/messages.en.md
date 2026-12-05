@@ -348,3 +348,75 @@ Mismatched: {paths}
 The commit call ended without a result marker. Current HEAD: {head}
 Check whether the commit was created; the next run classifies it.
 ```
+
+## RECORD_CONFIRM_Q
+
+```text
+Story {story_id} looks committed already (HEAD {sha}) but its completion was not recorded in the plan. Record it as complete?
+```
+
+## RECORD_CONFIRM_HEADER
+
+```text
+Record
+```
+
+## RECORD_CONFIRM_RECORD_LABEL
+
+```text
+Record completion
+```
+
+## RECORD_CONFIRM_RECORD_DESC
+
+```text
+Mark the Story complete with the HEAD commit, without implementing it again.
+```
+
+## RECORD_CONFIRM_RERUN_LABEL
+
+```text
+Run again
+```
+
+## RECORD_CONFIRM_RERUN_DESC
+
+```text
+Run the Story again from the start. Earlier attempt records move to story-reports/attempts/.
+```
+
+## STORY_ALREADY_COMPLETE
+
+```text
+Story {story_id} is already complete. It will not run again.
+```
+
+## HISTORY_MISMATCH
+
+```text
+Story {story_id} is marked complete, but its commit {sha} is not an ancestor of HEAD. Check the branch history and the plan document, then run again.
+```
+
+## CURRENT_STORY_DRIFT
+
+```text
+Warning: currentStory is {current_story}, but the plan document says the next Story is {story_id}. Following the plan document.
+```
+
+## BATCH_REASON_HISTORY_MISMATCH
+
+```text
+completed Story commit is not an ancestor of HEAD
+```
+
+## ALL_STORIES_COMPLETE
+
+```text
+All Stories in the plan are complete. Next: /flow-review
+```
+
+## RECORDED_FROM_COMMIT
+
+```text
+Recorded completion from the existing commit {sha} without running the Story again.
+```

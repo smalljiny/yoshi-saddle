@@ -348,3 +348,75 @@ git commit 실패: {output}
 커밋 호출이 결과 마커 없이 끝났습니다. 현재 HEAD: {head}
 커밋이 만들어졌는지 확인하세요. 다음 실행이 이를 분류합니다.
 ```
+
+## RECORD_CONFIRM_Q
+
+```text
+Story {story_id}은 이미 커밋된 것으로 보이지만(HEAD {sha}) 계획 문서에 완료가 기록되지 않았습니다. 완료로 기록할까요?
+```
+
+## RECORD_CONFIRM_HEADER
+
+```text
+완료 기록
+```
+
+## RECORD_CONFIRM_RECORD_LABEL
+
+```text
+완료로 기록
+```
+
+## RECORD_CONFIRM_RECORD_DESC
+
+```text
+다시 구현하지 않고 HEAD 커밋으로 Story 완료를 기록합니다.
+```
+
+## RECORD_CONFIRM_RERUN_LABEL
+
+```text
+다시 실행
+```
+
+## RECORD_CONFIRM_RERUN_DESC
+
+```text
+Story를 처음부터 다시 실행합니다. 이전 시도 기록은 story-reports/attempts/로 옮겨집니다.
+```
+
+## STORY_ALREADY_COMPLETE
+
+```text
+Story {story_id}은 이미 완료됐습니다. 다시 실행하지 않습니다.
+```
+
+## HISTORY_MISMATCH
+
+```text
+Story {story_id}은 완료로 표시돼 있지만 커밋 {sha}이 HEAD의 조상이 아닙니다. 브랜치 히스토리와 계획 문서를 확인한 뒤 다시 실행하세요.
+```
+
+## CURRENT_STORY_DRIFT
+
+```text
+경고: currentStory는 {current_story}이지만 계획 문서의 다음 Story는 {story_id}입니다. 계획 문서를 따릅니다.
+```
+
+## BATCH_REASON_HISTORY_MISMATCH
+
+```text
+완료 Story의 커밋이 HEAD의 조상이 아님
+```
+
+## ALL_STORIES_COMPLETE
+
+```text
+계획의 모든 Story가 완료됐습니다. 다음: /flow-review
+```
+
+## RECORDED_FROM_COMMIT
+
+```text
+Story를 다시 실행하지 않고 기존 커밋 {sha}로 완료를 기록했습니다.
+```

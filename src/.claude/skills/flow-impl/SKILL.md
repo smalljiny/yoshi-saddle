@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 name: flow-impl
 description: Execute Stories from the implementation plan. Supports `--all` for sequential batch execution of all remaining Stories. Automatically invokes tdd-specialist and code-reviewer per Story. Stops after one Story by default; `--all` or `config.dev_impl.batch_mode=true` runs all remaining Stories sequentially.
 origin: harness
@@ -97,14 +97,54 @@ An ID that appears in neither file's output cannot be obtained. Check only the I
 
    **update-state 실패 처리**: `plan:confirmed` 행에서 `update-state` 호출이 비-zero exit이면 즉시 정지하고 {{msg:STATE_TRANSITION_FAILED}}를 출력한다. `currentBatchRunning`·`currentBatchTopic`은 정리하지 않는다 — Step 11 미도달로 stale 상태가 유지되어 다음 호출에서 재개 다이얼로그가 자연스럽게 발동한다.
 
-5. Get the plan path and determine which Story to run:
+5. Get the plan path, classify every Story, and determine which Story to run:
    ```bash
    node .harness/scripts/dev-context.js read --topic=<topic> --field=plan
    node .harness/scripts/dev-context.js read --topic=<topic> --field=currentStory
    ```
-   - Explicit Story argument (not `--all`) → that Story
-   - `currentStory` value → that Story
-   - Otherwise → first incomplete `[ ]` Story in `implementation-plan.md`
+
+   **Classify every Story** of the plan, in plan order, before selecting one. `<story_id>` is `S<N>` for `### [ ] Story N` / `### [x] Story N`, `<topic_dir>` is the directory of the plan file, and the Done line is the Story block's `- **Done**:` line. The table is exhaustive:
+
+   | Story header | Done line / records | Classification |
+   |---|---|---|
+   | `[x]` | `- **Done**: <sha>` and `git merge-base --is-ancestor <sha> HEAD` exits 0 | complete |
+   | `[x]` | `- **Done**: <sha>` and `git merge-base --is-ancestor <sha> HEAD` exits non-zero | history mismatch — stop |
+   | `[x]` | `- **Done**: skipped`, or no Done line | complete |
+   | `[ ]` | recovery candidate (all four conditions below hold) | record confirmation question |
+   | `[ ]` | anything else | incomplete |
+
+   **Recovery candidate check** (only for `[ ]` Stories; check in the order 1 → 2–3 → 4 and classify the Story as incomplete at the first condition that fails):
+   1. **Attempt records**: Read these five files under `<topic_dir>/story-reports/` with the Read tool: `<story_id>.precommit.json`, `<story_id>.baseline.json`, `<story_id>.json`, `<story_id>.verified.json`, `<story_id>.final.json`. Condition 1 holds only when (i) all five files exist, (ii) all five parse as JSON objects, (iii) each of the five has an `attempt` key whose value is a non-empty string (a missing key, `null`, an empty string, or a non-string value is invalid), and (iv) the five values are equal. A missing file, a parse failure, an invalid `attempt`, or differing values → not a candidate. When `attempt` is missing from all five records, the records do not "have equal values": not a candidate. When condition 1 fails, the Story is not a candidate even if conditions 2–4 would hold.
+   2–3. **Commit check**: only when condition 1 holds, run
+      ```bash
+      node .harness/scripts/story-check.js postcommit --story=<story_id> --topic-dir=<topic_dir>
+      ```
+      It reads the records and writes nothing. Conditions 2–3 hold only on a valid `ok:true` (exit 0 and one JSON line with `ok: true`). An execution failure or `ok:false` (for example `commit-mismatch`) → not a candidate.
+   4. **Commit subject**: `git log -1 --format=%s HEAD` equals the subject of the Story's `**Commit**` field (the first backtick-quoted value after `**Commit**:`, without the backticks, as Step 8 extracts it). A Story without a `**Commit**` field is not a candidate.
+
+   **`story-reports/` is read-only in Step 1**: while classifying and checking candidates, handle files under `story-reports/` only with the Read tool and the read-only `postcommit` call above. Do not create, change, move, or delete them (no Write, Edit, `mv`, `rm`, or snapshot call). Files of an earlier attempt move to `attempts/` only in Step 4, after the user picks `RERUN` in the record confirmation question or an incomplete Story is selected to run.
+
+   **Select the Story** from the classification:
+
+   | Classification of the target | Explicit Story argument (not `--all`) | No argument |
+   |---|---|---|
+   | any Story in the plan is a history mismatch | the target's own row below applies | history mismatch stop for the first mismatched Story |
+   | complete | output {{msg:STORY_ALREADY_COMPLETE}} and stop; do not run it again | skipped |
+   | history mismatch | history mismatch stop | (covered by the first row) |
+   | recovery candidate | record confirmation question | asked when it is the first Story that is not complete |
+   | incomplete | run it (Step 2) | run the first Story that is not complete (Step 2) |
+
+   In this table and the stop below, `{story_id}` is the Story ID and `{sha}` is the SHA from its Done line.
+
+   **History mismatch stop**: output {{msg:HISTORY_MISMATCH}}. `batch == false`: stop. `batch == true`: set `batch_failed = true` with reason {{msg:BATCH_REASON_HISTORY_MISMATCH}} and go to Step 11 (terminal), so the batch state is reset.
+
+   Without an argument, the target is the first Story in plan order whose classification is not complete. When no such Story exists: if this invocation already completed one or more Stories (batch), go to Step 11 (batch complete); otherwise reset the batch state with the two Step 11 reset commands, output {{msg:ALL_STORIES_COMPLETE}}, and stop.
+
+   **`currentStory` drift**: without an argument, when `currentStory` is neither empty nor `null` and differs from the target chosen above, follow the plan document and output {{msg:CURRENT_STORY_DRIFT}} (`{current_story}`: the `currentStory` value; `{story_id}`: the chosen target).
+
+   **Record confirmation question** — call `AskUserQuestion` with {{ask:RECORD_CONFIRM|RECORD|RERUN}} (`{story_id}`: the candidate Story; `{sha}`: `git rev-parse HEAD`). Answer-required IDs: `RECORD_CONFIRM_Q`, `RECORD_CONFIRM_HEADER`, `RECORD_CONFIRM_RECORD_LABEL`, `RECORD_CONFIRM_RECORD_DESC`, `RECORD_CONFIRM_RERUN_LABEL`, `RECORD_CONFIRM_RERUN_DESC`. Apply the answer-required check; if it stops, do not record anything and do not run any Story.
+   - `RECORD` (Recommended): skip implementation, review, and commit (Steps 2–8). Run Step 9 with SHA = `git rev-parse HEAD`, Task checkboxes from `tasks` in `<story_id>.json`, criteria checkboxes from `criteria` in `<story_id>.final.json`, and the Done line placed by the Step 9 rule; then run Step 10. Single run: output the Step 11 single-Story briefing with {{msg:RECORDED_FROM_COMMIT}} (`{sha}`: the recorded SHA) in place of the work summary and test results lines, and stop. Batch: go to Step 10.5.
+   - `RERUN`: run the Story from Step 2. Step 4's `snapshot` moves the earlier attempt's files to `story-reports/attempts/`.
 
 ### 2. Understand Story Details
 
@@ -221,6 +261,7 @@ Every failure below stops the Story before its completion is recorded. "Stop" me
 
 | Failure point | Single run | Batch (`batch_failed` reason) | Reaches `git commit` | Steps 9–10 |
 |---|---|---|---|---|
+| Step 1 history mismatch (a `[x]` Story whose Done SHA is not an ancestor of HEAD) | show {{msg:HISTORY_MISMATCH}}, stop | {{msg:BATCH_REASON_HISTORY_MISMATCH}} → Step 11 | not reached | not run |
 | Step 4 `snapshot` execution failure or `ok:false` | show, stop | {{msg:BATCH_REASON_SNAPSHOT_FAILED}} → Step 11 | not reached | not run |
 | Step 5 implementer failure reported only as text (no report file) | surface, stop | {{msg:BATCH_REASON_TEST_FAILURE}} → Step 11 | not reached | not run |
 | Step 5.5 `verify` execution failure or `ok:false` | show codes, stop | {{msg:BATCH_REASON_REPORT_CHECK}} → Step 11 | not reached | not run |
@@ -424,7 +465,7 @@ echo 'STORY_COMMIT_STEP=done'
 **amend is forbidden** — always create a new commit. Review-fix commits from `/flow-review` are separate commits too (see `.harness/rules/git-workflow.md`).
 
 **Batch failure conditions summary** — each row of the Stop Rules table stops the batch loop:
-1. Step 4: baseline recording failed (`snapshot`)
+1. Step 1: history mismatch (Done SHA not an ancestor of HEAD), and Step 4: baseline recording failed (`snapshot`)
 2. Step 5: implementer failure reported only as text
 3. Step 5.5 and 6.5: report check failed (`verify`, `finalize`)
 4. Step 6: code-reviewer blocking issue not resolved ({{msg:BATCH_REASON_REVIEW_ISSUE}})
@@ -477,7 +518,7 @@ Evaluate after Step 10 (sub-step 0 owns the full skip/recover/proceed logic):
    - Then proceed only if `batch == true`.
 
 1. Read `currentStory` written by Step 10 — this must equal the first remaining `[ ]` Story in `implementation-plan.md`. If they disagree (plan edited mid-batch), use the plan file as the authoritative source and log a warning.
-2. If a next Story exists → jump back to Step 2 (start next Story)
+2. If a next Story exists → classify the plan again as in Step 1 item 5 (no argument), then start that Story from Step 2 (or ask the record confirmation question for a recovery candidate)
 3. If no more incomplete Stories remain → proceed to Step 11 (terminal: batch complete)
 
 ### 11. **Output Story completion briefing and stop**
@@ -522,7 +563,7 @@ Each terminal briefing starts and ends with a `---` line. Write free-text items 
 ## Key Principles
 
 - **One Story at a time (default)** — only one Story per invocation unless `--all` or `config.dev_impl.batch_mode=true` is set; in batch mode all remaining Stories run sequentially
-- **Baseline at Story start** — Step 4 shows Task progress with a best-effort `TaskCreate` batch (failures ignored) and records the working-tree baseline with `story-check.js snapshot`; its `attempt` goes to the implementer with the report path
+- **Baseline at Story start** — Step 4 shows Task progress with a best-effort `TaskCreate` batch (failures ignored) and records the working-tree baseline with the `snapshot` subcommand; its `attempt` goes to the implementer with the report path
 - **Completion comes from the report** — the implementer (or the main session for `config`/`infra`) writes the completion report under `.harness/contracts/completion-report.md`; Step 5.5 `verify` checks it against the plan and the working tree, and the Story continues only on a valid `ok:true`
 - **Retest after review changes** — Step 6.5 `finalize` fixes the commit targets; when files changed after `verify`, the report's `testRuns` commands are rerun and recorded with `record-retest`
 - **Step 7 judges and records only** — (a) judges every top-level criterion read-only and (b) records the array with one `record-criteria` call, the only write in Step 7; checkboxes are updated by the single Edit in Step 9. A `prompt` Story stops on its Acceptance line, not on individual Eval lines
