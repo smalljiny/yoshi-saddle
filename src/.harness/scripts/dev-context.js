@@ -43,7 +43,20 @@ const currentStoryRule = patternRule(/^[A-Za-z0-9._-]+$/)
 // review-guard-lib.js의 PUBLISHED_NAME_RE와 같은 형식이다. 한쪽을 바꾸면 다른 쪽도 맞춘다.
 const reviewBaselineNameRule = patternRule(/^(spec|plan)-review-\d{12}\.md$/, "'' or ")
 const reviewBaselineRule = (value) => (value === '' ? null : reviewBaselineNameRule(value))
-const baseBranchRule = patternRule(/^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$/)
+// 브랜치 이름 규칙(spec §3.2). 토픽 baseBranch·config.git.baseBranch의 set-field와 resolve-base가 함께 쓴다.
+// set-field가 다른 JSON 타입으로 저장하는 문자열(null·true·false·정수)은 다시 읽으면 같은 문자열이 아니므로 거부한다.
+const branchNamePatternRule = patternRule(/^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$/)
+const BRANCH_NAME_RESERVED_RE = /^(null|true|false|-?\d+)$/
+function branchNameRule(value) {
+  if (typeof value !== 'string') return `'${quoteForMessage(String(value))}' is not a string`
+  const patternReason = branchNamePatternRule(value)
+  if (patternReason !== null) return patternReason
+  if (value.includes('..')) return `'${quoteForMessage(value)}' must not contain '..'`
+  if (BRANCH_NAME_RESERVED_RE.test(value)) {
+    return `'${quoteForMessage(value)}' is reserved (null, true, false, or an integer)`
+  }
+  return null
+}
 
 // 토픽 필드 표(spec §3.3). 표의 모든 필드는 읽을 수 있다. Map이라 조회가 상속 속성에 걸리지 않는다.
 // write: set-field로 쓸 수 있는지. reservedFor: 전용 서브커맨드로만 바꾸는 필드.
@@ -60,7 +73,7 @@ const TOPIC_FIELDS = new Map([
   ['refDoc', { write: true, validate: pathRule }],
   ['currentStory', { write: true, validate: currentStoryRule }],
   ['reviewBaseline', { write: true, validate: reviewBaselineRule }],
-  ['baseBranch', { write: true, validate: baseBranchRule }],
+  ['baseBranch', { write: true, validate: branchNameRule }],
 ])
 
 // 프로토타입 오염 방지: config 경로 세그먼트에 예약 키 금지
@@ -205,8 +218,8 @@ function fail(code, msg) {
 }
 
 // 문자열 값이 필요한 옵션. 값 없이 넘기면(불리언 true) 입력 오류다(spec §3.4 "값 없는 옵션").
-// 값 없는 플래그는 --allow-unsafe-force 하나뿐이다.
-const STRING_OPTIONS = ['topic', 'field', 'value', 'spec', 'phase', 'status']
+// 값 없는 플래그는 --allow-unsafe-force와 resolve-base의 --pin뿐이다.
+const STRING_OPTIONS = ['topic', 'field', 'value', 'spec', 'phase', 'status', 'explicit']
 
 // 토픽 이름 규칙 (spec §3.2). 순수 함수.
 const RESERVED_TOPIC_NAMES = new Set([...FORBIDDEN_CONFIG_SEGMENTS, 'null'])
@@ -264,6 +277,97 @@ function rejectValuelessOptions(label, args) {
       fail(EXIT_USAGE, `${label}: --${k} requires a value`)
     }
   }
+}
+
+// --- resolve-base (spec §3.2) ---
+
+const RESOLVE_BASE = 'resolve-base'
+
+// 빈 문자열·null·undefined는 "값 없음"으로 취급한다.
+function isAbsentBase(value) {
+  return value === undefined || value === null || value === ''
+}
+
+// 상태 파일을 읽기 전에 인자를 검사한다(위반 시 exit 2).
+function checkResolveBaseArgs({ topic, explicit, pin }) {
+  if (typeof pin === 'string') fail(EXIT_USAGE, `${RESOLVE_BASE}: --pin takes no value`)
+  if (topic === undefined) {
+    if (pin) fail(EXIT_USAGE, `${RESOLVE_BASE}: --pin requires --topic`)
+    if (explicit !== undefined) fail(EXIT_USAGE, `${RESOLVE_BASE}: --explicit requires --topic`)
+    return
+  }
+  requireValidTopicName(RESOLVE_BASE, topic)
+  if (explicit === undefined) return
+  if (explicit === '') fail(EXIT_USAGE, `${RESOLVE_BASE}: --explicit requires a value`)
+  const reason = branchNameRule(explicit)
+  if (reason !== null) fail(EXIT_USAGE, `${RESOLVE_BASE}: invalid --explicit: ${reason}`)
+}
+
+// config.git.baseBranch를 own key로만 읽는다.
+function readConfigBase(ctx) {
+  const config = isPlainObject(ctx.config) ? ctx.config : {}
+  const git = Object.hasOwn(config, 'git') ? config.git : undefined
+  if (!isPlainObject(git) || !Object.hasOwn(git, 'baseBranch')) return undefined
+  return git.baseBranch
+}
+
+// 결정 순서: 토픽 기록 → --explicit → config. 출처(topic/explicit/config)와 값을 돌려준다.
+function decideBase(recorded, explicit, configBase) {
+  if (!isAbsentBase(recorded)) return { source: 'topic', value: recorded }
+  if (!isAbsentBase(explicit)) return { source: 'explicit', value: explicit }
+  if (!isAbsentBase(configBase)) return { source: 'config', value: configBase }
+  return null
+}
+
+// 토픽 항목을 찾는다(상태 파일이 없거나 키가 없으면 exit 3).
+function findResolveBaseTopic(ctx, topic) {
+  if (ctx === null || !isPlainObject(ctx.topics) || !Object.hasOwn(ctx.topics, topic)) {
+    fail(EXIT_RULE, `${RESOLVE_BASE}: topic not found: ${quoteForMessage(topic)}`)
+  }
+  const t = ctx.topics[topic]
+  if (!isPlainObject(t)) fail(EXIT_ERROR, `dev-context: topic '${topic}' in ${DEV_CONTEXT_PATH} is not an object`)
+  return t
+}
+
+// 기준 브랜치를 결정해 stdout에 한 줄로 쓴다. --pin이고 기록이 없을 때만 상태 파일을 쓴다.
+function resolveBase(args) {
+  const { topic, explicit, pin } = args
+  checkResolveBaseArgs({ topic, explicit, pin })
+  const parsed = parseContextFile()
+  const t = topic === undefined ? null : findResolveBaseTopic(parsed, topic)
+  const recorded = t !== null && Object.hasOwn(t, 'baseBranch') ? t.baseBranch : undefined
+  // 손상된 기록은 --explicit 충돌보다 먼저 규칙 위반(exit 2)으로 알린다.
+  if (!isAbsentBase(recorded)) failIfInvalidBase('topic', recorded)
+  if (!isAbsentBase(recorded) && explicit !== undefined && recorded !== explicit) {
+    fail(EXIT_RULE, `${RESOLVE_BASE}: explicit base ${explicit} conflicts with recorded ${quoteForMessage(recorded)}`)
+  }
+  const decided = decideBase(recorded, explicit, parsed === null ? undefined : readConfigBase(parsed))
+  if (decided === null) fail(EXIT_RULE, `${RESOLVE_BASE}: base branch not configured`)
+  failIfInvalidBase(decided.source, decided.value)
+  const value = pin === true && isAbsentBase(recorded) ? pinBase(topic, decided.value) : decided.value
+  process.stdout.write(value + '\n')
+}
+
+// 브랜치 이름 규칙 위반이면 출처와 값을 담아 exit 2로 끝낸다.
+function failIfInvalidBase(source, value) {
+  if (branchNameRule(value) !== null) {
+    fail(EXIT_USAGE, `${RESOLVE_BASE}: invalid baseBranch in ${source}: ${quoteForMessage(String(value))}`)
+  }
+}
+
+// set-field와 같은 쓰기 경로로 토픽 baseBranch를 기록하고, 최종 기록 값을 돌려준다.
+// 다시 읽은 사이 다른 프로세스가 기록했으면 덮어쓰지 않고 그 값을 돌려준다(기록이 없을 때만 고정).
+function pinBase(topic, value) {
+  const ctx = readContext()
+  const t = findResolveBaseTopic(ctx, topic)
+  if (Object.hasOwn(t, 'baseBranch') && !isAbsentBase(t.baseBranch)) {
+    failIfInvalidBase('topic', t.baseBranch)
+    return t.baseBranch
+  }
+  t.baseBranch = value
+  t.updatedAt = new Date().toISOString()
+  writeContext(ctx)
+  return value
 }
 
 const [,, subcommand, ...rest] = process.argv
@@ -361,6 +465,11 @@ switch (subcommand) {
       if (topic) fail(EXIT_USAGE, 'set-field: config.* is a global field and cannot be used with --topic')
       const parsed = parseConfigPath(field)
       if (!parsed.ok) fail(EXIT_USAGE, `set-field: ${parsed.reason}`)
+      // 기준 브랜치는 타입 변환 전 원문을 브랜치 이름 규칙으로 검사한다(상태 파일을 읽기 전).
+      if (field === 'config.git.baseBranch') {
+        const reason = branchNameRule(value)
+        if (reason !== null) fail(EXIT_USAGE, `set-field: invalid value for ${field}: ${reason}`)
+      }
       const ctx = readContext()
       if (!isPlainObject(ctx.config[parsed.ns])) {
         ctx.config[parsed.ns] = {}
@@ -422,6 +531,8 @@ switch (subcommand) {
       '  read --field=current_topic',
       '  read --field=config.<namespace>.<key>',
       '  read --topic=<topic> --field=<phase|status|spec|specReview|plan|planReview|currentStory>',
+      '',
+      'For the base branch, use: resolve-base [--topic=<topic>] [--explicit=<branch>] [--pin]',
     ].join('\n'))
 
     const isConfigField = field === 'config' || field.startsWith('config.')
@@ -520,6 +631,11 @@ switch (subcommand) {
     break
   }
 
+  case 'resolve-base': {
+    resolveBase(args)
+    break
+  }
+
   default:
-    fail(EXIT_USAGE, `unknown subcommand: ${subcommand}\nAvailable: register-topic, update-state, set-field, remove-topic, read, force-state`)
+    fail(EXIT_USAGE, `unknown subcommand: ${subcommand}\nAvailable: register-topic, update-state, set-field, remove-topic, read, force-state, resolve-base`)
 }

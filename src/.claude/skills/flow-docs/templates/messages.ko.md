@@ -138,3 +138,9 @@ docs/specs/{name}.md가 이미 존재합니다.
 
 다음: /flow-pr 로 PR을 생성하세요.
 ```
+
+## BASE_NOT_CONFIGURED
+
+```text
+기준 브랜치가 설정되지 않았습니다. /flow-setup git으로 config.git.baseBranch를 설정한 뒤 다시 실행하세요.
+```

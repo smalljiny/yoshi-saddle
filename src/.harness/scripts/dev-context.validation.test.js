@@ -698,6 +698,65 @@ describe('topic field write value rules (spec §3.3, goal 4)', () => {
   describe('baseBranch', () => {
     for (const v of ['develop', 'feature/x-y.1']) expectValidValue('baseBranch', v)
     for (const v of ['-x', '/x', 'a b', '']) expectInvalidValue('baseBranch', v)
+    // 브랜치 이름 규칙(spec §3.2): '..'·JSON 타입으로 바뀌는 문자열(true·false·정수) 거부
+    for (const v of ['a..b', 'true', 'false', '42', '-1']) {
+      test(`set-field --field=baseBranch --value=${JSON.stringify(v)} → exit 2, file unchanged`, () => {
+        seedTopic()
+        const before = snapshotBytes()
+        const r = expectExit(EXIT_USAGE, ['set-field', '--topic=t', '--field=baseBranch', `--value=${v}`])
+        assertOneLineError(r.stderr, 'set-field: invalid value for baseBranch: ')
+        assertUnchanged(before)
+      })
+    }
+    test('literal null still clears the field to JSON null', () => {
+      seedTopic()
+      runOk('set-field', '--topic=t', '--field=baseBranch', '--value=develop')
+      runOk('set-field', '--topic=t', '--field=baseBranch', '--value=null')
+      assert.equal(readCtx().topics.t.baseBranch, null)
+    })
+
+    describe('config.git.baseBranch uses the same branch name rule', () => {
+      for (const v of ['develop', 'experiment/harness-v2', 'feature/x-y.1']) {
+        test(`set-field --field=config.git.baseBranch --value=${JSON.stringify(v)} → exit 0, stored as string`, () => {
+          seedTopic()
+          runOk('set-field', '--field=config.git.baseBranch', `--value=${v}`)
+          assert.equal(readCtx().config.git.baseBranch, v)
+        })
+      }
+      for (const v of ['', 'null', 'true', 'false', '42', 'a..b', '-x', 'a b']) {
+        test(`set-field --field=config.git.baseBranch --value=${JSON.stringify(v)} → exit 2, file unchanged`, () => {
+          seedTopic()
+          const before = snapshotBytes()
+          const r = expectExit(EXIT_USAGE, ['set-field', '--field=config.git.baseBranch', `--value=${v}`])
+          assertOneLineError(r.stderr, 'set-field: invalid value for config.git.baseBranch: ')
+          assertUnchanged(before)
+        })
+      }
+      test('invalid value on a corrupted state file exits 2 (checked before reading)', () => {
+        writeFileSync(CTX_PATH, '{broken', 'utf8')
+        expectExit(EXIT_USAGE, ['set-field', '--field=config.git.baseBranch', '--value=a..b'],
+          { stderr: /^set-field: invalid value for config\.git\.baseBranch: / })
+      })
+    })
+
+    describe('other config keys keep their coercion', () => {
+      const cases = [
+        ['config.git.pullRemote', 'origin', 'origin'],
+        ['config.spec.auto_review', 'true', true],
+        ['config.spec.auto_review', 'false', false],
+        ['config.x.count', '42', 42],
+        ['config.graphify.targets', '["./src","./docs"]', ['./src', './docs']],
+        ['config.x.label', 'a..b', 'a..b'],
+      ]
+      for (const [field, value, expected] of cases) {
+        test(`set-field --field=${field} --value=${value} → ${JSON.stringify(expected)}`, () => {
+          seedTopic()
+          runOk('set-field', `--field=${field}`, `--value=${value}`)
+          const [, ns, key] = field.split('.')
+          assert.deepEqual(readCtx().config[ns][key], expected)
+        })
+      }
+    })
   })
 
   describe('literal null is accepted on every writable field (stored as JSON null)', () => {

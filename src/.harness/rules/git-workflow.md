@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 ---
 # Git Workflow
 
@@ -120,8 +120,10 @@ PR 생성은 `/flow-docs → /flow-pr → /flow-done` 순서로 진행한다:
 |---|---|---|
 | `config.git.pushRemote` | `origin` | 브랜치를 push할 remote |
 | `config.git.pullRemote` | `origin` | base branch를 pull할 remote (fork 사용 시 `upstream`) |
-| `config.git.baseBranch` | `main` | PR base branch |
+| `config.git.baseBranch` | 없음 (미설정이면 정지) | PR base branch |
 | `config.git.branchPattern` | `^(feature\|fix\|chore)/` | 유효 브랜치 패턴 |
+
+기준 브랜치는 `dev-context.js resolve-base`가 토픽 기록(`baseBranch`) → `config.git.baseBranch` 순서로 정하고, 처음 사용할 때 토픽에 고정한다(이후 config를 바꿔도 그 토픽에는 기록 값을 쓴다).
 
 **Private Fork 설정 예시:**
 ```bash

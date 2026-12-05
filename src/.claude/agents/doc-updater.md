@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 name: doc-updater
 description: Expert in synchronizing documentation with code changes. Use after implementation is complete. Invoked by /flow-docs for large full rewrites of reference documents.
 tools: Read, Write, Edit, Grep, Glob
@@ -23,6 +23,7 @@ If the prompt has no `Language:` line, use `en` for all three dimensions. If a d
 
 `/flow-docs`의 Step 6 (Update each file) — full rewrite 경로에서 선택적으로 호출된다:
 - **입력**: `topics[current_topic].spec`, `topics[current_topic].plan`, `git diff <pullRemote>/<baseBranch>...HEAD` 결과
+- **기준 브랜치**: `<baseBranch>`는 위임 프롬프트의 `Base branch:` 줄 값이다. config에서 직접 읽거나 추측하지 않는다. 그 줄이 없으면 diff를 실행하지 않고 호출자에게 기준 브랜치가 없다고 보고한다.
 - **출력**: `docs/specs/<target>.md`의 전체 재작성 초안 — 기존 파일 갱신용 또는 신규 생성용. present tense, `Overview` / `Structure / Schema` / `Behavior` / `Constraints` 섹션 포맷 (섹션 제목은 영어 고정, 본문은 `docs` 언어)
 - **호출 시점**: 전체 재작성 대상 파일의 변경 범위가 크거나 복잡한 경우 사용 권장. 부분 수정(섹션 단위)에는 호출하지 않는다.
 

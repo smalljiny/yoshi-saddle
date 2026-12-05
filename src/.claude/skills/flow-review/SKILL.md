@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 name: flow-review
 description: Perform a final full code review. Runs code-reviewer and security-reviewer in parallel, then adversarial-review sequentially (opt-in).
 origin: harness
@@ -56,6 +56,17 @@ grep -nE "^### \[ \]|^- \[ \] T" docs/_local/active/<topic>/implementation-plan.
 
 ### 3. Transition to `review:in-progress`
 
+Resolve the base branch before the transition, so that a stop here leaves the topic at `impl:in-progress` and a rerun passes the Step 1 gate. The first resolution pins it to the topic:
+```bash
+node .harness/scripts/dev-context.js resolve-base --topic=<topic> --pin
+```
+
+Handle the `resolve-base` result:
+- Exit code 0: stdout (trailing newline removed) is the base branch; use it as `<baseBranch>`.
+- Non-zero and stderr (trailing newline removed) is exactly `resolve-base: base branch not configured`: output {{msg:BASE_NOT_CONFIGURED}} and stop.
+- Any other non-zero: show the stderr and stop.
+
+Then transition:
 ```bash
 node .harness/scripts/dev-context.js update-state \
   --topic=<topic> --phase=review --status=in-progress
@@ -69,9 +80,8 @@ SAVED_SHA=$(git rev-parse HEAD)
 
 ### 4. Identify Change Scope
 
-Read the base branch from config (default: `main`):
+Use the `<baseBranch>` resolved in Step 3 and read the pull remote:
 ```bash
-node .harness/scripts/dev-context.js read --field=config.git.baseBranch
 node .harness/scripts/dev-context.js read --field=config.git.pullRemote
 ```
 
@@ -171,7 +181,7 @@ process.stdout.write(p);
 ")
 ```
 
-`<baseBranch>`는 Step 4에서 읽은 `config.git.baseBranch` (기본 `main`).
+`<baseBranch>`는 Step 3의 `resolve-base` 출력.
 
 **baseBranch 형식 검증** (`flow-pr` Step 3과 동일 규약 — option injection·path traversal 차단):
 - 정규식 `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$` 매칭 필수
@@ -222,7 +232,7 @@ Read `.harness/contracts/review-report.md` and follow its format exactly.
 Write the free-text parts the main agent composes (the `## Resolution` issue summaries) in the docs language: run `node .harness/scripts/lang.js resolve --kind=docs` (if it exits non-zero or its stdout is not exactly `ko` or `en`, use `en`). Section titles, field keys, and table columns stay as the contract defines them; reviewer outputs are copied as they are.
 
 보고서의 각 섹션은 다음 값으로 채운다:
-- 헤더 필드: `topic`은 현재 토픽, `timestamp`는 파일명의 `<YYMMDDHHmmss>`와 같은 값, `baseBranch`는 Step 4에서 읽은 `config.git.baseBranch`
+- 헤더 필드: `topic`은 현재 토픽, `timestamp`는 파일명의 `<YYMMDDHHmmss>`와 같은 값, `baseBranch`는 Step 3의 `resolve-base` 출력
 - `## Reviewers` 표: 각 리뷰어의 `status`와 `skipReason` (`adversarial-review`는 Step 7의 `adversarialStatus`·`skipReason`)
 - `## Code Review`·`## Security Review`: 각 리뷰어 원문 출력
 - `## Adversarial Review`: `ADVERSARIAL_OUTPUT` 원문, 또는 skipped이면 `skipped: <skipReason>`

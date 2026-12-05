@@ -1,5 +1,5 @@
 ---
-version: 12
+version: 14
 name: wf-worktree-context
 description: Provision an isolated sibling git worktree for a confirmed topic and inject the git-untracked harness context (shared tooling symlinks, .harness copy, per-worktree docs/_local, spec/plan handoff copy, env, dev-context isolation), then tear it down with a docs/_local/done sync-back. Use when a topic moves to worktree-rooted implementation so /flow-* runs isolated from the main hub's dev-context, or when removing such a worktree. Not for browser/cmux control — pane targeting stays with the caller.
 origin: harness
@@ -33,10 +33,10 @@ Boundary: 이 스킬은 worktree 프로비저닝·teardown 만 한다. `git work
 | `.secrets` | copy | 값 변경 격리. never-tracked → 있으면 copy(멱등·guard) |
 | `docs/_local/{backlog,active,done}` | per-worktree 실디렉토리 | 🔴blocker-1: codex `workspace-write` 샌드박스가 worktree 밖으로 나가는 symlink 쓰기를 차단. plan-review·adversarial 산출물을 여기 씀 |
 | `docs/_local/<stage>/<topic>/` (spec·spec-review·plan…) | copy 핸드오프 | docs/_local 이 symlink 가 아니라 main→worktree copy. 토픽이 있는 stage 자동 탐지 |
-| `docs/_local/dev-context.json` | per-worktree | flow 상태 격리. main 사본으로 init(상대경로 그대로 해석). main 에 없으면(`/flow-spec` 전) skip + WARN. `current_topic` 은 실행마다 대상 토픽으로 쓴다. base 읽기와 `current_topic` 쓰기는 `DEV_CONTEXT_PATH` 로 상태 파일을 고정한다. 격리 프로브만 이 변수를 지우고 스크립트 위치로 상태 파일을 찾는다(blocker-2 회귀 검출) |
+| `docs/_local/dev-context.json` | per-worktree | flow 상태 격리. main 사본으로 init(상대경로 그대로 해석). main 에 없으면(`/flow-spec` 전) skip + WARN. `current_topic` 은 실행마다 대상 토픽으로 쓴다. base 결정(`resolve-base`)과 `current_topic` 쓰기는 `DEV_CONTEXT_PATH` 로 상태 파일을 고정한다. 격리 프로브만 이 변수를 지우고 스크립트 위치로 상태 파일을 찾는다(blocker-2 회귀 검출) |
 | `node_modules` | 재생성 | `pnpm install`. `package.json` 없으면 skip |
 
-- **base**: `--base` → main 상태 파일의 `config.git.baseBranch` → develop 순서로 정한다. 배치는 `<repo>.worktrees/<topic>`, 브랜치 `feature/<topic>`. base 브랜치가 없으면 `--base <branch>` 로 지정한다(스크립트가 `rev-parse --verify` 로 선체크).
+- **base**: main 상태 파일 기준 `dev-context.js resolve-base` 로 토픽 기록(`baseBranch`) → `--base` → `config.git.baseBranch` 순서로 정한다. 기록과 다른 `--base` 는 거부하고(종료 코드 3), 셋 다 없으면 `/flow-setup git` 안내와 함께 멈춘다(기본값 없음). 새 worktree 를 만들 때는 `rev-parse --verify` 로 base 존재를 확인하고 `worktree add` 가 성공한 뒤에 `resolve-base --pin` 으로 토픽에 고정한다(존재 확인·생성 실패 시 고정하지 않음). 배치는 `<repo>.worktrees/<topic>`, 브랜치 `feature/<topic>`.
 - **git status 누출**: 공용 `$MAIN/.git/info/exclude`(브랜치 독립·전 worktree 적용)에 **실제 주입한 항목만** slash-less 로 등록해 `?? .claude` 노출을 막는다. 커밋된 `.gitignore` 상태와 무관하게 동작한다. tracked 항목은 주입되지 않으므로 exclude 에도 들어가지 않는다(정상 변경이 exclude 로 가려지는 사고 없음). `provision.sh` 가 멱등 보장.
 
 ## Procedure — Provision
@@ -56,7 +56,7 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=status
 
 ```bash
 bash .claude/skills/wf-worktree-context/scripts/provision.sh <topic>
-# 옵션: --base <branch>(생략 시 config.git.baseBranch, 없으면 develop) --main <path>
+# Options: --base <branch> (order: topic record → --base → config.git.baseBranch; stops when none is set) --main <path>
 ```
 
 스크립트가 수행: worktree 생성 → 하네스 원본 저장소면 1b self-sync → symlink/copy 주입(tracked 자동 skip) → 토픽 산출물+dev-context 핸드오프와 `current_topic` 기록 → 공용 exclude 보정(주입분만) → `pnpm install`(package.json 있으면) → 알려진 stale lockfile drift revert → 격리 프로브+git status 출력.

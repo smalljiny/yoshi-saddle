@@ -62,7 +62,7 @@
 
 - `refDoc`: `/flow-docs` 완료 시 저장. PR body의 참조 문서 링크로 사용.
 - `branchType`: `/flow-pr`의 브랜치명 패턴 검증에 사용.
-- `baseBranch`: 토픽별 override. `null`이면 `config.git.baseBranch` 사용.
+- `baseBranch`: 토픽의 기준 브랜치. 비어 있거나 `null`이면 `config.git.baseBranch`를 쓴다. `resolve-base --pin`이 처음 사용할 때 기록하며, 기록된 뒤에는 config가 바뀌어도 이 값을 쓴다.
 
 최상위 필드:
 - `current_topic` · `topics`: 본 문서가 다루는 토픽 라이프사이클 상태
@@ -114,7 +114,7 @@
 | `spec`, `plan`, `specReview`, `planReview`, `refDoc` | 가능 | `validate-path.js`의 `resolveSafePath`가 받는 저장소 안 상대 경로 |
 | `currentStory` | 가능 | `^[A-Za-z0-9._-]+$` |
 | `reviewBaseline` | 가능 | 빈 문자열 또는 `^(spec\|plan)-review-\d{12}\.md$` |
-| `baseBranch` | 가능 | `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$` |
+| `baseBranch` | 가능 | 브랜치 이름 규칙: `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$`, `..` 금지, `null`·`true`·`false`·정수 문자열 금지 |
 
 값 규칙은 쓰기에만 적용한다. 규칙 전에 저장된 값은 `read`로 그대로 읽힌다. `register-topic --spec`은 같은 경로 규칙을 따르고, 빈 값과 `null`은 거부한다. 위반은 `<subcommand>: invalid value for <field>: <사유>`로 끝난다.
 
@@ -124,14 +124,35 @@
 - 쓰기 실패: `dev-context: cannot write <path>: <원인>` (exit 1). 남은 임시 파일은 지운다.
 - 대상 토픽 값이 객체가 아님: `read --topic`·`set-field --topic`·`update-state`·`force-state`는 `dev-context: topic '<name>' in <path> is not an object` (exit 1). `register-topic`은 같은 이름이 있으면 값과 무관하게 exit 3, `remove-topic`은 키를 지운다. 다른 토픽과 전역 필드 명령은 영향이 없다.
 
+#### resolve-base
+
+`resolve-base [--topic=<t>] [--explicit=<branch>] [--pin]`는 기준 브랜치를 정해 stdout에 한 줄로 출력한다. 기본값은 없다.
+
+결정 순서: 토픽 기록(`topics.<t>.baseBranch`) → `--explicit` → `config.git.baseBranch`. 빈 문자열과 `null`은 값이 없는 것으로 본다. 결정한 값은 출력 전에 토픽 `baseBranch`와 같은 브랜치 이름 규칙으로 다시 검사한다.
+
+- `--explicit`·`--pin`은 `--topic`을 요구한다. `--pin=<값>`과 빈 `--explicit`은 거부한다. 인자 검사는 상태 파일을 읽기 전에 한다.
+- `--pin`: 토픽에 기록이 없을 때만 결정한 값을 `baseBranch`에 쓴다. 쓰기 직전에 상태 파일을 다시 읽어 그사이 기록이 생겼으면 쓰지 않고 그 기록 값을 출력한다.
+- 토픽 기록이 규칙 위반이면 `--explicit`과의 충돌 검사보다 먼저 규칙 위반(종료 코드 2)으로 멈춘다. 기록이 정상이고 `--explicit`과 다르면 충돌로 멈춘다.
+
+| 상황 | stderr | 종료 코드 |
+|---|---|---|
+| 인자 오류(값 없는 옵션, `--topic` 없이 `--explicit`·`--pin`, `--explicit` 규칙 위반) | 사용법·검증 메시지 | 2 |
+| 토픽 없음 | `resolve-base: topic not found: <t>` | 3 |
+| 기록과 `--explicit` 충돌 | `resolve-base: explicit base <b> conflicts with recorded <r>` | 3 |
+| 세 출처 모두 값 없음 | `resolve-base: base branch not configured` | 3 |
+| 토픽 기록 또는 결정한 값이 규칙 위반(파일을 직접 고친 경우) | `resolve-base: invalid baseBranch in <topic\|config>: <value>` | 2 |
+| 상태 파일 파싱 실패, 토픽 항목이 객체가 아님, `--pin` 쓰기 실패 | 기존 형식 | 1 |
+
+호출 위치(`flow-review`·`flow-docs`·`flow-pr`·`provision.sh`·`flow-worktree` T3)는 결과를 같은 방식으로 처리한다: 종료 코드 0이면 stdout을 쓰고, stderr가 `resolve-base: base branch not configured`면 `/flow-setup git` 안내를 내고 멈추며, 그 밖의 비-0이면 stderr를 보여 주고 멈춘다.
+
 #### 종료 코드
 
 | 코드 | 의미 | 해당 경로 |
 |---|---|---|
 | 0 | 성공 | — |
 | 1 | 오류 | 상태 파일 파싱·읽기·쓰기 실패, 대상 토픽 값이 객체가 아님 |
-| 2 | 사용법·입력 오류 | 인자 누락, 값 없는 옵션, 알 수 없는 서브커맨드, 이름 규칙 위반, 필드 표 밖 필드, 값 규칙 위반, config 경로·값 오류, 전역 필드에 `--topic` 사용, 보호·읽기 전용 필드 쓰기 |
-| 3 | 규칙 거부 | 허용되지 않는 상태 전이, 이미 있는 토픽 등록, 없는 토픽, 알 수 없는 상태로 `force-state`, 플래그 없는 순방향 `force-state` |
+| 2 | 사용법·입력 오류 | `resolve-base`가 결정한 값의 규칙 위반, 인자 누락, 값 없는 옵션, 알 수 없는 서브커맨드, 이름 규칙 위반, 필드 표 밖 필드, 값 규칙 위반, config 경로·값 오류, 전역 필드에 `--topic` 사용, 보호·읽기 전용 필드 쓰기 |
+| 3 | 규칙 거부 | `resolve-base`의 토픽 없음·충돌·미설정, 허용되지 않는 상태 전이, 이미 있는 토픽 등록, 없는 토픽, 알 수 없는 상태로 `force-state`, 플래그 없는 순방향 `force-state` |
 
 호출자는 0과 0이 아닌 값만 구분해도 된다.
 

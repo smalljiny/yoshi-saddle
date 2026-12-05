@@ -37,7 +37,7 @@ Remote detection: single remote pattern
 ## BASE_CHECK_FAILED
 
 ```text
-  ⚠ Could not verify {pull_remote}/{base_branch}. Proposing main as the default. You can change it in Step 8.
+  ⚠ Could not verify {pull_remote}/{base_branch}. Leaving baseBranch unset. Enter it in Step 8.
 ```
 
 ## UNSET_VALUE
@@ -95,4 +95,10 @@ Saved:
   branchPattern: {branch_pattern}
 
 /flow-pr, /flow-docs, and /flow-review now use these values.
+```
+
+## BASE_REQUIRED
+
+```text
+baseBranch is not set. Enter it as baseBranch=<branch>.
 ```

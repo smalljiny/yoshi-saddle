@@ -318,3 +318,9 @@ worktree 는 남아 있습니다. 같은 teardown 을 다시 실행하면 이어
 ```text
 해당 없음
 ```
+
+## BASE_NOT_CONFIGURED
+
+```text
+기준 브랜치가 설정되지 않았습니다. /flow-setup git으로 config.git.baseBranch를 설정한 뒤 다시 실행하세요.
+```

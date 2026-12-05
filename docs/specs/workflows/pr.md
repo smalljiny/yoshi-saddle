@@ -15,7 +15,7 @@
 
 .harness/
 └── scripts/
-    └── dev-context.js        # branchType, baseBranch 필드 읽기
+    └── dev-context.js        # branchType 읽기, resolve-base로 기준 브랜치 결정
 ```
 
 ### 토픽 필드 (dev-context.json)
@@ -33,7 +33,7 @@
 ```
 
 - `branchType`: `feature`·`fix`·`chore` 중 하나. plan 단계에서 기록되며 PR 메타데이터로 보존된다 (브랜치명 패턴 검증은 `config.git.branchPattern`이 담당).
-- `baseBranch`: 토픽별 override. `null`이면 `config.git.baseBranch` 사용.
+- `baseBranch`: 토픽의 기준 브랜치. `/flow-pr` Step 3은 `resolve-base --topic=<topic> --pin`으로 정한다(토픽 기록 → `config.git.baseBranch`, 기본값 없음, 미설정이면 `/flow-setup git` 안내 후 정지). 기록된 브랜치가 로컬 ref에 없으면(`git rev-parse --quiet --verify <branch>` 실패) `set-field --topic=<topic> --field=baseBranch`로 기록을 고치라고 안내한다.
 - `refDoc`: PR body의 참조 문서 링크 삽입에 사용 (`reference-docs-workflow.md` 참조).
 
 ### VALID_TRANSITIONS (관련 전이)
@@ -62,7 +62,7 @@
 
 ### git 원격 설정 참조
 
-`config.git.pushRemote`·`config.git.baseBranch`·`config.git.branchPattern`을 사용 (스키마 및 기본값은 `dev-context-config.md` 참조).
+`config.git.pushRemote`·`config.git.branchPattern`을 사용하고, 기준 브랜치는 `resolve-base`로 정한다 (스키마 및 기본값은 `dev-context-config.md` 참조).
 
 ## 제약사항
 
