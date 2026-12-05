@@ -420,3 +420,58 @@ Story {story_id}은 완료로 표시돼 있지만 커밋 {sha}이 HEAD의 조상
 ```text
 Story를 다시 실행하지 않고 기존 커밋 {sha}로 완료를 기록했습니다.
 ```
+
+## RETEST_COMMAND_REFUSED
+
+```text
+재시험을 실행하지 않았습니다: {command}
+명령에 줄바꿈이나 셸 메타문자가 있거나, prompt Story의 명령이거나, 실행을 승인받지 못했습니다. 보고서 testRuns에 평범한 테스트 명령(가능하면 계획 문서에 적힌 명령)을 적은 뒤 다시 실행하세요.
+```
+
+## BATCH_REASON_RETEST_REFUSED
+
+```text
+재시험 명령 거부
+```
+
+## RERUN_CLEAN_TREE
+
+```text
+Story {story_id}을 다시 실행하기 전에 작업 트리의 이 Story 변경을 되돌리거나 따로 보관하세요(스테이징도 해제). 그대로 두면 새 기준선에 포함되어 재실행이 no-change나 baseline-overlap으로 멈춥니다.
+```
+
+## RETEST_APPROVE_Q
+
+```text
+완료 보고서 대조 뒤 파일이 바뀌어 Story {story_id}의 보고서 테스트 명령을 다시 실행해야 합니다. 일부 또는 전부가 계획 문서에 없는 명령입니다. 실행할까요? {commands}
+```
+
+## RETEST_APPROVE_HEADER
+
+```text
+재시험
+```
+
+## RETEST_APPROVE_RUN_LABEL
+
+```text
+실행
+```
+
+## RETEST_APPROVE_RUN_DESC
+
+```text
+저장소 루트에서 명령을 실행하고 결과를 기록합니다.
+```
+
+## RETEST_APPROVE_STOP_LABEL
+
+```text
+정지
+```
+
+## RETEST_APPROVE_STOP_DESC
+
+```text
+실행하지 않습니다. Story는 커밋 전에 멈춥니다.
+```

@@ -420,3 +420,58 @@ All Stories in the plan are complete. Next: /flow-review
 ```text
 Recorded completion from the existing commit {sha} without running the Story again.
 ```
+
+## RETEST_COMMAND_REFUSED
+
+```text
+Retest not run: {command}
+The commands contain a newline or shell metacharacter, belong to a prompt Story, or were not approved. Record plain test commands (preferably ones the plan names) in the report testRuns, then run again.
+```
+
+## BATCH_REASON_RETEST_REFUSED
+
+```text
+retest command refused
+```
+
+## RERUN_CLEAN_TREE
+
+```text
+Before running Story {story_id} again, revert or set aside its working-tree changes (and unstage them). Otherwise the new baseline includes them and the rerun stops with no-change or baseline-overlap.
+```
+
+## RETEST_APPROVE_Q
+
+```text
+Files changed after the completion report check, so Story {story_id} must rerun the report's test commands. Some or all of them are not in the plan. Run them? {commands}
+```
+
+## RETEST_APPROVE_HEADER
+
+```text
+Retest
+```
+
+## RETEST_APPROVE_RUN_LABEL
+
+```text
+Run
+```
+
+## RETEST_APPROVE_RUN_DESC
+
+```text
+Run the commands from the repository root and record the results.
+```
+
+## RETEST_APPROVE_STOP_LABEL
+
+```text
+Stop
+```
+
+## RETEST_APPROVE_STOP_DESC
+
+```text
+Do not run them. The Story stops before the commit.
+```

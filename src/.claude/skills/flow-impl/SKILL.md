@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 name: flow-impl
 description: Execute Stories from the implementation plan. Supports `--all` for sequential batch execution of all remaining Stories. Automatically invokes tdd-specialist and code-reviewer per Story. Stops after one Story by default; `--all` or `config.dev_impl.batch_mode=true` runs all remaining Stories sequentially.
 origin: harness
@@ -259,6 +259,8 @@ For `config` and `infra` Stories, the main session is the implementer: after the
 
 Every failure below stops the Story before its completion is recorded. "Stop" means: show the failure, run no later step of this Story, and (single run) end without the terminal briefing's next-Story line; in batch mode set `batch_failed = true` with the reason shown and go to Step 11.
 
+For every stop from the Step 5 row through the `precommit-failed` and `commit-failed` rows, also output {{msg:RERUN_CLEAN_TREE}} (`{story_id}`: the stopped Story): the Story's changes stay in the working tree (and staged after `commit-failed`), and a rerun's Step 4 `snapshot` records them in the new baseline, so the rerun stops with `no-change` or `baseline-overlap` unless the user first reverts or sets those changes aside.
+
 | Failure point | Single run | Batch (`batch_failed` reason) | Reaches `git commit` | Steps 9–10 |
 |---|---|---|---|---|
 | Step 1 history mismatch (a `[x]` Story whose Done SHA is not an ancestor of HEAD) | show {{msg:HISTORY_MISMATCH}}, stop | {{msg:BATCH_REASON_HISTORY_MISMATCH}} → Step 11 | not reached | not run |
@@ -267,6 +269,7 @@ Every failure below stops the Story before its completion is recorded. "Stop" me
 | Step 5.5 `verify` execution failure or `ok:false` | show codes, stop | {{msg:BATCH_REASON_REPORT_CHECK}} → Step 11 | not reached | not run |
 | Step 6 code-reviewer blocking issue not resolved | show the issue, stop | {{msg:BATCH_REASON_REVIEW_ISSUE}} → Step 11 | not reached | not run |
 | Step 6.5 `finalize` execution failure or `ok:false` | show codes, stop | {{msg:BATCH_REASON_REPORT_CHECK}} → Step 11 | not reached | not run |
+| Step 6.5 ② retest command refused (metacharacter, `prompt` Story with `testRuns`, or `STOP` in the approval question) | show {{msg:RETEST_COMMAND_REFUSED}}, stop | {{msg:BATCH_REASON_RETEST_REFUSED}} → Step 11 | not reached | not run |
 | Step 6.5 `record-retest` execution failure or `ok:false` | show codes, stop | {{msg:BATCH_REASON_RETEST}} → Step 11 | not reached | not run |
 | Step 7 (b) `record-criteria` execution failure or `ok:false` | show, stop | {{msg:BATCH_REASON_CRITERIA}} → Step 11 | not reached | not run |
 | Step 7 one or more stop-target criteria FAIL (`prompt`: Acceptance below N or a malformed Acceptance line; Eval lines within the Acceptance allowance excluded) | show, stop | {{msg:BATCH_REASON_CRITERIA}} → Step 11 | not reached | not run |
@@ -318,7 +321,12 @@ Apply the step check rule. `ok:false` (for example `no-change`, `baseline-overla
 
 When `retestNeeded` is `false`, skip ② and ③ and go to Step 7.
 
-**② Rerun the report's tests** (only when `retestNeeded` is `true`): read `testRuns` from the report `<topic_dir>/story-reports/<story_id>.json`. Run every `command` in the listed order from the repository root, one Bash call per command, and build one result `{command, exitCode, summary}` per command: `command` unchanged, `exitCode` the integer exit code (a command ended by a signal or timeout gets a non-zero integer such as `128 + signal`), `summary` the last line of its output. A non-zero exit does not stop here; it goes into the results. When `testRuns` is empty, the result array is `[]`.
+**② Rerun the report's tests** (only when `retestNeeded` is `true`): read `testRuns` from the report `<topic_dir>/story-reports/<story_id>.json`. The commands come from the implementer, so decide before running any of them:
+- **Refuse** (run nothing) when the Story Type is `prompt` and `testRuns` is not empty, or when any `command` contains a newline or a shell metacharacter (`;`, `&`, `|`, `<`, `>`, a backtick, `$(`), searched in the whole string including quoted parts. Output {{msg:RETEST_COMMAND_REFUSED}} (`{command}`: the first command with a newline or metacharacter; for a `prompt` Story or a `STOP` answer, all `testRuns` commands separated by ` ; `); single run stops; batch sets `batch_failed = true` with reason {{msg:BATCH_REASON_RETEST_REFUSED}} and goes to Step 11. Steps 7 and 8 are not reached.
+- **Run without asking** when every `command` is exactly equal to a backtick literal in the current Story's plan block (its `**Tasks**:` or `**Completion Criteria**:` lines) as read in Step 2, before the implementer ran; a literal added to the plan after Step 2 does not count. The user reviewed the plan, so these commands are approved.
+- **Ask** otherwise: call `AskUserQuestion` with {{ask:RETEST_APPROVE|RUN|STOP}} (`{story_id}`: the Story; `{commands}`: the `testRuns` commands in order, separated by ` ; `). Answer-required IDs: `RETEST_APPROVE_Q`, `RETEST_APPROVE_HEADER`, `RETEST_APPROVE_RUN_LABEL`, `RETEST_APPROVE_RUN_DESC`, `RETEST_APPROVE_STOP_LABEL`, `RETEST_APPROVE_STOP_DESC`. Apply the answer-required check; if it stops, run nothing and stop the Story. `RUN` (Recommended): run them. `STOP`: handle it as a refusal above. This question pauses batch mode too, because running implementer-written commands needs the user's approval.
+
+When the commands may run, run every `command` in the listed order from the repository root, one Bash call per command, and build one result `{command, exitCode, summary}` per command: `command` unchanged, `exitCode` the integer exit code (a command ended by a signal or timeout gets a non-zero integer such as `128 + signal`), `summary` the last line of its output. A non-zero exit does not stop here; it goes into the results. When `testRuns` is empty, the result array is `[]`.
 
 **③ Record the retest**: pass the result array on stdin with a quoted HEREDOC:
 
@@ -469,7 +477,7 @@ echo 'STORY_COMMIT_STEP=done'
 2. Step 5: implementer failure reported only as text
 3. Step 5.5 and 6.5: report check failed (`verify`, `finalize`)
 4. Step 6: code-reviewer blocking issue not resolved ({{msg:BATCH_REASON_REVIEW_ISSUE}})
-5. Step 6.5: retest failed (`record-retest`)
+5. Step 6.5: retest command refused, or retest failed (`record-retest`)
 6. Step 7: criteria recording failed (`record-criteria`), a stop-target criterion FAILs (`prompt`: Acceptance not met or malformed), or a `prompt` Story has no Acceptance line
 7. Step 8: `NO_COMMIT_FIELD` declined or commit refused (`n`)
 8. Step 8: commit check failed (`precommit-failed`, `postcommit-failed`, no marker) or commit command failed (`commit-failed`)
@@ -581,7 +589,7 @@ Each terminal briefing starts and ends with a `---` line. Write free-text items 
 - **Commit from plan** — commit message comes from the Story's `**Commit**` field; never invent a message
 - **Checked commit with SHA record** — Step 8 runs `precommit`, a literal-path commit of `finalFiles`, and `postcommit` in one Bash call; Step 9 records the Story header, the `- **Done**:` line with the full SHA (or `skipped`), the done Task checkboxes, and the passed criteria checkboxes in one Edit
 - **auto_commit default is false** — user sees and approves each commit unless `config.dev_impl.auto_commit=true`
-- **batch + auto_start + auto_commit = fully unattended** — enabling all three removes every human gate after Story 1 approval; use only in trusted environments
+- **batch + auto_start + auto_commit = fully unattended** — enabling all three removes every human gate after Story 1 approval, except the Step 6.5 retest approval question for commands that are not backtick literals in the Story's plan block; use only in trusted environments
 - **Explicit Story overrides batch_mode** — `/flow-impl S2` always runs a single Story regardless of `config.dev_impl.batch_mode`; `--all` always activates batch mode
 - **amend forbidden** — always create a new commit; review-fix commits are separate
 
