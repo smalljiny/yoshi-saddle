@@ -140,6 +140,17 @@ When a Story is complete, its checkbox is updated:
 ### [ ] Story N  →  ### [x] Story N
 ```
 
+In the same edit, `/flow-impl` adds a Done line to the Story block that records the Story's commit:
+
+```
+- **Done**: <full sha>
+```
+
+- `<full sha>` is the full commit SHA of the Story commit (`git rev-parse HEAD` output). When the user skips the commit for the Story, the line is `- **Done**: skipped`.
+- **Position**: the line directly above the `- **Commit**:` line. When the Story block has no `**Commit**` field (plans written before that contract), the line goes directly after the last line of the Story block, before the next `### ` or `## ` heading (or at the end of the file when no heading follows).
+- **Compatibility**: a `[x]` Story with no `**Done**` line (plans written before this rule) counts as complete.
+- `plan-review` does not check the `**Done**` line.
+
 ## Commit Section
 
 Each Story includes a `**Commit**` field describing the commit to create when the Story is complete.
