@@ -14,6 +14,7 @@ spec·implementation-plan·spec-review·plan-review·review-report·PR 본문은
 |---|---|---|---|
 | spec | `.harness/contracts/spec.md` | brainstorming + `/flow-spec` | `/flow-spec` Step 7, Codex `spec-review` |
 | implementation-plan | `.harness/contracts/implementation-plan.md` | planner (`/flow-plan`) | Codex `plan-review`, `/flow-impl` |
+| Story 완료 보고서 | `.harness/contracts/completion-report.md` | tdd-specialist·refactor-cleaner·prompt-engineer, `config`·`infra`는 `/flow-impl` 메인 세션 | `story-check.js verify`, `/flow-impl` |
 | spec-review 보고서 | `.harness/contracts/spec-review.md` | Codex `spec-review` | `/flow-spec`, `/flow-plan` |
 | plan-review 보고서 | `.harness/contracts/plan-review.md` | Codex `plan-review` | `/flow-impl` |
 | review-report | `.harness/contracts/review-report.md` | `/flow-review` | `/flow-done`, 사용자 |

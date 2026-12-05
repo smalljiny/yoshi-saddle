@@ -29,7 +29,8 @@ harness 구성 요소의 설계 계약과 동작 명세. 각 파일은 단일 �
 | [flow-init-language-block.md](flow-init-language-block.md) | `/flow-init`의 `## Language` 블록 생성과 쓰기 안전장치 — recommend 권장값 질문, 시작 시 스냅숏, `lang.js check` 쓰기 전 검사, 재확인·백업 순서, 쓰기 중단 상태, explain 적용값 안내 |
 | [message-catalogs.md](message-catalogs.md) | 사용자 대면 메시지의 ko·en 카탈로그 — 카탈로그 위치·형식, `{{msg:…}}`·`{{ask:…}}` 참조 토큰, 로드와 누락 처리(답을 받는 질문은 멈춤), 에이전트 `Language:` 줄 전달, `i18n-check.js` 검사와 `residual-allow.json`, 배포 시 언어 블록 부재 안내 |
 | [doc-format-unification.md](doc-format-unification.md) | 산출물 형식 단일 원본(`.harness/contracts/`·`pr-body.md`), 영어 고정 제목·체크 항목 이름, 형식 복제본 대신 contract 필수 읽기, Codex spec-review 구 한국어 제목 별칭과 섹션 중복 판정 |
-| [wf-task-tracking.md](wf-task-tracking.md) | implementation 에이전트(tdd-specialist·refactor-cleaner·prompt-engineer)의 Task 도구 추적 정형 패턴 |
+| [wf-task-tracking.md](wf-task-tracking.md) | implementation 에이전트(tdd-specialist·refactor-cleaner·prompt-engineer)의 Task 도구 진행 표시 패턴. Task 완료는 완료 보고서로 판정 |
+| [story-completion-check.md](story-completion-check.md) | `/flow-impl`의 Story 완료 확인 — 완료 보고서 계약, `story-check.js` 서브커맨드와 문제 코드, 커밋 전 재시험과 명령 승인, 확인된 커밋, `- **Done**: <sha>` 기록과 재개 판정 |
 | [worktree-provisioning.md](worktree-provisioning.md) | 토픽 sibling worktree 프로비저닝 — 하네스 원본 저장소의 1b self-sync, base 결정(`resolve-base`: 토픽 기록→`--base`→`config.git.baseBranch`, 기본값 없음, 생성 시 토픽에 고정), `current_topic` 고정과 `DEV_CONTEXT_PATH`, 입력 검증, `flow-worktree` S3 판정과 T3 머지 확인, `provision.test.sh` 케이스 |
 
 ### workflows/ — 단계별 워크플로우 (커맨드)
@@ -38,7 +39,7 @@ harness 구성 요소의 설계 계약과 동작 명세. 각 파일은 단일 �
 |------|------------|------|
 | [workflows/spec.md](workflows/spec.md) | `/flow-spec` | 스펙 작성 흐름. brainstorming 스킬 연동, 토픽 등록, Codex spec-review 루프 |
 | [workflows/plan.md](workflows/plan.md) | `/flow-plan` | 구현 계획 생성. planner 에이전트, `implementation-plan.md` 산출, Codex plan-review 루프 (`config.plan.auto_review`) |
-| [workflows/impl.md](workflows/impl.md) | `/flow-impl` | Task 실행·커밋 계약 및 배치 모드. 커밋 메시지 형식, auto_commit, `--all` 순차 자동 실행, 실패 중단 정책 |
+| [workflows/impl.md](workflows/impl.md) | `/flow-impl` | Story 실행 흐름·커밋 계약 및 배치 모드. 보고서 대조·재시험·확인된 커밋·Done SHA 기록, 커밋 메시지 형식, auto_commit, `--all` 순차 자동 실행, 실패 중단 정책 |
 | [workflows/review.md](workflows/review.md) | `/flow-review` | 리뷰 워크플로우. code-reviewer·security-reviewer 병렬 실행, adversarial-review 활성화 조건, review-report 형식 |
 | [workflows/docs.md](workflows/docs.md) | `/flow-docs` | 참조 문서 생성·갱신 흐름. git diff 기반 파일 수집, `docs/specs/<name>.md` 업데이트, `refDoc` 필드 기록 |
 | [workflows/pr.md](workflows/pr.md) | `/flow-pr` | PR 발행 흐름. first-run(`gh pr create`)·re-entry(`gh pr edit`) 분기, PR body 템플릿, 브랜치 설정 |
@@ -103,7 +104,8 @@ topic-lifecycle                          ← 상태 기계 중앙 참조
        └─ review-engine                  ← plan-review 1회 실행·검증·발행
             └─ codex/codex-review        ← Codex 엔진 개별 사항
   └─ workflows/impl                      ← impl:* 상태 (커밋 계약 + 배치 모드)
-       ├─ wf-task-tracking               ← Task 도구 추적 패턴
+       ├─ story-completion-check         ← 완료 보고서 대조·재시험·확인된 커밋·Done SHA
+       ├─ wf-task-tracking               ← Task 도구 진행 표시 패턴
        └─ workflows/review               ← review-fix 상세
   └─ workflows/review                    ← review:* 상태
   └─ workflows/docs                      ← docs:* 상태 (참조 문서 생성·갱신 1차 책임)
