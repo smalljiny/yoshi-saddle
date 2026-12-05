@@ -130,12 +130,6 @@ commit refused by user
 user declined to skip commit (no **Commit** field)
 ```
 
-## BATCH_REASON_UNCHECKED_TASKS
-
-```text
-user-declared unchecked tasks (real non-execution)
-```
-
 ## CRITERIA_TITLE
 
 ```text
@@ -194,49 +188,6 @@ Files to stage: {files}
 
 ```text
 Commit now? (y/n/skip)
-```
-
-## UNCHECKED_TASKS_Q
-
-```text
-{count} unchecked Task(s) remain. What is the reason?
-```
-
-## UNCHECKED_TASKS_HEADER
-
-```text
-Task gate
-```
-
-## UNCHECKED_TASKS_REPORT_MISSING_LABEL
-
-```text
-Report missing
-```
-
-## UNCHECKED_TASKS_REPORT_MISSING_DESC
-
-```text
-The Task was done but the TaskUpdate(completed) call was missed
-```
-
-## UNCHECKED_TASKS_NOT_DONE_LABEL
-
-```text
-Not done
-```
-
-## UNCHECKED_TASKS_NOT_DONE_DESC
-
-```text
-The Task really was not done, or the Story definition is flawed
-```
-
-## UNCHECKED_STOP
-
-```text
-Unchecked Tasks remain. Re-run the Story or fix the plan, then try again.
-  /flow-impl {story_id}
 ```
 
 ## STORY_COMPLETE_TITLE
@@ -315,4 +266,85 @@ Completed before stopping:
 Resume after fixing the issue:
   /flow-impl          Resume from the failed Story
   /flow-impl --all    Re-run batch from the failed Story
+```
+
+## BATCH_REASON_SNAPSHOT_FAILED
+
+```text
+baseline recording failed
+```
+
+## BATCH_REASON_REPORT_CHECK
+
+```text
+completion report check failed ({codes})
+```
+
+## BATCH_REASON_RETEST
+
+```text
+retest failed ({codes})
+```
+
+## BATCH_REASON_COMMIT_CHECK
+
+```text
+commit check failed ({codes})
+```
+
+## BATCH_REASON_COMMIT_COMMAND
+
+```text
+commit command failed
+```
+
+## CODES_EXECUTION_FAILURE
+
+```text
+execution failure
+```
+
+## CHECK_FAILED_TITLE
+
+```text
+Story {story_id} check failed: {step}
+```
+
+## CHECK_PROBLEM
+
+```text
+  - {code}: {detail}
+```
+
+## CHECK_RUN_FAILED
+
+```text
+  story-check.js {subcommand} did not run correctly (exit {exit_code}): {output}
+```
+
+## ACCEPTANCE_LINE_MISSING
+
+```text
+evidence-not-available: the prompt Story has no Acceptance line. Add an `Acceptance: N/M eval 통과` line to its Completion Criteria and run again.
+```
+
+## COMMIT_COMMAND_FAILED
+
+```text
+git commit failed: {output}
+No commit was created. The Story files staged for the commit stay staged; check them with git status.
+```
+
+## COMMIT_MISMATCH_NOTICE
+
+```text
+The commit {sha} does not match the checked files, so completion was not recorded. The commit was not reverted.
+Mismatched: {paths}
+```
+
+## COMMIT_MARKER_MISSING
+
+```text
+The commit call ended without a result marker. Current HEAD: {head}
+Check whether the commit was created; the next run classifies it.
 ```

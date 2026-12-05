@@ -130,12 +130,6 @@ auto_start 모드: 승인 없이 바로 구현을 시작합니다. (config.dev_i
 사용자가 commit 건너뛰기를 거절함 (**Commit** 필드 없음)
 ```
 
-## BATCH_REASON_UNCHECKED_TASKS
-
-```text
-사용자가 미체크 Task를 실제 미수행으로 지정함
-```
-
 ## CRITERIA_TITLE
 
 ```text
@@ -194,49 +188,6 @@ auto_commit: {commit_message}
 
 ```text
 지금 commit하시겠습니까? (y/n/skip)
-```
-
-## UNCHECKED_TASKS_Q
-
-```text
-미체크 Task {count}건이 남아 있습니다. 의도를 알려주세요.
-```
-
-## UNCHECKED_TASKS_HEADER
-
-```text
-Task 게이트
-```
-
-## UNCHECKED_TASKS_REPORT_MISSING_LABEL
-
-```text
-보고 누락
-```
-
-## UNCHECKED_TASKS_REPORT_MISSING_DESC
-
-```text
-수행은 됐지만 TaskUpdate(completed) 호출이 누락된 경우
-```
-
-## UNCHECKED_TASKS_NOT_DONE_LABEL
-
-```text
-실제 미수행
-```
-
-## UNCHECKED_TASKS_NOT_DONE_DESC
-
-```text
-Task가 정말 수행되지 않은 경우 또는 Story 정의 결함
-```
-
-## UNCHECKED_STOP
-
-```text
-미체크 Task가 남아 있습니다. Story를 재실행하거나 plan을 수정한 뒤 다시 시도하세요.
-  /flow-impl {story_id}
 ```
 
 ## STORY_COMPLETE_TITLE
@@ -315,4 +266,85 @@ Task가 정말 수행되지 않은 경우 또는 Story 정의 결함
 문제를 고친 뒤 다시 진행하세요:
   /flow-impl          실패한 Story부터 재개
   /flow-impl --all    실패한 Story부터 배치 재실행
+```
+
+## BATCH_REASON_SNAPSHOT_FAILED
+
+```text
+기준선 기록 실패
+```
+
+## BATCH_REASON_REPORT_CHECK
+
+```text
+완료 보고서 대조 실패 ({codes})
+```
+
+## BATCH_REASON_RETEST
+
+```text
+재시험 실패 ({codes})
+```
+
+## BATCH_REASON_COMMIT_CHECK
+
+```text
+커밋 대조 실패 ({codes})
+```
+
+## BATCH_REASON_COMMIT_COMMAND
+
+```text
+커밋 명령 실패
+```
+
+## CODES_EXECUTION_FAILURE
+
+```text
+실행 실패
+```
+
+## CHECK_FAILED_TITLE
+
+```text
+Story {story_id} 점검 실패: {step}
+```
+
+## CHECK_PROBLEM
+
+```text
+  - {code}: {detail}
+```
+
+## CHECK_RUN_FAILED
+
+```text
+  story-check.js {subcommand}가 정상 실행되지 않았습니다 (종료 코드 {exit_code}): {output}
+```
+
+## ACCEPTANCE_LINE_MISSING
+
+```text
+evidence-not-available: prompt Story에 Acceptance 줄이 없습니다. Completion Criteria에 `Acceptance: N/M eval 통과` 줄을 넣고 다시 실행하세요.
+```
+
+## COMMIT_COMMAND_FAILED
+
+```text
+git commit 실패: {output}
+커밋은 만들어지지 않았습니다. 커밋하려고 스테이징한 Story 파일은 스테이징된 채로 남아 있으니 git status로 확인하세요.
+```
+
+## COMMIT_MISMATCH_NOTICE
+
+```text
+커밋 {sha}이 점검한 파일과 맞지 않아 완료를 기록하지 않았습니다. 커밋은 되돌리지 않았습니다.
+어긋난 항목: {paths}
+```
+
+## COMMIT_MARKER_MISSING
+
+```text
+커밋 호출이 결과 마커 없이 끝났습니다. 현재 HEAD: {head}
+커밋이 만들어졌는지 확인하세요. 다음 실행이 이를 분류합니다.
 ```

@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: flow-impl
 description: Execute Stories from the implementation plan. Supports `--all` for sequential batch execution of all remaining Stories. Automatically invokes tdd-specialist and code-reviewer per Story. Stops after one Story by default; `--all` or `config.dev_impl.batch_mode=true` runs all remaining Stories sequentially.
 origin: harness
@@ -153,23 +153,22 @@ Branch on the result:
 - If the output equals the string `"true"`: print {{msg:AUTO_START_NOTICE}} immediately after the briefing block (not merged into it), then proceed to Step 4 without waiting for approval.
 - Otherwise (empty string, `"false"`, or any other value): preserve current behavior — do not start implementation without approval. Approval comes from the user's free reply in the conversation; do not ask it through `AskUserQuestion` or a catalog message.
 
-### 4. Create Task entries for the Story
+### 4. Start Task progress and record the baseline
 
-Step 3 직후, 현재 Story의 `**Tasks**:` 목록을 파싱해 Task 도구 entries를 일괄 생성한다.
+1. **Task progress (display only)**: parse every `- [ ] T<storyN>.<taskM> — <subject>` line of the current Story's `**Tasks**:` list (skip sub-bullets, code blocks, and tables). Call `TaskCreate(taskId=T<storyN>.<taskM>, subject=<subject>, activeForm=<derived>, status='pending')` for every Task in one batch, deriving `activeForm` with the rules in `.claude/skills/wf-task-tracking/SKILL.md`. When `TaskCreate` is not available or fails (including a duplicate ID on a retried Story), continue without a warning. Task tool entries only show progress; Task completion comes from the completion report (Step 9).
+2. **Baseline**: run
 
-**파싱 규칙:**
-- 각 `- [ ] T<storyN>.<taskM> — <subject>` 라인을 추출한다 (sub-bullet, 코드 블록, 표는 제외).
-- `T<storyN>.<taskM>`을 Task 도구 entry id로 매핑한다.
-- subject(라인 첫 줄)를 Task 도구 entry `subject` 필드로 그대로 사용한다.
-- `activeForm` 필드는 wf-task-tracking 스킬의 파생 규칙(한국어 종결형 → `X 중`, English imperative → `-ing` 형)으로 생성한다.
+   ```bash
+   node .harness/scripts/story-check.js snapshot --story=<story_id> --topic-dir=<topic_dir>
+   ```
 
-**호출 트리거** (prompt-authoring 규칙 7): Step 3 직후, 현재 Story의 Tasks 목록을 파싱해 모든 Task에 대해 `TaskCreate(taskId=T<storyN>.<taskM>, subject=<subject>, activeForm=<derived>, status='pending')`를 일괄 호출한다.
+   `<story_id>` is `S<N>` for the plan heading `### [ ] Story N`. `<topic_dir>` is the directory that holds the plan file (the directory part of the `plan` field). Keep the `attempt` value from the output for Step 5. `snapshot` moves the files of an earlier attempt of the same Story to `story-reports/attempts/`.
 
-**실패 처리**: TaskCreate 호출 실패 시 stderr에 경고를 출력하고 진행한다 — plan markdown 체크박스가 단일 진실 원천이므로 에이전트 동작은 영향 없다. 에이전트는 wf-task-tracking 스킬의 "실패 처리" fallback에 따라 entry 누락을 호출자에게 보고한 뒤 markdown을 단일 진실 원천으로 계속 작동한다 (Step 9.5는 누락된 entry를 재생성하지 않는다 — `[x]` 라인의 entry 상태만 `completed`로 정렬한다).
+**Step check rule** — applies to every `story-check.js` call in Steps 4, 5.5, 6.5, and 7 (b): run the call in its own Bash invocation from the repository root, and judge it in the main session. The call succeeds only when it exits 0 and its stdout is one JSON line whose `ok` is `true`. A non-zero exit or stdout that does not parse as JSON is an execution failure. Valid JSON with `ok:false` is a check failure. Both are failures: go to the next step only on a valid `ok:true`. On a failure, output {{msg:CHECK_FAILED_TITLE}}, then one {{msg:CHECK_PROBLEM}} line per item in `problems` for a check failure, or {{msg:CHECK_RUN_FAILED}} for an execution failure, then apply the matching row of the Stop Rules table below. `{story_id}` is the Story ID, `{step}` is the step and subcommand (for example `Step 5.5 verify`), `{code}` and `{detail}` are the fields of one problem, `{subcommand}` is the story-check.js subcommand, `{exit_code}` is the exit code, and `{output}` is the `error` field of the stdout JSON when present, otherwise the last line of stderr (or of stdout when stderr is empty). Wherever a batch reason has `{codes}`, it is the problem codes of the failed call joined with `, `, or {{msg:CODES_EXECUTION_FAILURE}} for an execution failure or a Step 8 call without a marker.
 
-**Story 재시도 시 멱등성**: batch_failed 후 같은 Story가 재호출될 수 있다. 동일 `T<storyN>.<taskM>` ID에 TaskCreate가 중복 호출되어 Task 도구가 거부하더라도 본 단계는 stderr 경고 후 계속하며 무해하다 (markdown 단일 진실 원천 + 에이전트 fallback 경로 발동).
+### 5. Delegate implementation by Story Type
 
-### 5. **Automatically invoke agent by Story Type**
+**Report path**: `<topic_dir>/story-reports/<story_id>.json`.
 
 **Language line for delegations** (applies to every agent delegation in Steps 5 and 6 — tdd-specialist, prompt-engineer, refactor-cleaner, code-reviewer): immediately before the delegation, run
 
@@ -181,93 +180,167 @@ node .harness/scripts/lang.js resolve --kind=commit
 
 Judge each dimension separately: if a resolve exits non-zero or its stdout is not exactly `ko` or `en`, use `en` for that dimension. Put `Language: conversation=<ko|en> docs=<ko|en> commit=<ko|en>` as the first line of the delegation prompt.
 
-**Type: `tdd`** → Invoke **tdd-specialist** agent (Language line first, as above):
+**Completion report lines**: every implementation delegation prompt (tdd-specialist, prompt-engineer, refactor-cleaner) carries, after the Language line, the Story ID, the `attempt` from Step 4, the report path, and this line:
+
+```text
+Load `.harness/contracts/completion-report.md` and follow its process.
+```
+
+**Type: `tdd`** → Invoke **tdd-specialist** agent:
 - Write failing tests (RED)
 - Confirm tests fail
 - Minimal implementation (GREEN)
 - Confirm tests pass
 - Refactoring (REFACTOR)
 - Check coverage
+- Write the completion report
 
-**Type: `prompt`** → Invoke **prompt-engineer** agent (Language line first, as above):
-- Pass: Goal, Eval Cases (from Completion Criteria), Acceptance threshold, target file path
+**Type: `prompt`** → Invoke **prompt-engineer** agent:
+- Pass: Goal, Eval Cases (from Completion Criteria), Acceptance threshold, target file path, report path, `attempt`
 - Agent runs PROPOSE→EVAL→REFINE cycle via `stack-prompt` skill (max 5 iterations)
-- Agent reports outcome (success / stagnation / max iterations)
+- Agent reports outcome (success / stagnation / max iterations) and writes the completion report
 
-**Type: `refactor`** → Invoke **refactor-cleaner** agent (Language line first, as above):
+**Type: `refactor`** → Invoke **refactor-cleaner** agent:
 - Ensure test coverage exists before refactoring
 - Apply incremental structural improvements
+- Write the completion report
 
-**Type: `config`** → Direct handling:
-- Change and validate configuration files
+**Type: `config`** → Direct handling: change and validate configuration files.
 
-**Type: `infra`** → Direct handling:
-- Change infrastructure and document
+**Type: `infra`** → Direct handling: change infrastructure and document.
 
-**Batch failure condition**: If the invoked agent (tdd-specialist, prompt-engineer, or refactor-cleaner) reports an unresolvable failure:
-- `batch == true`: set `batch_failed = true` with reason {{msg:BATCH_REASON_TEST_FAILURE}} and proceed to Step 11 (terminal)
-- `batch == false`: surface the failure and stop
+For `config` and `infra` Stories, the main session is the implementer: after the last change, Load `.harness/contracts/completion-report.md` and follow its process, writing the report with the Write tool to the report path with the Step 4 `attempt`.
 
-### 6. **Automatically invoke code-reviewer agent** (immediately after implementation)
+**Failure branches**:
+- The implementer reports a failure and the report file exists → do not stop in Step 5. Go to Step 5.5, where `verify` returns `reported-failure` with the `failureReason`.
+- The implementer reports a failure only as text and the report file does not exist → `batch == true`: set `batch_failed = true` with reason {{msg:BATCH_REASON_TEST_FAILURE}} and proceed to Step 11 (terminal). `batch == false`: surface the failure and stop.
+
+### Stop Rules
+
+Every failure below stops the Story before its completion is recorded. "Stop" means: show the failure, run no later step of this Story, and (single run) end without the terminal briefing's next-Story line; in batch mode set `batch_failed = true` with the reason shown and go to Step 11.
+
+| Failure point | Single run | Batch (`batch_failed` reason) | Reaches `git commit` | Steps 9–10 |
+|---|---|---|---|---|
+| Step 4 `snapshot` execution failure or `ok:false` | show, stop | {{msg:BATCH_REASON_SNAPSHOT_FAILED}} → Step 11 | not reached | not run |
+| Step 5 implementer failure reported only as text (no report file) | surface, stop | {{msg:BATCH_REASON_TEST_FAILURE}} → Step 11 | not reached | not run |
+| Step 5.5 `verify` execution failure or `ok:false` | show codes, stop | {{msg:BATCH_REASON_REPORT_CHECK}} → Step 11 | not reached | not run |
+| Step 6 code-reviewer blocking issue not resolved | show the issue, stop | {{msg:BATCH_REASON_REVIEW_ISSUE}} → Step 11 | not reached | not run |
+| Step 6.5 `finalize` execution failure or `ok:false` | show codes, stop | {{msg:BATCH_REASON_REPORT_CHECK}} → Step 11 | not reached | not run |
+| Step 6.5 `record-retest` execution failure or `ok:false` | show codes, stop | {{msg:BATCH_REASON_RETEST}} → Step 11 | not reached | not run |
+| Step 7 (b) `record-criteria` execution failure or `ok:false` | show, stop | {{msg:BATCH_REASON_CRITERIA}} → Step 11 | not reached | not run |
+| Step 7 one or more stop-target criteria FAIL (`prompt`: Acceptance below N or a malformed Acceptance line; Eval lines within the Acceptance allowance excluded) | show, stop | {{msg:BATCH_REASON_CRITERIA}} → Step 11 | not reached | not run |
+| Step 7 `prompt` Story without an Acceptance line (`evidence-not-available`) | show {{msg:ACCEPTANCE_LINE_MISSING}}, stop | {{msg:BATCH_REASON_CRITERIA}} → Step 11 | not reached | not run |
+| Step 8 `NO_COMMIT_FIELD` answer other than `y`/`skip` | stop | {{msg:BATCH_REASON_NO_COMMIT_FIELD}} → Step 11 | not reached | not run |
+| Step 8 commit answer `n` | stop | {{msg:BATCH_REASON_COMMIT_REFUSED}} → Step 11 | not reached | not run |
+| Step 8 marker `STORY_COMMIT_STEP=precommit-failed` | show codes, stop | {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11 | not reached | not run |
+| Step 8 marker `STORY_COMMIT_STEP=commit-failed` | show {{msg:COMMIT_COMMAND_FAILED}}, stop | {{msg:BATCH_REASON_COMMIT_COMMAND}} → Step 11 | run, no commit created | not run |
+| Step 8 marker `STORY_COMMIT_STEP=postcommit-failed` | show {{msg:COMMIT_MISMATCH_NOTICE}}, stop | {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11 | commit created, not reverted | not run |
+| Step 8 call ends without a `STORY_COMMIT_STEP=` marker | show {{msg:COMMIT_MARKER_MISSING}}, stop | {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11 | unknown — show the output and HEAD | not run |
+
+### 5.5. Verify the completion report
+
+```bash
+node .harness/scripts/story-check.js verify --story=<story_id> --topic-dir=<topic_dir> --plan=<plan>
+```
+
+Apply the step check rule. For `reported-failure`, `{detail}` is the implementer's `failureReason`, shown unchanged. On a failure: single run stops; batch sets `batch_failed = true` with reason {{msg:BATCH_REASON_REPORT_CHECK}} and goes to Step 11. Steps 6–10 are not reached. Go to Step 6 only on a valid `ok:true`.
+
+### 6. **Automatically invoke code-reviewer agent** (immediately after verification)
 
 Immediately review the Story code (Language line first, as in Step 5):
 - Quality review
 - Immediate feedback + fixes
 
-**`tdd` 타입 전용 — simplify 스킬 후속 호출**: code-reviewer 완료 직후, Story Type이 `tdd`이면 외부 plugin 스킬 `simplify`를 Skill 도구로 호출해 실행한다.
+**`tdd` type only — simplify follow-up**: right after code-reviewer, when the Story Type is `tdd`, call the external plugin skill `simplify` with the Skill tool.
 
-- simplify는 외부 plugin으로 설치된 스킬이며, 사용 가능 스킬 목록에 `simplify`가 노출돼 있을 때만 동작한다. 등록되지 않은 환경에서는 이 단계를 건너뛴다.
-- simplify는 코드 재사용·효율성·품질을 재검토하고 개선이 있으면 즉시 수정한다.
-- `config`·`infra`·`refactor`·`prompt` 타입은 simplify를 적용하지 않는다. `prompt` 타입은 REFINE 사이클이 품질 개선을 담당한다.
+- `simplify` runs only when it appears in the available skill list. In other environments skip this step.
+- `simplify` reviews reuse, efficiency, and quality, and applies improvements immediately.
+- `config`, `infra`, `refactor`, and `prompt` Stories do not run `simplify`. For `prompt`, the REFINE cycle owns quality improvement.
 
-**`prompt` 타입 — code-reviewer는 comment-only**: `prompt-engineer`가 Eval Acceptance를 달성한 후 code-reviewer가 실행된다. code-reviewer는 **평가 대상 프롬프트 파일을 수정하지 않는다** — 관찰 사항만 보고한다. 프롬프트 파일 수정이 필요하면 `prompt-engineer`를 재호출해 eval 게이트를 다시 통과해야 한다.
+**`prompt` type — code-reviewer is comment-only**: code-reviewer runs after `prompt-engineer` reaches the Eval Acceptance. code-reviewer **does not edit the evaluated prompt file** — it reports observations only. When the prompt file needs a change, invoke `prompt-engineer` again so the change passes the eval gate.
 
 **Batch failure condition**: If code-reviewer reports a blocking issue that cannot be resolved automatically:
 - `batch == true`: set `batch_failed = true` with reason {{msg:BATCH_REASON_REVIEW_ISSUE}} and proceed to Step 11 (terminal)
 - `batch == false`: surface the issue and stop
 
+This branch reaches none of Step 6.5 (`finalize`), Step 7, Step 8 (commit), Step 9, or Step 10.
+
+### 6.5. Fix the commit targets and retest
+
+**① Finalize**:
+
+```bash
+node .harness/scripts/story-check.js finalize --story=<story_id> --topic-dir=<topic_dir>
+```
+
+Apply the step check rule. `ok:false` (for example `no-change`, `baseline-overlap`, `sensitive-path`) shows every problem code and `detail`; an execution failure shows the exit code and the stderr summary. On either failure: single run stops; batch sets `batch_failed = true` with reason {{msg:BATCH_REASON_REPORT_CHECK}} and goes to Step 11. Steps 7 and 8 are not reached. On a valid `ok:true`, keep `finalFiles` and `retestNeeded`.
+
+When `retestNeeded` is `false`, skip ② and ③ and go to Step 7.
+
+**② Rerun the report's tests** (only when `retestNeeded` is `true`): read `testRuns` from the report `<topic_dir>/story-reports/<story_id>.json`. Run every `command` in the listed order from the repository root, one Bash call per command, and build one result `{command, exitCode, summary}` per command: `command` unchanged, `exitCode` the integer exit code (a command ended by a signal or timeout gets a non-zero integer such as `128 + signal`), `summary` the last line of its output. A non-zero exit does not stop here; it goes into the results. When `testRuns` is empty, the result array is `[]`.
+
+**③ Record the retest**: pass the result array on stdin with a quoted HEREDOC:
+
+```bash
+node .harness/scripts/story-check.js record-retest --story=<story_id> --topic-dir=<topic_dir> <<'RETEST_JSON'
+[{"command": "<command>", "exitCode": 0, "summary": "<last line>"}]
+RETEST_JSON
+```
+
+Apply the step check rule. `ok:false` (`retest-failed`, `retest-side-effect`) shows every problem code and `detail`; an execution failure shows the exit code and the stderr summary. On either failure: single run stops; batch sets `batch_failed = true` with reason {{msg:BATCH_REASON_RETEST}} and goes to Step 11. Steps 7 and 8 are not reached.
+
 ### 7. Verify Completion Criteria
 
-각 Completion Criterion을 단위 점검하고, 통과한 Criterion의 markdown 체크박스를 `[x]`로 갱신한 뒤 PASS/FAIL 근거를 리스트로 출력한다.
+Step 7 does not edit the plan document. It has two separate stages: (a) judge every criterion read-only, then (b) record the judgments with one fixed call. Checkboxes are written later by the single Edit in Step 9.
 
-**1단계 — Story Type 분기**:
+**(a) Judgment stage** — check every top-level line of the current Story's `**Completion Criteria**:` list in plan order, including lines already marked `[x]`, and build one `{text, pass, evidence}` item per line. The array length equals the number of top-level lines (the same count `record-criteria` checks as `criteria-count`). Do not build items for lines that are not in the plan. `text` is a short summary of the criterion, `evidence` a one-line reason.
 
-- **`prompt` 타입**: `prompt-engineer` Acceptance 결과를 재사용한다.
-  - Acceptance 통과 → 현재 Story의 모든 Eval Case 체크박스를 markdown `- [ ]` → `- [x]`로 Edit한다 (스코프: 현재 Story의 Completion Criteria 한정).
-  - Acceptance 미통과 → 기존 batch_failed 정책 적용 (아래 batch failure condition 참조).
-- **`tdd` / `config` / `infra` / `refactor` 타입**: 본 단계에서 LLM이 각 Criterion을 직접 점검한다 (2단계로 진행).
+Check each criterion by the method its text states:
+- File existence (`test -f`, `ls`)
+- File content (`grep`, `rg`, Read tool)
+- Command results (only commands the Criterion names)
 
-**2단계 — Criterion 단위 점검** (스코프: 현재 Story의 모든 Completion Criteria 라인):
+**Bash policy for (a)** (read-only commands only):
 
-현재 Story의 `**Completion Criteria**:` 목록에서 모든 `- [ ]` 라인을 순회하며 각 Criterion을 점검한다.
-
-**3단계 — 점검 방법**: Criterion 텍스트가 명시한 방법을 적용한다.
-- 파일 존재 확인 (`test -f`, `ls`)
-- 파일 내용 검사 (`grep`, `rg`, Read 도구)
-- 명령 실행 결과 검사 (Criterion이 명시한 명령에 한함)
-
-**4단계 — Bash 도구 호출 트리거 정책** (read-only 명령에 한정):
-
-- **허용 명령** (파일·환경·네트워크를 변경하지 않는 read-only 명령에 한해 Bash 호출 허용):
-  - 파일 검사: `test -f`, `test -d`, `ls`
-  - 텍스트 검색: `grep`, `rg`, `head`, `tail`, `cat`, `wc`
+- **Allowed commands** (Bash calls only for read-only commands that change no file, environment, or network state):
+  - File checks: `test -f`, `test -d`, `ls`
+  - Text search: `grep`, `rg`, `head`, `tail`, `cat`, `wc`
   - Git read-only: `git diff`, `git log`, `git show`, `git status`, `git branch`
-  - Criterion이 백틱 리터럴로 명시한 read-only 명령 (예: `node --test`, `bash -n`, `tsc --noEmit`). 호출 전 다음 mutating 토큰이 인자에 없는지 확인하고, 하나라도 발견되면 Bash 호출을 거부한다: `-delete`, `-exec`, `-execdir`, `-ok`, `>`, `>>`, `rm`, `mv`, `cp`, `chmod`, `chown`, `|` (외부 명령 파이프).
-- **빌드·테스트 결과 재사용**: Step 5에서 실행된 빌드·테스트 명령(예: `npm test`, `npm run build`, `jest`, `pytest`)의 결과는 재실행하지 않고 Step 5 보고 메시지의 마지막 결과 라인(GREEN 확인 라인 / 종료 코드 / stdout 마지막 줄)을 인용해 판정한다.
-- **금지**: 파일·환경 변경, 패키지 설치, 네트워크 호출, 위 mutating 토큰을 포함하는 명령. 이들 명령이 필요한 Criterion은 Bash로 실행하지 않고 Read 도구 + Step 5 증거로 판정한다.
-- **판정 증거 부재**: Read 도구·Step 5 증거·허용 명령으로도 판정할 수 없으면 FAIL 처리하고 사유에 `evidence-not-available`을 명시한다.
+  - Read-only commands the Criterion states as a backtick literal (for example `node --test`, `bash -n`, `tsc --noEmit`). Before the call, check the arguments for these mutating tokens and refuse the Bash call when any is present: `-delete`, `-exec`, `-execdir`, `-ok`, `>`, `>>`, `rm`, `mv`, `cp`, `chmod`, `chown`, `|` (external command pipe).
+- **Test results are quoted, not rerun**: do not rerun build or test commands in (a). Quote `retestRuns` from `<topic_dir>/story-reports/<story_id>.final.json` when Step 6.5 retested, otherwise the report's `testRuns` (`exitCode` and `summary`).
+- **Forbidden**: file or environment changes, package installs, network calls, and commands containing a mutating token above. Judge such Criteria with the Read tool and the quoted `retestRuns`/`testRuns` instead of running them.
+- **No evidence**: when the Read tool, the quoted test results, and the allowed commands cannot decide a Criterion, mark it FAIL with `evidence-not-available` in `evidence`.
 
-**5단계 — 결과 처리**:
-- 통과한 Criterion → markdown `- [ ]` → `- [x]` Edit (현재 Story의 Completion Criteria 한정 스코프).
-- 실패한 Criterion → `- [ ]` 유지.
+**`prompt` Story lines** — follow the Acceptance Calculation Rules of `.harness/contracts/implementation-plan.md` (N = number of Evals that must pass, default N = M; an Eval passes when its Pass condition is met) and reuse prompt-engineer's reported results. Sort the top-level lines into three kinds:
+- **Eval Case line** (starts with `Eval <n>`): record prompt-engineer's Pass result for that Eval as `pass` unchanged. A failed Eval is `pass:false` with the reported result (score or output summary) in `evidence`.
+- **Acceptance line** (`Acceptance: N/M eval 통과`): `pass:true` when the number of `pass:true` Eval Case lines is N or more, otherwise `pass:false`. `evidence` is "<passed>/M, N required". **Malformed** — the line exists but N/M cannot be read (for example N or M is not a number): record `pass:false` for that line with `evidence-not-available` (reason: Acceptance N/M unreadable). The array length stays the number of top-level lines.
+- **Other lines**: judge them like any other Criterion with the Bash policy above.
 
-**6단계 — PASS/FAIL 출력 형식** (마크다운 표 아닌 단순 리스트로 출력 — batch 모드 출력량 우려 해소):
+**Missing Acceptance line** (no top-level line of a `prompt` Story starts with `Acceptance:`): build no item for the missing line, so `criteria` holds only the real top-level lines and `criteria-count` does not fire. Record with (b), then stop as a separate `evidence-not-available` failure (no Acceptance line): output {{msg:ACCEPTANCE_LINE_MISSING}}; single run stops; batch sets `batch_failed = true` with reason {{msg:BATCH_REASON_CRITERIA}} and goes to Step 11. Steps 8, 9, and 10 are not reached, even when every Eval Case line passes.
 
-Output {{msg:CRITERIA_TITLE}}, then one line per Criterion: {{msg:CRITERION_PASS}} for a passed Criterion or {{msg:CRITERION_FAIL}} for a failed one. `{criterion}` is a short summary of the Criterion text and `{evidence}` is the one-line evidence (for a failure, the failure reason), both in the conversation language.
+**Stop targets**: the rule "stop when any criterion FAILs" applies only to stop-target criteria. In a `prompt` Story, Eval Case lines are not stop targets; their results count only through the Acceptance line, so an Eval failure within the Acceptance allowance (for example one FAIL under 2/3) does not stop Step 7. The Acceptance line (including a malformed one recorded as `pass:false`) and other lines are stop targets. A missing Acceptance line is a separate Story-level stop condition, not an array item. In every other Story Type, every top-level line is a stop target.
 
-**Batch failure condition**: 1개 이상 Criterion이 FAIL이면:
-- `batch == true`: set `batch_failed = true` with reason {{msg:BATCH_REASON_CRITERIA}} and proceed to Step 11 (terminal)
-- `batch == false`: surface the failure and stop
+Examples (`prompt` Story):
+- **Allowed partial pass**: `Acceptance: 2/3 eval 통과` and only Eval 2 FAILs → `criteria` = `[Eval 1 pass:true, Eval 2 pass:false, Eval 3 pass:true, Acceptance pass:true (2/3, 2 required)]` (4 items) → (b) records it → Step 8 → Step 9 marks the Story header, Eval 1, Eval 3, and Acceptance `[x]` and leaves Eval 2 `[ ]`.
+- **Acceptance not met**: the same plan with Eval 1 and Eval 2 FAIL (1/3) → Acceptance `pass:false` → (b) records `criteria` (4 items, Acceptance `pass:false`) → single run stops; batch `batch_failed` with {{msg:BATCH_REASON_CRITERIA}} → Step 11. Step 8 (commit), Step 9, and Step 10 are not reached.
+- **Missing Acceptance line**: the top-level lines are only Eval 1, Eval 2, and Eval 3, and all three PASS → `criteria` has 3 items (all `pass:true`) → (b) records it with `ok:true` → stop with `evidence-not-available` (no Acceptance line); batch {{msg:BATCH_REASON_CRITERIA}} → Step 11. Steps 8, 9, and 10 are not reached.
+- **Malformed Acceptance line**: the top-level lines are Eval 1–3 and an Acceptance line whose N/M cannot be read (for example `Acceptance: x/3 eval 통과`) → `criteria` has 4 items; the 4th (Acceptance) is `pass:false` with `evidence-not-available` → (b) records it → stop as a stop-target FAIL; batch {{msg:BATCH_REASON_CRITERIA}} → Step 11. Steps 8, 9, and 10 are not reached.
+
+Unlike the earlier rule that marked every Eval Case `[x]` once Acceptance passed, an Eval that failed within the allowance stays `[ ]`, so the plan's checkboxes match the `criteria` in `final.json`.
+
+**(b) Recording stage** — after (a) has judged every criterion, run this fixed call once with the judgment array on stdin:
+
+```bash
+node .harness/scripts/story-check.js record-criteria --story=<story_id> --topic-dir=<topic_dir> --plan=<plan> <<'CRITERIA_JSON'
+[{"text": "<criterion summary>", "pass": true, "evidence": "<one line>"}]
+CRITERIA_JSON
+```
+
+Run (b) even when a stop-target criterion FAILs or the Acceptance line is missing, so the judgments are recorded. This call is the recording step of the flow, not a Criterion check command: the Bash policy of (a) does not apply to it, and it is the only Bash call in Step 7 that writes a file.
+
+**Stop rules for Step 7**: apply the step check rule to (b). An execution failure or `ok:false` (for example `criteria-count`) → single run stops; batch `batch_failed` with {{msg:BATCH_REASON_CRITERIA}} → Step 11. When (b) is a valid `ok:true` but a stop-target criterion FAILs (in a `prompt` Story: Acceptance not met or a malformed Acceptance line) or the `prompt` Story has no Acceptance line → single run stops; batch `batch_failed` with {{msg:BATCH_REASON_CRITERIA}} → Step 11. None of these reach Step 8. When every stop-target criterion passes and the Acceptance line is present, go to Step 8 (even with Eval failures inside the Acceptance allowance).
+
+Output {{msg:CRITERIA_TITLE}}, then one line per criterion: {{msg:CRITERION_PASS}} for `pass:true` or {{msg:CRITERION_FAIL}} for `pass:false`. `{criterion}` is the item's `text` and `{evidence}` its `evidence`, both in the conversation language.
 
 ### 8. Execute Commit
 
@@ -278,101 +351,104 @@ node .harness/scripts/dev-context.js read --field=config.dev_impl.auto_commit
 ```
 
 **Find the Commit message** from the current Story's plan block:
-- Look for `- **Commit**:` line in the Story section of the plan document
+- Look for the `- **Commit**:` line in the Story section of the plan document
 - Extract the subject line (first backtick-quoted value after `**Commit**:`)
-- Optionally include the body lines (indented under the subject)
+- Include the body lines (indented code block under the subject) when present
 
 **If no `**Commit**` field exists** in this Story (pre-contract plan or omitted): ask {{msg:NO_COMMIT_FIELD}} as a plain-text question. Answer-required ID: `NO_COMMIT_FIELD`. Apply the answer-required check; if it stops, do not commit, do not decide to skip, and do not run Step 9 or any later step.
-- `y` or `skip`: skip commit for this Story and continue to Step 9
+- `y` or `skip`: do not run `precommit` or a commit; go to Step 9 and record `- **Done**: skipped`
 - Any other response:
   - `batch == true`: set `batch_failed = true` with reason {{msg:BATCH_REASON_NO_COMMIT_FIELD}} and proceed to Step 11 (terminal)
   - `batch == false`: stop
 
-**Stage files**: stage only files changed by this Story. Do **NOT** use `git add -A` or `git add .`.
-- Use the list of files from Step 5/6 (tdd-specialist and code-reviewer output) as the staging target.
-- **Quote every file path** when passing to `git add` — paths may contain spaces or glob characters: `git add "path/to/file" "other file.ts"`
-- Run `git status --short` first, confirm the staged file list with the user if `auto_commit=false`.
-- Exclude sensitive files unconditionally: `.env*`, `*.pem`, `*.key`, `credentials.json`.
-- When `auto_commit=true`, verify the staged file list against the sensitive file patterns before committing — abort if any match is found regardless of `batch` value.
-
-**If `auto_commit = "true"`**: execute commit automatically using a HEREDOC to avoid shell metacharacter injection:
-```bash
-git add "<story-file-1>" "<story-file-2>"
-git commit -m "$(cat <<'COMMIT_MSG'
-<subject>
-<body>
-COMMIT_MSG
-)"
-```
-Print {{msg:AUTO_COMMIT_DONE}} (`{commit_message}` is the commit subject).
+**Commit targets**: the files to stage and commit are exactly `finalFiles` from `<topic_dir>/story-reports/<story_id>.final.json`. Changed sensitive files (`.env*`, `*.pem`, `*.key`, `credentials.json`) already stopped the Story as `sensitive-path` in Step 5.5 (`verify`) or Step 6.5 (`finalize`), whatever `auto_commit` is; there is no branch that drops paths from `finalFiles`.
 
 **If `auto_commit` is false/empty (default)**: show the planned message and prompt as one block, in this order:
 
 1. {{msg:COMMIT_CONFIRM_TITLE}} (decoration part).
 2. {{msg:COMMIT_CONFIRM_SUBJECT}} (`{commit_subject}`: the commit subject), then {{msg:COMMIT_CONFIRM_BODY}} once per body line when the **Commit** field has a body (`{commit_body}`: that body line). Then a blank line.
-3. {{msg:COMMIT_CONFIRM_FILES}} (`{files}`: the staging target files separated by spaces), then a blank line.
+3. {{msg:COMMIT_CONFIRM_FILES}} (`{files}`: the `finalFiles` paths separated by spaces), then a blank line.
 4. {{msg:COMMIT_CONFIRM_Q}} (question part).
 
 Answer-required IDs: `COMMIT_CONFIRM_SUBJECT`, `COMMIT_CONFIRM_BODY` (only when a body line is shown), `COMMIT_CONFIRM_FILES`, `COMMIT_CONFIRM_Q`. Apply the answer-required check before printing the block: if any answer-required ID is absent from both catalog files, print only the diagnostics — none of the block, not even the title line or a question of your own — and do not commit, do not mark the Story complete (Step 9), and do not start the next Story. `COMMIT_CONFIRM_TITLE` is decoration: if it alone is absent, print `[missing message: COMMIT_CONFIRM_TITLE]` as the first line and print the rest normally.
 
-- `y`: stage and commit using HEREDOC pattern (never interpolate commit message directly into shell argument)
+- `y`: run the commit call below
 - `n`:
   - `batch == true`: set `batch_failed = true` with reason {{msg:BATCH_REASON_COMMIT_REFUSED}} and proceed to Step 11 (terminal)
   - `batch == false`: stop
-- `skip`: skip commit and continue to Step 9 (commit omitted for this Story; not a failure)
+- `skip`: no `precommit` and no commit; go to Step 9 and record `- **Done**: skipped` (not a failure)
 
-**amend is forbidden** — always create a new commit. Review-fix commits from `/flow-review` must also be separate commits (see `.harness/rules/git-workflow.md`).
+**If `auto_commit = "true"`**: run the commit call below without asking, then print {{msg:AUTO_COMMIT_DONE}} (`{commit_message}` is the commit subject) after it ends with `STORY_COMMIT_STEP=done`.
 
-**Batch failure conditions summary** — any of the following stops the batch loop:
-1. tdd-specialist: RED→GREEN test failure unresolved (Step 5)
-2. code-reviewer: blocking issue unresolved after auto-fix attempt (Step 6)
-3. Completion Criteria: one or more criteria fail verification (Step 7)
-4. Commit: user responds `n` (commit refused) (Step 8)
-5. No `**Commit**` field: user declines to skip (Step 8)
-6. Unchecked tasks gate: user selects `NOT_DONE` (Step 9.5 게이트)
+**Commit call** — after approval (or with `auto_commit = "true"`), run `precommit`, the literal-path commit, and `postcommit` in order inside **one Bash call**. Do not split the three stages into separate Bash calls. The shell inside the call judges each stage; a failed stage prints its marker line and exits non-zero:
 
-### 9. Update Plan Document (Story checkbox)
+```bash
+PRE_OUT=$(node .harness/scripts/story-check.js precommit --story=<story_id> --topic-dir=<topic_dir>)
+PRE_EXIT=$?
+printf '%s\n' "$PRE_OUT"
+if [ "$PRE_EXIT" -ne 0 ] || ! printf '%s' "$PRE_OUT" | node -e 'let s="";process.stdin.on("data",d=>{s+=d}).on("end",()=>{try{process.exit(JSON.parse(s).ok===true?0:1)}catch{process.exit(1)}})'; then
+  echo 'STORY_COMMIT_STEP=precommit-failed'
+  exit 1
+fi
+if ! git --literal-pathspecs commit -F - -- '<path1>' '<path2>' <<'COMMIT_MSG'
+<subject>
 
-Mark the completed Story:
-- Story checkbox: `### [ ] Story N` → `### [x] Story N`
+<body>
+COMMIT_MSG
+then
+  echo 'STORY_COMMIT_STEP=commit-failed'
+  exit 2
+fi
+POST_OUT=$(node .harness/scripts/story-check.js postcommit --story=<story_id> --topic-dir=<topic_dir>)
+POST_EXIT=$?
+printf '%s\n' "$POST_OUT"
+if [ "$POST_EXIT" -ne 0 ] || ! printf '%s' "$POST_OUT" | node -e 'let s="";process.stdin.on("data",d=>{s+=d}).on("end",()=>{try{process.exit(JSON.parse(s).ok===true?0:1)}catch{process.exit(1)}})'; then
+  echo 'STORY_COMMIT_STEP=postcommit-failed'
+  exit 3
+fi
+echo 'STORY_COMMIT_STEP=done'
+```
 
-### 9.5. Sync markdown checkboxes from Task tool entries
+- ① `precommit` goes on to ② only when its exit status is 0 **and** its JSON has `ok === true` (the JSON goes to `node -e` on stdin only, never interpolated into code). Otherwise the call prints `STORY_COMMIT_STEP=precommit-failed` and `git commit` does not run.
+- ② The commit message comes from the plan's `**Commit**` field and reaches `git commit -F -` on stdin through the quoted `<<'COMMIT_MSG'` HEREDOC; never interpolate it into a shell argument or wrap the HEREDOC in `$(...)` (bash 3.2 fails to parse an unmatched `'` or `(` there). Write each `finalFiles` path after `--` as its own single-quoted shell word, writing a `'` inside a path as `'\''`. When the Story has no body, leave out the blank line and `<body>`. A non-zero exit (for example a pre-commit hook rejection) prints `STORY_COMMIT_STEP=commit-failed`, and `postcommit` does not run.
+- ③ `postcommit` is judged like ①. Failure prints `STORY_COMMIT_STEP=postcommit-failed`; success prints `STORY_COMMIT_STEP=done` and exits 0.
+- Use only syntax shared by bash and zsh (`VAR=$(cmd)` then `$?`, `[ ]`, `if`).
 
-Step 9 완료 직후, Task 도구 entries 상태를 단일 진실 원천으로 두고 plan markdown의 Task 체크박스를 갱신한다 (entries → markdown 방향).
+**Marker handling** in the main session — every failure branch skips Steps 9 and 10. In this step, `{codes}` in {{msg:BATCH_REASON_COMMIT_CHECK}} is the problem codes from the `precommit` or `postcommit` JSON joined with `, `, or {{msg:CODES_EXECUTION_FAILURE}} for an execution failure or a missing marker. Problems and execution failures are shown with {{msg:CHECK_FAILED_TITLE}} and {{msg:CHECK_PROBLEM}} / {{msg:CHECK_RUN_FAILED}} as in the step check rule (`{step}` is `Step 8 precommit` or `Step 8 postcommit`).
+- `precommit-failed`: `git commit` was not reached. Show the problem codes and `detail` (`attempt-mismatch`, `changed-after-check`), or the exit code and stderr summary for an execution failure. Single run stops; batch `batch_failed` with {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11.
+- `commit-failed`: show {{msg:COMMIT_COMMAND_FAILED}} (`{output}`: the last line of the git output). Do not amend, reset, or retry. The `finalFiles` that `precommit` staged stay staged (a merge in progress also ends here, because a path-limited commit is refused during a merge). Single run stops; batch `batch_failed` with {{msg:BATCH_REASON_COMMIT_COMMAND}} → Step 11.
+- `postcommit-failed`: do not record completion and do not revert the commit (amend and reset are forbidden). Show {{msg:COMMIT_MISMATCH_NOTICE}} (`{sha}`: the `sha` from the postcommit JSON or `git rev-parse HEAD`; `{paths}`: the `detail` values of the `commit-mismatch` problems, or the exit code and stderr summary for an execution failure). Single run stops; batch `batch_failed` with {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11.
+- No `STORY_COMMIT_STEP=` marker (the call ended before printing one): treat it as a failure. Show the whole call output and {{msg:COMMIT_MARKER_MISSING}} (`{head}`: the output of `git log -1 --format=%H`), and leave the judgment of whether the commit exists to the user (the next run's Step 1 classifies it). Single run stops; batch `batch_failed` with {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11.
+- `done`: go to Step 9 with the `sha` from the postcommit JSON.
 
-**호출 트리거** (prompt-authoring 규칙 7): Step 9 완료 직후, 본 단계를 실행한다. 각 entry 상태를 조회하고 아래 분기 표에 따라 markdown을 Edit한다.
+**amend is forbidden** — always create a new commit. Review-fix commits from `/flow-review` are separate commits too (see `.harness/rules/git-workflow.md`).
 
-**4단계 흐름:**
+**Batch failure conditions summary** — each row of the Stop Rules table stops the batch loop:
+1. Step 4: baseline recording failed (`snapshot`)
+2. Step 5: implementer failure reported only as text
+3. Step 5.5 and 6.5: report check failed (`verify`, `finalize`)
+4. Step 6: code-reviewer blocking issue not resolved ({{msg:BATCH_REASON_REVIEW_ISSUE}})
+5. Step 6.5: retest failed (`record-retest`)
+6. Step 7: criteria recording failed (`record-criteria`), a stop-target criterion FAILs (`prompt`: Acceptance not met or malformed), or a `prompt` Story has no Acceptance line
+7. Step 8: `NO_COMMIT_FIELD` declined or commit refused (`n`)
+8. Step 8: commit check failed (`precommit-failed`, `postcommit-failed`, no marker) or commit command failed (`commit-failed`)
 
-1. **Tasks 목록 파싱**: 현재 Story의 `**Tasks**:` 목록에서 모든 `- [ ] T<storyN>.<taskM> — <subject>` 라인을 추출한다 (sub-bullet, 코드 블록, 표 라인은 제외).
-2. **entry 상태 조회**: 추출된 모든 `T<storyN>.<taskM>` ID에 대해 Task 도구 entry 상태를 조회한다.
-3. **분기 처리** (각 Task별):
-   - `status=completed` → markdown `- [ ]` → `- [x]` Edit
-   - `status=pending` 또는 `status=in_progress` → 미체크 유지 (markdown 변경 없음)
-   - entry 없음 (TaskCreate 실패로 누락) → markdown 상태 그대로 유지 (Edit 안 함)
-4. **미체크 Task 수집**: 분기 처리 후 markdown에 남아 있는 `- [ ]` Task 라인을 수집한다.
-   - 0건 → Step 10으로 진행
-   - 1건 이상 → 아래 미체크 Task 게이트 실행
+### 9. Record completion in the plan (one Edit)
 
-**미체크 Task 게이트**
+Make **one** Edit call on the plan document whose `old_string` is the whole current Story block, and put all four changes in it:
 
-**호출 트리거** (prompt-authoring 규칙 7): Step 9.5 분기 처리 후 미체크 `[ ]` Task가 1건 이상 남아 있으면 `AskUserQuestion`을 호출한다. 미체크 Task가 0건이면 본 게이트를 건너뛰고 Step 10으로 진행한다. 본 게이트는 단일 모드·batch 모드 모두 일시 중단한다 (Key Principles "fully unattended" 예외 — 데이터 정합성 결정이 자동화 불가).
+1. Story header: `### [ ] Story N` → `### [x] Story N`.
+2. Done line: `- **Done**: <full sha>` (the `sha` from Step 8), or `- **Done**: skipped` when the commit was skipped. Insert it as a new line directly above the `- **Commit**:` line. When the Story block has no `**Commit**` field, insert it directly after the last line of the Story block (before the next `### ` or `## ` heading, or at the end of the file).
+3. Task checkboxes: every Task line whose ID has `done: true` in the report's `tasks` → `- [x]`.
+4. Completion Criteria checkboxes: item i of `criteria` in `final.json` maps to the i-th top-level line of `**Completion Criteria**:` (Step 7 (a) builds the items in plan order and `record-criteria` checks the count). Change only lines with `pass: true` to `[x]`; leave `pass: false` lines `[ ]` — including `prompt` Eval Case lines that failed within the Acceptance allowance (the header still becomes `[x]`, because reaching Step 9 means every stop-target criterion passed). For a multi-line Eval Case, change only the checkbox of its top-level `- [ ]` line.
 
-호출 형태: `AskUserQuestion` with {{ask:UNCHECKED_TASKS|REPORT_MISSING|NOT_DONE}} (`multiSelect: false`). `{count}` is the number of unchecked Task lines. Answer-required IDs: `UNCHECKED_TASKS_Q`, `UNCHECKED_TASKS_HEADER`, `UNCHECKED_TASKS_REPORT_MISSING_LABEL`, `UNCHECKED_TASKS_REPORT_MISSING_DESC`, `UNCHECKED_TASKS_NOT_DONE_LABEL`, `UNCHECKED_TASKS_NOT_DONE_DESC`. Apply the answer-required check; if it stops, do not change checkboxes or Task entries, do not update dev-context, and do not start the next Story.
+Do not split these changes across several Edit calls.
 
-**옵션 1 (`REPORT_MISSING`) 처리 분기** (순서대로 실행):
-- **스코프**: 현재 Story 헤더(`### [ ] Story N` 또는 `### [x] Story N`) 다음 라인부터 다음 Story 헤더 직전까지의 라인만 대상으로 한다. 다른 Story의 체크박스는 변경하지 않는다.
-- **1단계 (markdown Edit)**: 위 스코프 내 모든 미체크 Task 라인을 markdown `- [ ]` → `- [x]`로 Edit한다.
-- **2단계 (TaskUpdate)**: 미체크였던 모든 `T<storyN>.<taskM>`에 대해 `TaskUpdate(taskId=T<storyN>.<taskM>, status='completed')`를 호출한다.
-- **entry 없는 Task** (TaskCreate 실패로 누락된 케이스): markdown `[x]`만 처리하고 entry 생성은 생략한다 — wf-task-tracking fallback 규약을 따른다.
-- 처리 후 Step 10으로 진행.
-
-**옵션 2 (`NOT_DONE`) 처리 분기**:
-- markdown 체크박스와 Task 도구 entries 모두 변경하지 않는다.
-- `batch == false` (단일 모드): 작업 중단. {{msg:UNCHECKED_STOP}}를 출력한다 (`{story_id}`는 현재 Story ID).
-- `batch == true` (batch 모드): `batch_failed = true` 설정 (reason: {{msg:BATCH_REASON_UNCHECKED_TASKS}}) → Step 11 terminal로 진행.
+Right after the Edit, call `TaskUpdate(taskId=T<storyN>.<taskM>, status='completed')` for this Story's Tasks. Ignore any failure (tool not available, permission denied) without a warning and continue to Step 10.
 
 ### 10. Update dev-context.json
+
+Compute `currentStory` from the plan document: the first Story whose header is still `### [ ] Story N`, as `S<N>`, or `null` when none remains.
 
 ```bash
 node .harness/scripts/dev-context.js set-field \
@@ -446,12 +522,12 @@ Each terminal briefing starts and ends with a `---` line. Write free-text items 
 ## Key Principles
 
 - **One Story at a time (default)** — only one Story per invocation unless `--all` or `config.dev_impl.batch_mode=true` is set; in batch mode all remaining Stories run sequentially
-- **Story-start TaskCreate batch** — at Step 4, parse the current Story's `**Tasks**:` list and emit one batched `TaskCreate(pending)` covering every Task before invoking the implementation agent
-- **Reverse Step 9.5** — Task 도구 entries 상태가 markdown 체크박스의 단일 진실 원천이며, `/flow-impl`이 Story 종료 시점에 entries → markdown 방향으로 sync한다 (`status=completed` → `[x]`, `pending`·`in_progress` → 미체크 유지, entry 없음 → markdown 그대로)
-- **Unchecked-Task gate** — Step 9.5 후 `[ ]` Task가 남으면 단일·batch 모드 모두 사용자에게 의도(보고 누락 / 실제 미수행)를 묻고 분기한다. '보고 누락' → markdown `[x]` + `TaskUpdate(completed)` 처리 후 Step 10 진행, '실제 미수행' → 단일 모드 stop / batch 모드 batch_failed (Step 11)
-- **Per-Criterion verification** — Step 7은 각 Completion Criterion을 LLM이 직접 점검 (`prompt` 타입은 prompt-engineer Acceptance 결과 재사용); 통과 Criterion만 `[x]` 갱신 + PASS/FAIL 근거 출력
-- **Bash re-run policy in Step 7** — Step 5에서 실행된 빌드·테스트 명령은 재실행하지 않는다; 파일 존재·grep·Criterion 명시 명령에 한해 Bash 호출 허용
-- **Batch stops on failure** — any of the 5 failure conditions (test, review, criteria, commit refused, no-commit-field refused) halts the batch immediately; `currentBatchRunning` is reset on every terminal exit (Step 11)
+- **Baseline at Story start** — Step 4 shows Task progress with a best-effort `TaskCreate` batch (failures ignored) and records the working-tree baseline with `story-check.js snapshot`; its `attempt` goes to the implementer with the report path
+- **Completion comes from the report** — the implementer (or the main session for `config`/`infra`) writes the completion report under `.harness/contracts/completion-report.md`; Step 5.5 `verify` checks it against the plan and the working tree, and the Story continues only on a valid `ok:true`
+- **Retest after review changes** — Step 6.5 `finalize` fixes the commit targets; when files changed after `verify`, the report's `testRuns` commands are rerun and recorded with `record-retest`
+- **Step 7 judges and records only** — (a) judges every top-level criterion read-only and (b) records the array with one `record-criteria` call, the only write in Step 7; checkboxes are updated by the single Edit in Step 9. A `prompt` Story stops on its Acceptance line, not on individual Eval lines
+- **Read-only judgment in Step 7 (a)** — (a) follows the read-only Bash policy and quotes `retestRuns` (when retested) or the report's `testRuns` instead of rerunning tests
+- **Batch stops on failure** — every row of the Stop Rules table (Step 4 baseline, Step 5 text-only failure, Step 5.5/6.5 report checks, Step 6 review issue, Step 6.5 retest, Step 7 criteria, Step 8 commit field/refusal/commit checks) stops before completion is recorded and halts the batch; `currentBatchRunning` is reset on every terminal exit (Step 11)
 - **Batch persistence** — `currentBatchRunning`·`currentBatchTopic` 필드로 비정상 종료된 배치를 topic-scoped로 감지·재개한다; 토픽 불일치 시 silently reset, Step 11 모든 terminal exit 시 초기화. Step 1 게이트 실패 등 Step 11 미도달 시에는 stale 상태가 유지되어 다음 호출에서 재개 다이얼로그를 트리거한다.
 - **Pre-work briefing for first Story only in batch mode** — Story 2 onward shows a single "Starting Story" line; full briefing and approval gate apply only to the first Story (subject to `auto_start`)
 - **Prior approval required** (unless `config.dev_impl.auto_start=true`) — do not start the first Story without approving the work plan
@@ -462,8 +538,9 @@ Each terminal briefing starts and ends with a `---` line. Write free-text items 
 - **simplify after code-review (tdd only)** — `tdd` 타입은 code-reviewer 직후 `simplify` 스킬을 추가 실행; `config`·`infra`·`refactor`·`prompt` 타입은 제외 (`prompt`는 REFINE 사이클이 담당)
 - **Pre-work advisor (complex Stories)** — `infra` 타입 또는 Tasks 수 ≥ 5인 Story는 브리핑 직후 `advisor()`를 호출해 설계 위험·엣지 케이스를 사전 점검
 - **Commit from plan** — commit message comes from the Story's `**Commit**` field; never invent a message
+- **Checked commit with SHA record** — Step 8 runs `precommit`, a literal-path commit of `finalFiles`, and `postcommit` in one Bash call; Step 9 records the Story header, the `- **Done**:` line with the full SHA (or `skipped`), the done Task checkboxes, and the passed criteria checkboxes in one Edit
 - **auto_commit default is false** — user sees and approves each commit unless `config.dev_impl.auto_commit=true`
-- **batch + auto_start + auto_commit = fully unattended** — enabling all three removes every human gate after Story 1 approval; use only in trusted environments. **예외**: Step 9.5 미체크 Task 게이트는 batch 모드에서도 사용자 응답을 기다린다 — 데이터 정합성(`보고 누락` vs `실제 미수행` 구분)이 자동 결정 불가능한 의도된 동작이다.
+- **batch + auto_start + auto_commit = fully unattended** — enabling all three removes every human gate after Story 1 approval; use only in trusted environments
 - **Explicit Story overrides batch_mode** — `/flow-impl S2` always runs a single Story regardless of `config.dev_impl.batch_mode`; `--all` always activates batch mode
 - **amend forbidden** — always create a new commit; review-fix commits are separate
 
