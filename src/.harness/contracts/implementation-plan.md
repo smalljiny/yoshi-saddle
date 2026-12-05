@@ -50,7 +50,7 @@ Each item in a Story's `**Tasks**:` list follows these rules.
   - Example: `- [ ] T1.1 — Update version field in component files`
 - **First-line subject rule**: Write the first line as a one-line imperative subject. The subject must be usable unchanged as the `subject` field of the TaskCreate call `/flow-impl` makes when a Story starts.
 - **Recommended length**: Keep the subject to 80 characters or fewer.
-- **Sub-bullets, code blocks, tables**: Allowed as implementer detail. The Claude Task tool entry receives only the first-line subject; sub-bullets are not carried over.
+- **Sub-bullets, code blocks, tables**: Allowed as implementer detail. The Claude Task tool entry receives only the first-line subject; sub-bullets are not carried over. Lines inside a fenced code block are never read as Story headers, fields, Tasks, or Completion Criteria lines, even when they look like `- [ ] …`.
 
 ## Story Type Definitions
 
@@ -139,6 +139,17 @@ When a Story is complete, its checkbox is updated:
 ```
 ### [ ] Story N  →  ### [x] Story N
 ```
+
+In the same edit, `/flow-impl` adds a Done line to the Story block that records the Story's commit:
+
+```
+- **Done**: <full sha>
+```
+
+- `<full sha>` is the full commit SHA of the Story commit (`git rev-parse HEAD` output). When the user skips the commit for the Story, the line is `- **Done**: skipped`.
+- **Position**: the line directly above the `- **Commit**:` line. When the Story block has no `**Commit**` field (plans written before that contract), the line goes directly after the last line of the Story block, before the next `### ` or `## ` heading (or at the end of the file when no heading follows).
+- **Compatibility**: a `[x]` Story with no `**Done**` line (plans written before this rule) counts as complete.
+- `plan-review` does not check the `**Done**` line.
 
 ## Commit Section
 

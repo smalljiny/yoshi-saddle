@@ -130,12 +130,6 @@ auto_start 모드: 승인 없이 바로 구현을 시작합니다. (config.dev_i
 사용자가 commit 건너뛰기를 거절함 (**Commit** 필드 없음)
 ```
 
-## BATCH_REASON_UNCHECKED_TASKS
-
-```text
-사용자가 미체크 Task를 실제 미수행으로 지정함
-```
-
 ## CRITERIA_TITLE
 
 ```text
@@ -194,49 +188,6 @@ auto_commit: {commit_message}
 
 ```text
 지금 commit하시겠습니까? (y/n/skip)
-```
-
-## UNCHECKED_TASKS_Q
-
-```text
-미체크 Task {count}건이 남아 있습니다. 의도를 알려주세요.
-```
-
-## UNCHECKED_TASKS_HEADER
-
-```text
-Task 게이트
-```
-
-## UNCHECKED_TASKS_REPORT_MISSING_LABEL
-
-```text
-보고 누락
-```
-
-## UNCHECKED_TASKS_REPORT_MISSING_DESC
-
-```text
-수행은 됐지만 TaskUpdate(completed) 호출이 누락된 경우
-```
-
-## UNCHECKED_TASKS_NOT_DONE_LABEL
-
-```text
-실제 미수행
-```
-
-## UNCHECKED_TASKS_NOT_DONE_DESC
-
-```text
-Task가 정말 수행되지 않은 경우 또는 Story 정의 결함
-```
-
-## UNCHECKED_STOP
-
-```text
-미체크 Task가 남아 있습니다. Story를 재실행하거나 plan을 수정한 뒤 다시 시도하세요.
-  /flow-impl {story_id}
 ```
 
 ## STORY_COMPLETE_TITLE
@@ -315,4 +266,212 @@ Task가 정말 수행되지 않은 경우 또는 Story 정의 결함
 문제를 고친 뒤 다시 진행하세요:
   /flow-impl          실패한 Story부터 재개
   /flow-impl --all    실패한 Story부터 배치 재실행
+```
+
+## BATCH_REASON_SNAPSHOT_FAILED
+
+```text
+기준선 기록 실패
+```
+
+## BATCH_REASON_REPORT_CHECK
+
+```text
+완료 보고서 대조 실패 ({codes})
+```
+
+## BATCH_REASON_RETEST
+
+```text
+재시험 실패 ({codes})
+```
+
+## BATCH_REASON_COMMIT_CHECK
+
+```text
+커밋 대조 실패 ({codes})
+```
+
+## BATCH_REASON_COMMIT_COMMAND
+
+```text
+커밋 명령 실패
+```
+
+## CODES_EXECUTION_FAILURE
+
+```text
+실행 실패
+```
+
+## CHECK_FAILED_TITLE
+
+```text
+Story {story_id} 점검 실패: {step}
+```
+
+## CHECK_PROBLEM
+
+```text
+  - {code}: {detail}
+```
+
+## CHECK_RUN_FAILED
+
+```text
+  story-check.js {subcommand}가 정상 실행되지 않았습니다 (종료 코드 {exit_code}): {output}
+```
+
+## ACCEPTANCE_LINE_MISSING
+
+```text
+evidence-not-available: prompt Story에 Acceptance 줄이 없습니다. Completion Criteria에 `Acceptance: N/M eval 통과` 줄을 넣고 다시 실행하세요.
+```
+
+## COMMIT_COMMAND_FAILED
+
+```text
+git commit 실패: {output}
+커밋은 만들어지지 않았습니다. 커밋하려고 스테이징한 Story 파일은 스테이징된 채로 남아 있으니 git status로 확인하세요.
+```
+
+## COMMIT_MISMATCH_NOTICE
+
+```text
+커밋 {sha}이 점검한 파일과 맞지 않아 완료를 기록하지 않았습니다. 커밋은 되돌리지 않았습니다.
+어긋난 항목: {paths}
+```
+
+## COMMIT_MARKER_MISSING
+
+```text
+커밋 호출이 결과 마커 없이 끝났습니다. 현재 HEAD: {head}
+커밋이 만들어졌는지 확인하세요. 다음 실행이 이를 분류합니다.
+```
+
+## RECORD_CONFIRM_Q
+
+```text
+Story {story_id}은 이미 커밋된 것으로 보이지만(HEAD {sha}) 계획 문서에 완료가 기록되지 않았습니다. 완료로 기록할까요?
+```
+
+## RECORD_CONFIRM_HEADER
+
+```text
+완료 기록
+```
+
+## RECORD_CONFIRM_RECORD_LABEL
+
+```text
+완료로 기록
+```
+
+## RECORD_CONFIRM_RECORD_DESC
+
+```text
+다시 구현하지 않고 HEAD 커밋으로 Story 완료를 기록합니다.
+```
+
+## RECORD_CONFIRM_RERUN_LABEL
+
+```text
+다시 실행
+```
+
+## RECORD_CONFIRM_RERUN_DESC
+
+```text
+Story를 처음부터 다시 실행합니다. 이전 시도 기록은 story-reports/attempts/로 옮겨집니다.
+```
+
+## STORY_ALREADY_COMPLETE
+
+```text
+Story {story_id}은 이미 완료됐습니다. 다시 실행하지 않습니다.
+```
+
+## HISTORY_MISMATCH
+
+```text
+Story {story_id}은 완료로 표시돼 있지만 커밋 {sha}이 HEAD의 조상이 아닙니다. 브랜치 히스토리와 계획 문서를 확인한 뒤 다시 실행하세요.
+```
+
+## CURRENT_STORY_DRIFT
+
+```text
+경고: currentStory는 {current_story}이지만 계획 문서의 다음 Story는 {story_id}입니다. 계획 문서를 따릅니다.
+```
+
+## BATCH_REASON_HISTORY_MISMATCH
+
+```text
+완료 Story의 커밋이 HEAD의 조상이 아님
+```
+
+## ALL_STORIES_COMPLETE
+
+```text
+계획의 모든 Story가 완료됐습니다. 다음: /flow-review
+```
+
+## RECORDED_FROM_COMMIT
+
+```text
+Story를 다시 실행하지 않고 기존 커밋 {sha}로 완료를 기록했습니다.
+```
+
+## RETEST_COMMAND_REFUSED
+
+```text
+재시험을 실행하지 않았습니다: {command}
+명령이 비었거나 제어 문자·셸 메타문자가 있거나, prompt Story의 명령이거나, 실행을 승인받지 못했습니다. 보고서 testRuns에 평범한 테스트 명령(가능하면 계획 문서의 완료 기준에 적힌 검증 명령)을 적은 뒤 다시 실행하세요.
+```
+
+## BATCH_REASON_RETEST_REFUSED
+
+```text
+재시험 명령 거부
+```
+
+## RERUN_CLEAN_TREE
+
+```text
+Story {story_id}을 다시 실행하기 전에 작업 트리의 이 Story 변경을 되돌리거나 따로 보관하세요(스테이징도 해제). 그대로 두면 새 기준선에 포함되어 재실행이 no-change나 baseline-overlap으로 멈춥니다.
+```
+
+## RETEST_APPROVE_Q
+
+```text
+완료 보고서 대조 뒤 파일이 바뀌어 Story {story_id}의 보고서 테스트 명령을 다시 실행해야 합니다. 일부 또는 전부가 계획 문서의 완료 기준에 적힌 검증 명령이 아닙니다. 실행할까요? {commands}
+```
+
+## RETEST_APPROVE_HEADER
+
+```text
+재시험
+```
+
+## RETEST_APPROVE_RUN_LABEL
+
+```text
+실행
+```
+
+## RETEST_APPROVE_RUN_DESC
+
+```text
+저장소 루트에서 명령을 실행하고 결과를 기록합니다.
+```
+
+## RETEST_APPROVE_STOP_LABEL
+
+```text
+정지
+```
+
+## RETEST_APPROVE_STOP_DESC
+
+```text
+실행하지 않습니다. Story는 커밋 전에 멈춥니다.
 ```

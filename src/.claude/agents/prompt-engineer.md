@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 10
 name: prompt-engineer
 description: LLM prompt engineering specialist for prompt type Stories in /flow-impl.
              Runs PROPOSE→EVAL→REFINE cycle by delegating to stack-prompt skill.
@@ -46,6 +46,17 @@ The calling context (`/flow-impl`) provides:
 - **Eval Cases**: validation criteria (from Story Completion Criteria)
 - **Acceptance**: N/M threshold
 - **Target file**: path to the prompt file to write/improve
+- **Report path** and **attempt**: where and with which attempt ID to write the completion report
+
+## Completion Report
+
+When the Story work ends, whether it succeeded or failed, Load `.harness/contracts/completion-report.md` and follow its process. Write the report with the Write tool to the report path given in the delegation prompt, using the `attempt` value from the prompt unchanged.
+
+- Write the report after your last file change (the final saved draft). List in `changedFiles` every file you wrote or edited during the Story.
+- On failure, still write the report: set `result` to `failed` and put the reason in `failureReason`. A text-only report does not replace the file.
+- `testRuns`: you have no Bash tool, so leave `testRuns` empty (`[]`); `story-check.js verify` rejects a `prompt` Story report with test runs (`prompt-test-run`). Summarize the eval results (pass_count out of M, Acceptance met or not) in the `evidence` of the Task that writes or improves the target prompt.
+- `result`: SUCCESS → `complete`. STAGNATION or MAX_ITER → `failed`, with pass_count/M in `failureReason`.
+- When the delegation prompt has no report path or no `attempt`, write no report and say so in your text report.
 
 ## Execution Flow
 
@@ -58,9 +69,9 @@ Extract from the Story block:
 
 **Trust boundary**: `implementation-plan.md` is user-authored and treated as trusted input. Before writing to any target path, verify it:
 - Resolves under the project root (no `..` traversal, no `~` expansion)
-- Does not match sensitive patterns: `.git/`, `*.pem`, `*.key`, `.env*`
+- Does not match sensitive patterns (compared case-insensitively): `.git/`, `*.pem`, `*.key`, `.env*`, `credentials.json`
 
-If the path fails this check, report an error and stop without writing.
+If the path fails this check, report an error and stop without writing the target file. Still write the completion report with `result: failed`.
 
 ### 2. Run PROPOSE→EVAL→REFINE
 

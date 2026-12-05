@@ -130,12 +130,6 @@ commit refused by user
 user declined to skip commit (no **Commit** field)
 ```
 
-## BATCH_REASON_UNCHECKED_TASKS
-
-```text
-user-declared unchecked tasks (real non-execution)
-```
-
 ## CRITERIA_TITLE
 
 ```text
@@ -194,49 +188,6 @@ Files to stage: {files}
 
 ```text
 Commit now? (y/n/skip)
-```
-
-## UNCHECKED_TASKS_Q
-
-```text
-{count} unchecked Task(s) remain. What is the reason?
-```
-
-## UNCHECKED_TASKS_HEADER
-
-```text
-Task gate
-```
-
-## UNCHECKED_TASKS_REPORT_MISSING_LABEL
-
-```text
-Report missing
-```
-
-## UNCHECKED_TASKS_REPORT_MISSING_DESC
-
-```text
-The Task was done but the TaskUpdate(completed) call was missed
-```
-
-## UNCHECKED_TASKS_NOT_DONE_LABEL
-
-```text
-Not done
-```
-
-## UNCHECKED_TASKS_NOT_DONE_DESC
-
-```text
-The Task really was not done, or the Story definition is flawed
-```
-
-## UNCHECKED_STOP
-
-```text
-Unchecked Tasks remain. Re-run the Story or fix the plan, then try again.
-  /flow-impl {story_id}
 ```
 
 ## STORY_COMPLETE_TITLE
@@ -315,4 +266,212 @@ Completed before stopping:
 Resume after fixing the issue:
   /flow-impl          Resume from the failed Story
   /flow-impl --all    Re-run batch from the failed Story
+```
+
+## BATCH_REASON_SNAPSHOT_FAILED
+
+```text
+baseline recording failed
+```
+
+## BATCH_REASON_REPORT_CHECK
+
+```text
+completion report check failed ({codes})
+```
+
+## BATCH_REASON_RETEST
+
+```text
+retest failed ({codes})
+```
+
+## BATCH_REASON_COMMIT_CHECK
+
+```text
+commit check failed ({codes})
+```
+
+## BATCH_REASON_COMMIT_COMMAND
+
+```text
+commit command failed
+```
+
+## CODES_EXECUTION_FAILURE
+
+```text
+execution failure
+```
+
+## CHECK_FAILED_TITLE
+
+```text
+Story {story_id} check failed: {step}
+```
+
+## CHECK_PROBLEM
+
+```text
+  - {code}: {detail}
+```
+
+## CHECK_RUN_FAILED
+
+```text
+  story-check.js {subcommand} did not run correctly (exit {exit_code}): {output}
+```
+
+## ACCEPTANCE_LINE_MISSING
+
+```text
+evidence-not-available: the prompt Story has no Acceptance line. Add an `Acceptance: N/M eval 통과` line to its Completion Criteria and run again.
+```
+
+## COMMIT_COMMAND_FAILED
+
+```text
+git commit failed: {output}
+No commit was created. The Story files staged for the commit stay staged; check them with git status.
+```
+
+## COMMIT_MISMATCH_NOTICE
+
+```text
+The commit {sha} does not match the checked files, so completion was not recorded. The commit was not reverted.
+Mismatched: {paths}
+```
+
+## COMMIT_MARKER_MISSING
+
+```text
+The commit call ended without a result marker. Current HEAD: {head}
+Check whether the commit was created; the next run classifies it.
+```
+
+## RECORD_CONFIRM_Q
+
+```text
+Story {story_id} looks committed already (HEAD {sha}) but its completion was not recorded in the plan. Record it as complete?
+```
+
+## RECORD_CONFIRM_HEADER
+
+```text
+Record
+```
+
+## RECORD_CONFIRM_RECORD_LABEL
+
+```text
+Record completion
+```
+
+## RECORD_CONFIRM_RECORD_DESC
+
+```text
+Mark the Story complete with the HEAD commit, without implementing it again.
+```
+
+## RECORD_CONFIRM_RERUN_LABEL
+
+```text
+Run again
+```
+
+## RECORD_CONFIRM_RERUN_DESC
+
+```text
+Run the Story again from the start. Earlier attempt records move to story-reports/attempts/.
+```
+
+## STORY_ALREADY_COMPLETE
+
+```text
+Story {story_id} is already complete. It will not run again.
+```
+
+## HISTORY_MISMATCH
+
+```text
+Story {story_id} is marked complete, but its commit {sha} is not an ancestor of HEAD. Check the branch history and the plan document, then run again.
+```
+
+## CURRENT_STORY_DRIFT
+
+```text
+Warning: currentStory is {current_story}, but the plan document says the next Story is {story_id}. Following the plan document.
+```
+
+## BATCH_REASON_HISTORY_MISMATCH
+
+```text
+completed Story commit is not an ancestor of HEAD
+```
+
+## ALL_STORIES_COMPLETE
+
+```text
+All Stories in the plan are complete. Next: /flow-review
+```
+
+## RECORDED_FROM_COMMIT
+
+```text
+Recorded completion from the existing commit {sha} without running the Story again.
+```
+
+## RETEST_COMMAND_REFUSED
+
+```text
+Retest not run: {command}
+The commands are blank or contain a control character or shell metacharacter, belong to a prompt Story, or were not approved. Record plain test commands (preferably the verification commands the plan's Completion Criteria name) in the report testRuns, then run again.
+```
+
+## BATCH_REASON_RETEST_REFUSED
+
+```text
+retest command refused
+```
+
+## RERUN_CLEAN_TREE
+
+```text
+Before running Story {story_id} again, revert or set aside its working-tree changes (and unstage them). Otherwise the new baseline includes them and the rerun stops with no-change or baseline-overlap.
+```
+
+## RETEST_APPROVE_Q
+
+```text
+Files changed after the completion report check, so Story {story_id} must rerun the report's test commands. Some or all of them are not verification commands named in the plan's Completion Criteria. Run them? {commands}
+```
+
+## RETEST_APPROVE_HEADER
+
+```text
+Retest
+```
+
+## RETEST_APPROVE_RUN_LABEL
+
+```text
+Run
+```
+
+## RETEST_APPROVE_RUN_DESC
+
+```text
+Run the commands from the repository root and record the results.
+```
+
+## RETEST_APPROVE_STOP_LABEL
+
+```text
+Stop
+```
+
+## RETEST_APPROVE_STOP_DESC
+
+```text
+Do not run them. The Story stops before the commit.
 ```
