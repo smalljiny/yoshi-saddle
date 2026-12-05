@@ -4,7 +4,7 @@
 // 저장소 루트 = 실행 cwd(최상위가 아니면 실패). 출력은 stdout 한 줄 JSON이다. 판정 결과의 ok:false는
 // 종료 코드 0이고, 인자 오류·기록 누락 같은 실행 실패는 {"ok":false,"error":...}와 종료 코드 1이며
 // stderr에 사용법을 쓴다.
-import { readFileSync, readdirSync, renameSync, existsSync, mkdirSync, realpathSync } from 'node:fs'
+import { readFileSync, readdirSync, renameSync, existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -15,7 +15,8 @@ import {
 
 const USAGE = [
   'usage: node .harness/scripts/story-check.js <subcommand> --story=S<N> --topic-dir=<dir> [--plan=<plan>]',
-  'subcommands: snapshot | verify --plan=<plan>',
+  'subcommands: snapshot | verify --plan=<plan> | finalize | record-retest (stdin: runs)',
+  '             record-criteria --plan=<plan> (stdin: criteria)',
 ].join('\n')
 
 // --story·--topic-dir 공통 검증
@@ -157,9 +158,112 @@ function verify({ root, args }) {
   return { ok: true, problems: [] }
 }
 
+// ---------- finalize · record-retest · record-criteria ----------
+
+// 두 경로→해시 맵이 같은 경로 집합·같은 해시인가. 한계: 상태(xy)만 바뀐 변경(예: 스테이징)은 내용이
+// 같으므로 같다고 본다 — 재시험 판단과 retest-side-effect 모두 내용 기준이다
+const sameHashes = (a, b) => {
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && b[k] === a[k])
+}
+
+// 경로→해시 맵 a와 b에서 경로가 더해지거나 빠지거나 해시가 다른 경로(정렬)
+const differingPaths = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])]
+  .filter(k => !Object.hasOwn(a, k) || !Object.hasOwn(b, k) || a[k] !== b[k])
+  .sort()
+
+// verified.json을 읽는다. 형식이 깨졌거나 기준선과 다른 시도의 기록이면 CheckError
+function loadVerified(root, topicDir, storyId, baseline) {
+  const verified = readRecord(root, topicDir, storyId, 'verified')
+  if (verified.attempt !== baseline.attempt || !isPlainObject(verified.files)) {
+    throw new CheckError(`${recordPath(topicDir, storyId, 'verified')} is malformed; run verify again`)
+  }
+  return verified
+}
+
+// final.json을 읽는다. 형식이 깨졌거나 기준선과 다른 시도의 기록이면 CheckError
+function loadFinal(root, topicDir, storyId, baseline) {
+  const final = readRecord(root, topicDir, storyId, 'final')
+  if (final.attempt !== baseline.attempt || !Array.isArray(final.finalFiles) || !isPlainObject(final.hashes)) {
+    throw new CheckError(`${recordPath(topicDir, storyId, 'final')} is malformed; run finalize again`)
+  }
+  return final
+}
+
+// 검증 이후 리뷰가 바꾼 것까지 포함한 순변경을 커밋 대상(finalFiles)으로 확정한다
+function finalize({ root, args }) {
+  const { storyId, topicDir } = storyArgs(args)
+  const baseline = loadBaseline(root, topicDir, storyId)
+  const verified = loadVerified(root, topicDir, storyId, baseline)
+  const changed = currentChanges(root, baseline.files, reportsDir(topicDir))
+  const finalFiles = Object.keys(changed)
+  const retestNeeded = !sameHashes(changed, verified.files)
+  const problems = [
+    ...(finalFiles.length === 0 ? [{ code: 'no-change', detail: 'no path changed since the baseline' }] : []),
+    ...changeProblems(changed, baseline.files),
+  ]
+  if (problems.length > 0) {
+    // 앞서 성공한 finalize의 기록이 남아 이후 단계가 그것을 믿지 않도록 지운다
+    rmSync(join(root, recordPath(topicDir, storyId, 'final')), { force: true })
+    return { ok: false, finalFiles, retestNeeded, problems }
+  }
+  writeRecord(root, topicDir, storyId, 'final', {
+    schema: 1, story: storyId, attempt: verified.attempt, finalFiles, hashes: changed,
+    retestNeeded, retestRuns: [], criteria: [],
+  })
+  return { ok: true, finalFiles, retestNeeded, problems: [] }
+}
+
+// stdin의 JSON 배열을 읽어 각 항목을 itemOk로 확인한다. 형식이 틀리면 CheckError
+function readStdinArray(readStdin, itemOk, shape) {
+  let value
+  try {
+    value = JSON.parse(readStdin())
+  } catch (err) {
+    throw new CheckError(`stdin is not JSON: ${err.message}`)
+  }
+  if (!Array.isArray(value) || !value.every(itemOk)) throw new CheckError(`stdin must be a JSON array of ${shape}`)
+  return value
+}
+
+const isRun = t => isPlainObject(t) && typeof t.command === 'string' && Number.isInteger(t.exitCode)
+  && typeof t.summary === 'string'
+const isCriterion = c => isPlainObject(c) && typeof c.text === 'string' && typeof c.pass === 'boolean'
+  && typeof c.evidence === 'string'
+
+// 재시험 결과를 retestRuns에 쓰고, 실패 명령과 재시험이 남긴 작업 트리 변화를 문제로 낸다
+function recordRetest({ root, args, readStdin }) {
+  const { storyId, topicDir } = storyArgs(args)
+  const runs = readStdinArray(readStdin, isRun, '{command, exitCode, summary}')
+  const baseline = loadBaseline(root, topicDir, storyId)
+  const final = loadFinal(root, topicDir, storyId, baseline)
+  writeRecord(root, topicDir, storyId, 'final', { ...final, retestRuns: runs })
+  const changed = currentChanges(root, baseline.files, reportsDir(topicDir))
+  const problems = [
+    ...runs.filter(r => r.exitCode !== 0).map(r => ({ code: 'retest-failed', detail: r.command })),
+    ...differingPaths(final.hashes, changed).map(p => ({ code: 'retest-side-effect', detail: p })),
+  ]
+  return { ok: problems.length === 0, problems }
+}
+
+// Completion Criteria 기준별 판정을 criteria에 덮어쓴다(계획 문서의 최상위 기준 줄 수와 같을 때만)
+function recordCriteria({ root, args, readStdin }) {
+  const { storyId, topicDir } = storyArgs(args)
+  const plan = loadPlanStory(root, validateRelPath(requireString(args, 'plan'), 'plan'), storyId)
+  const items = readStdinArray(readStdin, isCriterion, '{text, pass, evidence}')
+  const final = loadFinal(root, topicDir, storyId, loadBaseline(root, topicDir, storyId))
+  if (items.length !== plan.criteria.length) {
+    return { ok: false, problems: [{ code: 'criteria-count', detail: `${items.length} != ${plan.criteria.length}` }] }
+  }
+  writeRecord(root, topicDir, storyId, 'final', { ...final, criteria: items })
+  return { ok: true, problems: [] }
+}
+
 // ---------- 진입점 ----------
 
-const SUBCOMMANDS = Object.freeze({ snapshot, verify })
+const SUBCOMMANDS = Object.freeze({
+  snapshot, verify, finalize, 'record-retest': recordRetest, 'record-criteria': recordCriteria,
+})
 
 // 반환: 종료 코드. 출력은 write로 한 줄 JSON
 export function main(argv, {
