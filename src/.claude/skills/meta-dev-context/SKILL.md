@@ -1,5 +1,5 @@
 ---
-version: 9
+version: 10
 name: meta-dev-context
 description: Shared contract for reading and writing dev-context.json via the dev-context.js CLI. Load this skill whenever a command needs to inspect or mutate topic lifecycle state.
 origin: harness
@@ -98,15 +98,15 @@ Decision order: the topic's recorded `baseBranch` → `--explicit` → `config.g
 
 - `--pin` and `--explicit` require `--topic`. `--pin` takes no value.
 - `--explicit` must pass the Branch Name Rule.
-- With `--pin`, the decided value is written to the topic's `baseBranch` only when the topic has no recorded value (same write path as `set-field`). Without `--pin`, the state file is never written.
+- With `--pin`, the decided value is written to the topic's `baseBranch` only when the topic has no recorded value (same write path as `set-field`). The file is re-read before the write; if a value was recorded in between, it is kept and printed instead. Without `--pin`, the state file is never written.
 
 | Case | stdout | stderr | Exit |
 |---|---|---|---|
 | Argument error: `--pin`/`--explicit` without `--topic`, `--pin=<value>`, empty `--explicit`, Topic Name Rule or Branch Name Rule violation (checked before the state file is read) | — | one line | `2` |
 | Topic not registered, or `--topic` given and the state file is missing | — | `resolve-base: topic not found: <topic>` | `3` |
-| Recorded value differs from `--explicit` | — | `resolve-base: explicit base <b> conflicts with recorded <r>` | `3` |
+| Recorded value (valid) differs from `--explicit` | — | `resolve-base: explicit base <b> conflicts with recorded <r>` | `3` |
 | Nothing decided | — | `resolve-base: base branch not configured` | `3` |
-| Decided value breaks the Branch Name Rule | — | `resolve-base: invalid baseBranch in <topic\|config>: <value>` | `2` |
+| Recorded value or decided value breaks the Branch Name Rule (a broken record is reported before the `--explicit` conflict check) | — | `resolve-base: invalid baseBranch in <topic\|config>: <value>` | `2` |
 | State file cannot be parsed, the topic entry is not an object, or the `--pin` write fails | — | one line | `1` |
 | Success | the branch | — | `0` |
 

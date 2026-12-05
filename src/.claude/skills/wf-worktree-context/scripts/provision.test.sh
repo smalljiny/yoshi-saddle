@@ -16,6 +16,7 @@
 #   (E) config.git.baseBranch=integ, --base other-branch → base=other-branch, 토픽 baseBranch=other-branch
 #   (P) config.git.baseBranch=없는 브랜치          → 종료 코드 2, 토픽 baseBranch 미기록, worktree 없음,
 #                                                    --base integ 재실행은 종료 코드 0, integ 기록
+#   (P2) feature/<topic> 브랜치가 이미 있어 worktree 생성 실패 → 토픽 baseBranch 미기록
 #   (Q) 등록되지 않은 토픽                          → 종료 코드 3, topic not found, worktree 없음
 #   (L) 토픽 이름 null                              → 종료 코드 2, worktree 디렉토리 없음
 #   (L2) 개행이 든 토픽 이름                        → 종료 코드 2, worktree 디렉토리 없음
@@ -196,6 +197,15 @@ run_prov "$WORK/p/out2" "$TOPIC" "$FIX" --base integ
 check "P rerun with --base integ exit code 0" rc_is "$WORK/p/out2" 0
 check "P rerun base=integ" stdout_has "$WORK/p/out2" "[wf-worktree-context] base=integ branch="
 check "P rerun pins integ" topic_base_is "$FIX/docs/_local/dev-context.json" integ
+
+# --- (P2) worktree 생성 실패(브랜치 이미 있음) → 토픽 baseBranch 를 고정하지 않음 ---
+FIX="$WORK/p2/repo"
+make_deployed_fixture "$FIX" integ other
+git -C "$FIX" branch integ
+git -C "$FIX" branch "feature/$TOPIC"
+run_prov "$WORK/p2/out" "$TOPIC" "$FIX"
+check "P2 exit code non-zero" sh -c '[ "$(cat "$1/rc")" != 0 ]' _ "$WORK/p2/out"
+check "P2 main topic baseBranch not recorded" topic_base_is "$FIX/docs/_local/dev-context.json" -
 
 # --- (Q) 등록되지 않은 토픽 ---
 FIX="$WORK/q/repo"

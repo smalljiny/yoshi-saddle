@@ -34,7 +34,7 @@ src/.claude/skills/flow-worktree/
 |---|---|
 | 인자 검증 | 토픽 이름은 값 전체가 `A-Za-z0-9_-`이고 `-`로 시작하지 않아야 한다(줄바꿈이 든 값도 거부). `null`은 예약어로 거부한다. 위반하면 `invalid topic name`, 종료 코드 2 |
 | base 결정 | `--base`가 `-`로 시작하거나 `A-Za-z0-9._/-` 밖의 문자를 포함하면 `invalid base branch`, 종료 코드 2. 그다음 main 상태 파일을 대상으로 `resolve-base --topic=<topic> [--explicit=<base>]`를 호출해 base를 정한다(토픽 기록 → `--base` → `config.git.baseBranch`, 기본값 없음). 미설정이면 `/flow-setup git` 또는 `--base` 안내와 함께, 그 밖의 실패(충돌·규칙 위반 등)는 stderr와 함께 `resolve-base`의 종료 코드로 끝난다 |
-| 1. worktree 생성 | 없을 때만 base에서 `feature/<topic>`으로 만든다. base 브랜치가 없으면 `--base` 안내와 토픽 기록 수정 명령(`set-field --topic=<topic> --field=baseBranch`)을 출력하고 종료 코드 2(아무것도 기록하지 않음). 있으면 `resolve-base --topic=<topic> --pin --explicit=<base>`로 토픽에 고정한 뒤 만든다. 이미 있으면 기존 worktree와 브랜치를 그대로 쓴다 |
+| 1. worktree 생성 | 없을 때만 base에서 `feature/<topic>`으로 만든다. base 브랜치가 없으면 `--base` 안내와 토픽 기록 수정 명령(`set-field --topic=<topic> --field=baseBranch`)을 출력하고 종료 코드 2(아무것도 기록하지 않음). 있으면 worktree를 만든 뒤 `resolve-base --topic=<topic> --pin --explicit=<base>`로 토픽에 고정한다(생성이 실패하면 고정하지 않음). 이미 있으면 기존 worktree와 브랜치를 그대로 쓴다 |
 | 1b. self-sync | 하네스 원본 저장소에서만 실행한다(아래 Behavior) |
 | 2. 링크 주입 | `.claude`·`.codex`·`.agents`·`.mcp.json`·`AGENTS.md`·`CLAUDE.md`·`.serena` 중 worktree에 없는 항목만 main으로 링크한다 |
 | 3. `.harness` 복사 | worktree에 없을 때만 main에서 복사한다 |

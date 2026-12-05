@@ -114,9 +114,10 @@ else
     echo "If the topic already records this base, fix the record first: node .harness/scripts/dev-context.js set-field --topic=$TOPIC --field=baseBranch --value=<branch>" >&2
     exit 2
   fi
-  # 존재를 확인한 base 만 토픽에 고정한다(이미 기록이 있으면 resolve-base 가 쓰지 않는다).
-  resolve_base --pin --explicit="$V" >/dev/null
   git -C "$MAIN" worktree add "$WT" -b "$BRANCH" "$V"
+  # worktree 를 만든 뒤에만 base 를 토픽에 고정한다(생성 실패 시 기록을 남기지 않는다.
+  # 이미 기록이 있으면 resolve-base 가 쓰지 않는다).
+  resolve_base --pin --explicit="$V" >/dev/null
   echo "[1] worktree added (base=$V)"
 fi
 

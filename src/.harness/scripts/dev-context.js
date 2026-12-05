@@ -336,27 +336,38 @@ function resolveBase(args) {
   const parsed = parseContextFile()
   const t = topic === undefined ? null : findResolveBaseTopic(parsed, topic)
   const recorded = t !== null && Object.hasOwn(t, 'baseBranch') ? t.baseBranch : undefined
+  // 손상된 기록은 --explicit 충돌보다 먼저 규칙 위반(exit 2)으로 알린다.
+  if (!isAbsentBase(recorded)) failIfInvalidBase('topic', recorded)
   if (!isAbsentBase(recorded) && explicit !== undefined && recorded !== explicit) {
     fail(EXIT_RULE, `${RESOLVE_BASE}: explicit base ${explicit} conflicts with recorded ${quoteForMessage(recorded)}`)
   }
   const decided = decideBase(recorded, explicit, parsed === null ? undefined : readConfigBase(parsed))
   if (decided === null) fail(EXIT_RULE, `${RESOLVE_BASE}: base branch not configured`)
-  if (branchNameRule(decided.value) !== null) {
-    fail(EXIT_USAGE, `${RESOLVE_BASE}: invalid baseBranch in ${decided.source}: ${quoteForMessage(String(decided.value))}`)
-  }
-  if (pin === true && isAbsentBase(recorded)) pinBase(topic, decided.value)
-  process.stdout.write(decided.value + '\n')
+  failIfInvalidBase(decided.source, decided.value)
+  const value = pin === true && isAbsentBase(recorded) ? pinBase(topic, decided.value) : decided.value
+  process.stdout.write(value + '\n')
 }
 
-// set-field와 같은 쓰기 경로로 토픽 baseBranch를 기록한다.
-// 다시 읽은 사이 다른 프로세스가 기록했으면 덮어쓰지 않는다(기록이 없을 때만 고정).
+// 브랜치 이름 규칙 위반이면 출처와 값을 담아 exit 2로 끝낸다.
+function failIfInvalidBase(source, value) {
+  if (branchNameRule(value) !== null) {
+    fail(EXIT_USAGE, `${RESOLVE_BASE}: invalid baseBranch in ${source}: ${quoteForMessage(String(value))}`)
+  }
+}
+
+// set-field와 같은 쓰기 경로로 토픽 baseBranch를 기록하고, 최종 기록 값을 돌려준다.
+// 다시 읽은 사이 다른 프로세스가 기록했으면 덮어쓰지 않고 그 값을 돌려준다(기록이 없을 때만 고정).
 function pinBase(topic, value) {
   const ctx = readContext()
-  const t = findTopic(RESOLVE_BASE, ctx, topic)
-  if (Object.hasOwn(t, 'baseBranch') && !isAbsentBase(t.baseBranch)) return
+  const t = findResolveBaseTopic(ctx, topic)
+  if (Object.hasOwn(t, 'baseBranch') && !isAbsentBase(t.baseBranch)) {
+    failIfInvalidBase('topic', t.baseBranch)
+    return t.baseBranch
+  }
   t.baseBranch = value
   t.updatedAt = new Date().toISOString()
   writeContext(ctx)
+  return value
 }
 
 const [,, subcommand, ...rest] = process.argv

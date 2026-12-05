@@ -235,7 +235,7 @@ node .harness/scripts/dev-context.js set-field \
 git diff <pullRemote>/<baseBranch>...HEAD
 ```
 
-`set-field --field=config.git.baseBranch`는 상태 파일을 읽기 전에 값을 브랜치 이름 규칙: `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$`, `..` 금지, `null`·`true`·`false`·정수 문자열 금지으로 검사한다. literal `null`도 거부하므로 이 키는 `set-field`로 비울 수 없다.
+`set-field --field=config.git.baseBranch`는 상태 파일을 읽기 전에 값을 브랜치 이름 규칙(`^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$`, `..` 금지, `null`·`true`·`false`·정수 문자열 금지)으로 검사한다. literal `null`도 거부하므로 이 키는 `set-field`로 비울 수 없다.
 
 `/flow-pr`의 push 및 PR 생성 시 `config.git.pushRemote`와 `config.git.branchPattern`을 참조한다. 상세 동작은 `pr-workflow.md` 참조.
 

@@ -131,8 +131,8 @@
 결정 순서: 토픽 기록(`topics.<t>.baseBranch`) → `--explicit` → `config.git.baseBranch`. 빈 문자열과 `null`은 값이 없는 것으로 본다. 결정한 값은 출력 전에 토픽 `baseBranch`와 같은 브랜치 이름 규칙으로 다시 검사한다.
 
 - `--explicit`·`--pin`은 `--topic`을 요구한다. `--pin=<값>`과 빈 `--explicit`은 거부한다. 인자 검사는 상태 파일을 읽기 전에 한다.
-- `--pin`: 토픽에 기록이 없을 때만 결정한 값을 `baseBranch`에 쓴다. 쓰기 직전에 상태 파일을 다시 읽어 그사이 기록이 생겼으면 쓰지 않는다.
-- 토픽 기록과 `--explicit`이 다르면 충돌로 멈춘다.
+- `--pin`: 토픽에 기록이 없을 때만 결정한 값을 `baseBranch`에 쓴다. 쓰기 직전에 상태 파일을 다시 읽어 그사이 기록이 생겼으면 쓰지 않고 그 기록 값을 출력한다.
+- 토픽 기록이 규칙 위반이면 `--explicit`과의 충돌 검사보다 먼저 규칙 위반(종료 코드 2)으로 멈춘다. 기록이 정상이고 `--explicit`과 다르면 충돌로 멈춘다.
 
 | 상황 | stderr | 종료 코드 |
 |---|---|---|
@@ -140,7 +140,7 @@
 | 토픽 없음 | `resolve-base: topic not found: <t>` | 3 |
 | 기록과 `--explicit` 충돌 | `resolve-base: explicit base <b> conflicts with recorded <r>` | 3 |
 | 세 출처 모두 값 없음 | `resolve-base: base branch not configured` | 3 |
-| 결정한 값이 규칙 위반(파일을 직접 고친 경우) | `resolve-base: invalid baseBranch in <topic\|config>: <value>` | 2 |
+| 토픽 기록 또는 결정한 값이 규칙 위반(파일을 직접 고친 경우) | `resolve-base: invalid baseBranch in <topic\|config>: <value>` | 2 |
 | 상태 파일 파싱 실패, 토픽 항목이 객체가 아님, `--pin` 쓰기 실패 | 기존 형식 | 1 |
 
 호출 위치(`flow-review`·`flow-docs`·`flow-pr`·`provision.sh`·`flow-worktree` T3)는 결과를 같은 방식으로 처리한다: 종료 코드 0이면 stdout을 쓰고, stderr가 `resolve-base: base branch not configured`면 `/flow-setup git` 안내를 내고 멈추며, 그 밖의 비-0이면 stderr를 보여 주고 멈춘다.

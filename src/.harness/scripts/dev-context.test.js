@@ -943,6 +943,10 @@ describe('resolve-base', () => {
       seed({ recorded: 'a b', config: 'develop' })
       expectFail(rb('--topic=t'), 2, 'resolve-base: invalid baseBranch in topic: a b')
     })
+    test('규칙 위반 기록은 --explicit과 달라도 충돌보다 먼저 exit 2', () => {
+      seed({ recorded: 'a b', config: 'develop' })
+      expectFail(rb('--topic=t', '--explicit=main'), 2, 'resolve-base: invalid baseBranch in topic: a b')
+    })
     test('config 숫자 42(JSON 직접 기록)', () => {
       seed({ config: 42 })
       expectFail(rb('--topic=t'), 2, 'resolve-base: invalid baseBranch in config: 42')
