@@ -100,6 +100,31 @@ describe('finalize, record-retest, record-criteria', () => {
     assert.deepEqual(finalize(root).out.problems, [{ code: 'sensitive-path', detail: '.env' }])
   })
 
+  // verify 뒤에 보고서 testRuns가 바뀐 경우: 재시험 직전에 finalize가 명령 형식을 다시 막는다
+  const tamperReport = testRuns => writeReport(root, 'S2', { ...readJson(root, `${REPORTS_DIR}/S2.json`), testRuns })
+
+  test('retest needed and the report command was changed to an unsafe one → unsafe-test-command, no final.json', () => {
+    verified()
+    write(root, 'src/foo.js', 'export const foo = 2\n')
+    tamperReport([{ command: 'node --test\u2060; id', exitCode: 0, summary: 'x' }])
+    const { out } = finalize(root)
+    assert.deepEqual(out.problems, [{ code: 'unsafe-test-command', detail: JSON.stringify('node --test\u2060; id') }])
+    assert.equal(exists(root, `${REPORTS_DIR}/S2.final.json`), false)
+  })
+
+  test('retest not needed → the report commands are not rechecked', () => {
+    verified()
+    tamperReport([{ command: 'echo $(id)', exitCode: 0, summary: 'x' }])
+    assert.equal(finalize(root).out.ok, true)
+  })
+
+  test('retest needed and the report is unreadable → schema', () => {
+    verified()
+    write(root, 'src/foo.js', 'export const foo = 2\n')
+    writeReport(root, 'S2', '{ broken')
+    assert.deepEqual(codes(finalize(root).out), ['schema'])
+  })
+
   test('finalize without verified.json exits non-zero', () => {
     writePlan(root, [{ n: 2, type: 'tdd', tasks: ['T2.1'] }])
     snapshot(root, 'S2')
@@ -166,7 +191,7 @@ describe('finalize, record-retest, record-criteria', () => {
     const { out } = recordCriteria(root, [{ text: 'one', pass: true, evidence: 'e' }])
     assert.equal(out.ok, false)
     assert.deepEqual(codes(out), ['criteria-count'])
-    assert.deepEqual(finalJson(root).criteria, [])
+    assert.equal(finalJson(root).criteria, null)
   })
 
   test('record-criteria: a multi-line prompt Eval Case counts as one top-level line', () => {
@@ -229,7 +254,7 @@ describe('finalize, record-retest, record-criteria', () => {
     recordCriteria(root, ['one', 'two', 'three'].map(text => ({ text, pass: true, evidence: 'e' })))
     finalize(root)
     assert.deepEqual(finalJson(root).retestRuns, [])
-    assert.deepEqual(finalJson(root).criteria, [])
+    assert.equal(finalJson(root).criteria, null)
   })
 
   test('verified.json from another attempt stops finalize with a non-zero exit', () => {

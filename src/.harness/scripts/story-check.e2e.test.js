@@ -13,7 +13,7 @@ import {
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'story-check.js')
 const STORY = 'S2'
 const SPACED = 'src/a b.js'
-const RETEST_CMD = 'node -e "process.stdout.write(\'pass 1 fail 0\')"'
+const RETEST_CMD = 'git --version'
 const COMMIT_SUBJECT = 'feat(demo): story 2'
 
 // CLI를 별도 프로세스로 실행한다. 반환: { code, out(stdout JSON) }
@@ -56,7 +56,7 @@ function implement(root, { result = 'complete', failureReason = null } = {}) {
     failureReason,
     tasks: [{ id: 'T2.1', done, evidence: 'implemented' }],
     changedFiles: [SPACED, 'src/old.js'],
-    testRuns: [{ command: RETEST_CMD, exitCode: 0, summary: 'pass 1 fail 0' }],
+    testRuns: [{ command: RETEST_CMD, exitCode: 0, summary: 'git version' }],
   }))
   return attempt
 }

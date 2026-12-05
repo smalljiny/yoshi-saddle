@@ -11,6 +11,7 @@ import {
   CheckError, RECORD_KINDS, parseArgs, requireString, validateStoryId, validateRelPath,
   currentChanges, changeProblems, loadPlanStory, readJsonFile, readRecord, writeRecord,
   reportsDir, recordPath, isPlainObject, own, newAttemptId, workingState, assertRepoRoot, runGit, splitZ, DELETED,
+  isSafeCommand,
 } from './story-check-lib.js'
 
 const USAGE = [
@@ -99,6 +100,7 @@ export function schemaErrors(r) {
   if (r.result === 'failed' && !(isString(r.failureReason) && r.failureReason.trim() !== '')) {
     errors.push('failed result needs a non-empty failureReason')
   }
+  if (r.result === 'complete' && r.failureReason !== null) errors.push('complete result needs failureReason null')
   return errors
 }
 
@@ -128,6 +130,25 @@ function listProblems(changed, changedFiles) {
 
 const NEEDS_TEST_RUN = new Set(['tdd', 'refactor'])
 
+// 보고서 testRuns에 대한 문제: 재실행할 수 없는 명령, prompt Story의 실행 기록, complete 보고서의 실패 실행,
+// tdd·refactor Story의 성공 실행 부재
+function testRunProblems(report, type) {
+  const runs = report.testRuns
+  const problems = runs.filter(t => !isSafeCommand(t.command))
+    .map(t => ({ code: 'unsafe-test-command', detail: JSON.stringify(t.command) }))
+  if (type === 'prompt' && runs.length > 0) {
+    problems.push({ code: 'prompt-test-run', detail: `prompt Story must leave testRuns empty (${runs.length} given)` })
+  }
+  if (report.result === 'complete') {
+    problems.push(...runs.filter(t => t.exitCode !== 0)
+      .map(t => ({ code: 'test-run-failed', detail: `${t.command} exited ${t.exitCode}` })))
+  }
+  if (NEEDS_TEST_RUN.has(type) && !runs.some(t => t.exitCode === 0)) {
+    problems.push({ code: 'no-test-run', detail: `${type} Story needs a test run with exitCode 0` })
+  }
+  return problems
+}
+
 function verify({ root, args }) {
   const { storyId, topicDir } = storyArgs(args)
   const plan = loadPlanStory(root, validateRelPath(requireString(args, 'plan'), 'plan'), storyId)
@@ -149,9 +170,7 @@ function verify({ root, args }) {
   if (Object.keys(changed).length === 0) problems.push({ code: 'no-change', detail: 'no path changed since the baseline' })
   if (report) problems.push(...listProblems(changed, report.changedFiles))
   problems.push(...changeProblems(changed, baseFiles))
-  if (report && NEEDS_TEST_RUN.has(plan.type) && !report.testRuns.some(t => t.exitCode === 0)) {
-    problems.push({ code: 'no-test-run', detail: `${plan.type} Story needs a test run with exitCode 0` })
-  }
+  if (report) problems.push(...testRunProblems(report, plan.type))
 
   if (problems.length > 0) return { ok: false, problems }
   writeRecord(root, topicDir, storyId, 'verified', { schema: 1, story: storyId, attempt: baseline.attempt, files: changed })
@@ -190,6 +209,16 @@ function loadFinal(root, topicDir, storyId, baseline) {
   return final
 }
 
+// 재시험이 다시 실행할 보고서 testRuns 명령의 형식을 다시 확인한다. verify 뒤에 보고서가 바뀌었을 수 있으므로
+// 실행 직전 단계에서 결정론적으로 막는다. 보고서를 읽을 수 없거나 testRuns가 배열이 아니면 그것도 문제다
+function retestCommandProblems(root, topicDir, storyId) {
+  const read = readJsonFile(join(root, recordPath(topicDir, storyId)))
+  const runs = read.status === 'ok' ? own(read.value, 'testRuns') : undefined
+  if (!Array.isArray(runs)) return [{ code: 'schema', detail: 'report testRuns cannot be read for the retest' }]
+  return runs.map(t => own(t, 'command')).filter(c => !isSafeCommand(c))
+    .map(c => ({ code: 'unsafe-test-command', detail: JSON.stringify(c ?? null) }))
+}
+
 // 검증 이후 리뷰가 바꾼 것까지 포함한 순변경을 커밋 대상(finalFiles)으로 확정한다
 function finalize({ root, args }) {
   const { storyId, topicDir } = storyArgs(args)
@@ -201,6 +230,7 @@ function finalize({ root, args }) {
   const problems = [
     ...(finalFiles.length === 0 ? [{ code: 'no-change', detail: 'no path changed since the baseline' }] : []),
     ...changeProblems(changed, baseline.files),
+    ...(retestNeeded ? retestCommandProblems(root, topicDir, storyId) : []),
   ]
   if (problems.length > 0) {
     // 앞서 성공한 finalize의 기록이 남아 이후 단계가 그것을 믿지 않도록 지운다
@@ -209,7 +239,7 @@ function finalize({ root, args }) {
   }
   writeRecord(root, topicDir, storyId, 'final', {
     schema: 1, story: storyId, attempt: verified.attempt, finalFiles, hashes: changed,
-    retestNeeded, retestRuns: [], criteria: [],
+    retestNeeded, retestRuns: [], criteria: null,
   })
   return { ok: true, finalFiles, retestNeeded, problems: [] }
 }
@@ -295,14 +325,34 @@ function attemptProblems(root, topicDir, storyId) {
   return [{ code: 'attempt-mismatch', detail }]
 }
 
-// final.json의 finalFiles가 비지 않은 문자열 집합(중복 없음)이고 hashes 키와 같은지 확인한다(손으로 고친 기록 대비).
-// 빈 finalFiles로 경로 없는 커밋을 하면 인덱스 전체가 커밋되므로 여기서 막는다
-function assertFinalShape(final, topicDir, storyId) {
-  const files = final.finalFiles
-  const keys = Object.keys(final.hashes)
-  const valid = files.length > 0 && files.every(p => typeof p === 'string' && p !== '')
+// 기록(final·precommit)의 finalFiles가 비지 않은 문자열 집합(중복 없음)이고 hashes 키와 같은지 확인한다(손으로
+// 고친 기록 대비). 빈 finalFiles로 경로 없는 커밋을 하면 인덱스 전체가 커밋되고, 경로 없는 ls-tree는 트리 전체를
+// 읽으므로 여기서 막는다
+function assertFinalShape(record, topicDir, storyId, kind = 'final') {
+  const files = record.finalFiles
+  const keys = isPlainObject(record.hashes) ? Object.keys(record.hashes) : []
+  const valid = Array.isArray(files) && files.length > 0 && files.every(p => typeof p === 'string' && p !== '')
     && new Set(files).size === files.length && keys.length === files.length && files.every(p => keys.includes(p))
-  if (!valid) throw new CheckError(`${recordPath(topicDir, storyId, 'final')} has empty or inconsistent finalFiles`)
+    && files.every(p => typeof record.hashes[p] === 'string')
+  if (!valid) throw new CheckError(`${recordPath(topicDir, storyId, kind)} has empty or inconsistent finalFiles`)
+}
+
+// final.json에 재시험·기준 기록이 끝났는가(앞 단계의 실패를 놓치고 커밋으로 넘어오는 것을 막는 방어선).
+// 재시험이 필요했으면 retestRuns가 보고서 testRuns와 같은 명령을 같은 순서로 모두 성공했어야 하고,
+// criteria는 record-criteria가 배열로 기록했어야 한다(finalize는 null로 둔다)
+function recordProblems(root, topicDir, storyId, final) {
+  const problems = []
+  if (final.retestNeeded === true) {
+    const report = readJsonFile(join(root, recordPath(topicDir, storyId)))
+    const expected = report.status === 'ok' && Array.isArray(own(report.value, 'testRuns'))
+      ? report.value.testRuns.map(t => own(t, 'command')) : null
+    const runs = Array.isArray(final.retestRuns) ? final.retestRuns : null
+    const same = expected !== null && runs !== null && runs.length === expected.length
+      && runs.every((r, i) => isPlainObject(r) && r.command === expected[i] && r.exitCode === 0)
+    if (!same) problems.push({ code: 'retest-incomplete', detail: 'retestRuns do not show every report test command passing' })
+  }
+  if (!Array.isArray(final.criteria)) problems.push({ code: 'criteria-missing', detail: 'criteria not recorded' })
+  return problems
 }
 
 // ③ 스테이징 대상: 이미 인덱스에 반영된 삭제(해시 deleted이고 인덱스에 없음)는 git add에 넘기지 않는다
@@ -348,6 +398,8 @@ function precommit({ root, args, stage = defaultStage }) {
   const final = loadFinal(root, topicDir, storyId, baseline)
   assertFinalShape(final, topicDir, storyId)
   const { finalFiles, hashes } = final
+  const unrecorded = recordProblems(root, topicDir, storyId, final)
+  if (unrecorded.length > 0) return { ok: false, finalFiles, problems: unrecorded }
   // ② 스테이징 전: 작업 트리 순변경이 final.json과 같은가
   const drift = differingPaths(hashes, currentChanges(root, baseline.files, reportsDir(topicDir)))
   if (drift.length > 0) {
@@ -365,28 +417,29 @@ function precommit({ root, args, stage = defaultStage }) {
   return { ok: true, finalFiles, problems: [] }
 }
 
+// precommit.json을 읽는다. headBefore는 전체 SHA(SHA-1 40자 또는 SHA-256 64자)여야 git 인자에 옵션으로 읽히지
+// 않고, finalFiles·hashes는 precommit이 쓴 형태여야 한다
 function loadPrecommit(root, topicDir, storyId) {
   const pre = readRecord(root, topicDir, storyId, 'precommit')
-  if (typeof pre.headBefore !== 'string' || !Array.isArray(pre.finalFiles) || !isPlainObject(pre.hashes)) {
-    throw new CheckError(`${recordPath(topicDir, storyId, 'precommit')} is malformed`)
+  if (typeof pre.headBefore !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(pre.headBefore)) {
+    throw new CheckError(`${recordPath(topicDir, storyId, 'precommit')} is malformed: headBefore is not a full SHA`)
   }
+  assertFinalShape(pre, topicDir, storyId, 'precommit')
   return pre
 }
 
-function firstParent(root) {
-  try {
-    return runGit(root, ['rev-parse', '--verify', '-q', 'HEAD^1']).trim()
-  } catch {
-    return null
-  }
+// HEAD의 부모 SHA 목록(루트 커밋이면 빈 배열)
+function headParents(root) {
+  return runGit(root, ['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(' ').slice(1)
 }
 
-// HEAD 커밋이 precommit.json과 맞는지 읽기만 하며 확인한다(첫 부모·경로 집합·트리 blob). attempt는 보지 않는다
+// HEAD 커밋이 precommit.json과 맞는지 읽기만 하며 확인한다(단일 부모·경로 집합·트리 blob). attempt는 보지 않는다
 function postcommit({ root, args }) {
   const { storyId, topicDir } = storyArgs(args)
   const pre = loadPrecommit(root, topicDir, storyId)
   const sha = runGit(root, ['rev-parse', 'HEAD']).trim()
-  const parent = firstParent(root)
+  const parents = headParents(root)
+  const parent = parents[0] ?? null
   const committed = splitZ(runGit(root, [
     'diff-tree', '-r', '--no-commit-id', '--no-renames', '--name-only', '-z', pre.headBefore, 'HEAD',
   ]))
@@ -394,6 +447,7 @@ function postcommit({ root, args }) {
   const mismatch = detail => ({ code: 'commit-mismatch', detail })
   const problems = [
     ...(parent === pre.headBefore ? [] : [mismatch(`parent: ${parent} != ${pre.headBefore}`)]),
+    ...(parents.length > 1 ? [mismatch(`parents: HEAD is a merge commit with ${parents.length} parents`)] : []),
     ...committed.filter(p => !pre.finalFiles.includes(p)).map(p => mismatch(`path: ${p}`)),
     ...pre.finalFiles.filter(p => !committed.includes(p)).map(p => mismatch(`path: ${p}`)),
     ...pre.finalFiles.filter(p => (tree.get(p) ?? DELETED) !== own(pre.hashes, p)).map(p => mismatch(`hash: ${p}`)),

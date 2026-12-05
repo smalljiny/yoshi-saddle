@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 name: flow-impl
 description: Execute Stories from the implementation plan. Supports `--all` for sequential batch execution of all remaining Stories. Automatically invokes tdd-specialist and code-reviewer per Story. Stops after one Story by default; `--all` or `config.dev_impl.batch_mode=true` runs all remaining Stories sequentially.
 origin: harness
@@ -322,13 +322,13 @@ Apply the step check rule. `ok:false` (for example `no-change`, `baseline-overla
 When `retestNeeded` is `false`, skip ② and ③ and go to Step 7.
 
 **② Rerun the report's tests** (only when `retestNeeded` is `true`): read `testRuns` from the report `<topic_dir>/story-reports/<story_id>.json`. The commands come from the implementer, so decide before running any of them:
-- **Refuse** (run nothing) when the Story Type is `prompt` and `testRuns` is not empty, or when any `command` contains a newline or a shell metacharacter (`;`, `&`, `|`, `<`, `>`, a backtick, `$(`), searched in the whole string including quoted parts. Output {{msg:RETEST_COMMAND_REFUSED}} (`{command}`: the first command with a newline or metacharacter; for a `prompt` Story or a `STOP` answer, all `testRuns` commands separated by ` ; `); single run stops; batch sets `batch_failed = true` with reason {{msg:BATCH_REASON_RETEST_REFUSED}} and goes to Step 11. Steps 7 and 8 are not reached.
-- **Run without asking** when every `command` is exactly equal to a backtick literal in the current Story's plan block (its `**Tasks**:` or `**Completion Criteria**:` lines) as read in Step 2, before the implementer ran; a literal added to the plan after Step 2 does not count. The user reviewed the plan, so these commands are approved.
+- **Refuse** (run nothing) when the Story Type is `prompt` and `testRuns` is not empty, or when any `command` is blank or contains a control character (newline, carriage return, escape) or a shell metacharacter (`;`, `&`, `|`, `<`, `>`, a backtick, `$`, `(`, `)`, `\`), searched in the whole string including quoted parts. Step 5.5 `verify` already rejects such reports (`unsafe-test-command`, `prompt-test-run`), and ① `finalize` rechecks the command form when `retestNeeded` is `true` (`unsafe-test-command`); this check is the last line for a report edited after those calls. Output {{msg:RETEST_COMMAND_REFUSED}} (`{command}`: the first blank command or command with a control character or metacharacter; for a `prompt` Story or a `STOP` answer, all `testRuns` commands separated by ` ; `); single run stops; batch sets `batch_failed = true` with reason {{msg:BATCH_REASON_RETEST_REFUSED}} and goes to Step 11. Steps 7 and 8 are not reached.
+- **Run without asking** when every `command` is exactly equal to a backtick literal on a top-level line of the current Story's `**Completion Criteria**:` list as read in Step 2, before the implementer ran, and that line presents the literal as the check to run (for example "`node --test …` passes" or "exits 0"). Literals on `**Tasks**:` lines, in sub-bullets, inside fenced code blocks, and literals a line names as something not to run, forbidden, or only as an example do not count; a literal added to the plan after Step 2 does not count. The user reviewed the plan's verification commands, so these commands are approved.
 - **Ask** otherwise: call `AskUserQuestion` with {{ask:RETEST_APPROVE|RUN|STOP}} (`{story_id}`: the Story; `{commands}`: the `testRuns` commands in order, separated by ` ; `). Answer-required IDs: `RETEST_APPROVE_Q`, `RETEST_APPROVE_HEADER`, `RETEST_APPROVE_RUN_LABEL`, `RETEST_APPROVE_RUN_DESC`, `RETEST_APPROVE_STOP_LABEL`, `RETEST_APPROVE_STOP_DESC`. Apply the answer-required check; if it stops, run nothing and stop the Story. `RUN` (Recommended): run them. `STOP`: handle it as a refusal above. This question pauses batch mode too, because running implementer-written commands needs the user's approval.
 
 When the commands may run, run every `command` in the listed order from the repository root, one Bash call per command, and build one result `{command, exitCode, summary}` per command: `command` unchanged, `exitCode` the integer exit code (a command ended by a signal or timeout gets a non-zero integer such as `128 + signal`), `summary` the last line of its output. A non-zero exit does not stop here; it goes into the results. When `testRuns` is empty, the result array is `[]`.
 
-**③ Record the retest**: pass the result array on stdin with a quoted HEREDOC:
+**③ Record the retest**: pass the result array on stdin with a quoted HEREDOC, written as JSON on a single line (a single-line body cannot contain a line equal to the delimiter):
 
 ```bash
 node .harness/scripts/story-check.js record-retest --story=<story_id> --topic-dir=<topic_dir> <<'RETEST_JSON'
@@ -342,7 +342,7 @@ Apply the step check rule. `ok:false` (`retest-failed`, `retest-side-effect`) sh
 
 Step 7 does not edit the plan document. It has two separate stages: (a) judge every criterion read-only, then (b) record the judgments with one fixed call. Checkboxes are written later by the single Edit in Step 9.
 
-**(a) Judgment stage** — check every top-level line of the current Story's `**Completion Criteria**:` list in plan order, including lines already marked `[x]`, and build one `{text, pass, evidence}` item per line. The array length equals the number of top-level lines (the same count `record-criteria` checks as `criteria-count`). Do not build items for lines that are not in the plan. `text` is a short summary of the criterion, `evidence` a one-line reason.
+**(a) Judgment stage** — check every top-level line of the current Story's `**Completion Criteria**:` list in plan order, including lines already marked `[x]`, and build one `{text, pass, evidence}` item per line. The array length equals the number of top-level lines (the same count `record-criteria` checks as `criteria-count`). Do not build items for lines that are not in the plan. Lines inside a fenced code block (opened by ```` ``` ```` or `~~~` and closed by the same character) are not top-level lines and are never counted, judged, or edited as criteria or Tasks; this matches `story-check.js`. `text` is a short summary of the criterion, `evidence` a one-line reason.
 
 Check each criterion by the method its text states:
 - File existence (`test -f`, `ls`)
@@ -355,7 +355,7 @@ Check each criterion by the method its text states:
   - File checks: `test -f`, `test -d`, `ls`
   - Text search: `grep`, `rg`, `head`, `tail`, `cat`, `wc`
   - Git read-only: `git diff`, `git log`, `git show`, `git status`, `git branch`
-  - Read-only commands the Criterion states as a backtick literal (for example `node --test`, `bash -n`, `tsc --noEmit`). Before the call, check the arguments for these mutating tokens and refuse the Bash call when any is present: `-delete`, `-exec`, `-execdir`, `-ok`, `>`, `>>`, `rm`, `mv`, `cp`, `chmod`, `chown`, `|` (external command pipe).
+  - Read-only commands the Criterion states as a backtick literal (for example `node --test`, `bash -n`, `tsc --noEmit`). Before the call, check the whole command string, including quoted parts, for these tokens and refuse the Bash call when any is present: `-delete`, `-exec`, `-execdir`, `-ok`, `>`, `>>`, `<`, `rm`, `mv`, `cp`, `chmod`, `chown`, `|` (external command pipe), `;`, `&`, a backtick, `$(`, `=(`, `<(`, or a newline (each of the last group chains or substitutes another command).
 - **Test results are quoted, not rerun**: do not rerun build or test commands in (a). Quote `retestRuns` from `<topic_dir>/story-reports/<story_id>.final.json` when Step 6.5 retested, otherwise the report's `testRuns` (`exitCode` and `summary`).
 - **Forbidden**: file or environment changes, package installs, network calls, and commands containing a mutating token above. Judge such Criteria with the Read tool and the quoted `retestRuns`/`testRuns` instead of running them.
 - **No evidence**: when the Read tool, the quoted test results, and the allowed commands cannot decide a Criterion, mark it FAIL with `evidence-not-available` in `evidence`.
@@ -377,7 +377,7 @@ Examples (`prompt` Story):
 
 Unlike the earlier rule that marked every Eval Case `[x]` once Acceptance passed, an Eval that failed within the allowance stays `[ ]`, so the plan's checkboxes match the `criteria` in `final.json`.
 
-**(b) Recording stage** — after (a) has judged every criterion, run this fixed call once with the judgment array on stdin:
+**(b) Recording stage** — after (a) has judged every criterion, run this fixed call once with the judgment array on stdin, written as JSON on a single line:
 
 ```bash
 node .harness/scripts/story-check.js record-criteria --story=<story_id> --topic-dir=<topic_dir> --plan=<plan> <<'CRITERIA_JSON'
@@ -459,12 +459,12 @@ echo 'STORY_COMMIT_STEP=done'
 ```
 
 - ① `precommit` goes on to ② only when its exit status is 0 **and** its JSON has `ok === true` (the JSON goes to `node -e` on stdin only, never interpolated into code). Otherwise the call prints `STORY_COMMIT_STEP=precommit-failed` and `git commit` does not run.
-- ② The commit message comes from the plan's `**Commit**` field and reaches `git commit -F -` on stdin through the quoted `<<'COMMIT_MSG'` HEREDOC; never interpolate it into a shell argument or wrap the HEREDOC in `$(...)` (bash 3.2 fails to parse an unmatched `'` or `(` there). Write each `finalFiles` path after `--` as its own single-quoted shell word, writing a `'` inside a path as `'\''`. When the Story has no body, leave out the blank line and `<body>`. A non-zero exit (for example a pre-commit hook rejection) prints `STORY_COMMIT_STEP=commit-failed`, and `postcommit` does not run.
+- ② The commit message comes from the plan's `**Commit**` field and reaches `git commit -F -` on stdin through a quoted HEREDOC. Choose the delimiter before writing the call: use `COMMIT_MSG` when no line of the subject or body, compared after removing leading and trailing whitespace, equals `COMMIT_MSG`; otherwise append `_1`, `_2`, … and take the first name that equals no such line, and use it on both the `<<'…'` line and the closing line (a message line equal to the delimiter would end the HEREDOC early and run the following lines as shell commands); never interpolate it into a shell argument or wrap the HEREDOC in `$(...)` (bash 3.2 fails to parse an unmatched `'` or `(` there). Write each `finalFiles` path after `--` as its own single-quoted shell word, writing a `'` inside a path as `'\''`. When the Story has no body, leave out the blank line and `<body>`. A non-zero exit (for example a pre-commit hook rejection) prints `STORY_COMMIT_STEP=commit-failed`, and `postcommit` does not run.
 - ③ `postcommit` is judged like ①. Failure prints `STORY_COMMIT_STEP=postcommit-failed`; success prints `STORY_COMMIT_STEP=done` and exits 0.
 - Use only syntax shared by bash and zsh (`VAR=$(cmd)` then `$?`, `[ ]`, `if`).
 
 **Marker handling** in the main session — every failure branch skips Steps 9 and 10. In this step, `{codes}` in {{msg:BATCH_REASON_COMMIT_CHECK}} is the problem codes from the `precommit` or `postcommit` JSON joined with `, `, or {{msg:CODES_EXECUTION_FAILURE}} for an execution failure or a missing marker. Problems and execution failures are shown with {{msg:CHECK_FAILED_TITLE}} and {{msg:CHECK_PROBLEM}} / {{msg:CHECK_RUN_FAILED}} as in the step check rule (`{step}` is `Step 8 precommit` or `Step 8 postcommit`).
-- `precommit-failed`: `git commit` was not reached. Show the problem codes and `detail` (`attempt-mismatch`, `changed-after-check`), or the exit code and stderr summary for an execution failure. Single run stops; batch `batch_failed` with {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11.
+- `precommit-failed`: `git commit` was not reached. Show the problem codes and `detail` (`attempt-mismatch`, `retest-incomplete`, `criteria-missing`, `changed-after-check`), or the exit code and stderr summary for an execution failure. Single run stops; batch `batch_failed` with {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11.
 - `commit-failed`: show {{msg:COMMIT_COMMAND_FAILED}} (`{output}`: the last line of the git output). Do not amend, reset, or retry. The `finalFiles` that `precommit` staged stay staged (a merge in progress also ends here, because a path-limited commit is refused during a merge). Single run stops; batch `batch_failed` with {{msg:BATCH_REASON_COMMIT_COMMAND}} → Step 11.
 - `postcommit-failed`: do not record completion and do not revert the commit (amend and reset are forbidden). Show {{msg:COMMIT_MISMATCH_NOTICE}} (`{sha}`: the `sha` from the postcommit JSON or `git rev-parse HEAD`; `{paths}`: the `detail` values of the `commit-mismatch` problems, or the exit code and stderr summary for an execution failure). Single run stops; batch `batch_failed` with {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11.
 - No `STORY_COMMIT_STEP=` marker (the call ended before printing one): treat it as a failure. Show the whole call output and {{msg:COMMIT_MARKER_MISSING}} (`{head}`: the output of `git log -1 --format=%H`), and leave the judgment of whether the commit exists to the user (the next run's Step 1 classifies it). Single run stops; batch `batch_failed` with {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11.
@@ -489,7 +489,7 @@ Make **one** Edit call on the plan document whose `old_string` is the whole curr
 1. Story header: `### [ ] Story N` → `### [x] Story N`.
 2. Done line: `- **Done**: <full sha>` (the `sha` from Step 8), or `- **Done**: skipped` when the commit was skipped. Insert it as a new line directly above the `- **Commit**:` line. When the Story block has no `**Commit**` field, insert it directly after the last line of the Story block (before the next `### ` or `## ` heading, or at the end of the file).
 3. Task checkboxes: every Task line whose ID has `done: true` in the report's `tasks` → `- [x]`.
-4. Completion Criteria checkboxes: item i of `criteria` in `final.json` maps to the i-th top-level line of `**Completion Criteria**:` (Step 7 (a) builds the items in plan order and `record-criteria` checks the count). Change only lines with `pass: true` to `[x]`; leave `pass: false` lines `[ ]` — including `prompt` Eval Case lines that failed within the Acceptance allowance (the header still becomes `[x]`, because reaching Step 9 means every stop-target criterion passed). For a multi-line Eval Case, change only the checkbox of its top-level `- [ ]` line.
+4. Completion Criteria checkboxes: item i of `criteria` in `final.json` maps to the i-th top-level line of `**Completion Criteria**:` (Step 7 (a) builds the items in plan order and `record-criteria` checks the count). Change only lines with `pass: true` to `[x]`; leave `pass: false` lines `[ ]` — including `prompt` Eval Case lines that failed within the Acceptance allowance (the header still becomes `[x]`, because reaching Step 9 means every stop-target criterion passed). For a multi-line Eval Case, change only the checkbox of its top-level `- [ ]` line. Skip checkbox-looking lines inside fenced code blocks when counting, as in Step 7 (a).
 
 Do not split these changes across several Edit calls.
 
@@ -589,7 +589,7 @@ Each terminal briefing starts and ends with a `---` line. Write free-text items 
 - **Commit from plan** — commit message comes from the Story's `**Commit**` field; never invent a message
 - **Checked commit with SHA record** — Step 8 runs `precommit`, a literal-path commit of `finalFiles`, and `postcommit` in one Bash call; Step 9 records the Story header, the `- **Done**:` line with the full SHA (or `skipped`), the done Task checkboxes, and the passed criteria checkboxes in one Edit
 - **auto_commit default is false** — user sees and approves each commit unless `config.dev_impl.auto_commit=true`
-- **batch + auto_start + auto_commit = fully unattended** — enabling all three removes every human gate after Story 1 approval, except the Step 6.5 retest approval question for commands that are not backtick literals in the Story's plan block; use only in trusted environments
+- **batch + auto_start + auto_commit = fully unattended** — enabling all three removes every human gate after Story 1 approval, except the Step 6.5 retest approval question for commands that are not verification literals on the Story's Completion Criteria lines; use only in trusted environments
 - **Explicit Story overrides batch_mode** — `/flow-impl S2` always runs a single Story regardless of `config.dev_impl.batch_mode`; `--all` always activates batch mode
 - **amend forbidden** — always create a new commit; review-fix commits are separate
 

@@ -8,7 +8,9 @@ import {
   makeRepo, removeRepo, write, readJson, exists, writePlan, report, writeReport, run, args,
   snapshot, verify, codes, contractExample, git, REPORTS_DIR, PLAN_PATH,
 } from './story-check-fixture.js'
-import { parseStatusZ, workingState, changedPaths, currentChanges, VERIFY_CODES } from './story-check-lib.js'
+import {
+  parseStatusZ, workingState, changedPaths, currentChanges, VERIFY_CODES, parsePlanStory, isSensitivePath,
+} from './story-check-lib.js'
 
 const TASKS = ['T2.1', 'T2.2']
 const doneTasks = (ids = TASKS) => ids.map(id => ({ id, done: true, evidence: `${id} done` }))
@@ -241,7 +243,9 @@ describe('verify', () => {
     assert.deepEqual(verify(root, 'S2').out, { ok: true, problems: [] })
   })
 
-  for (const sensitive of ['.env.local', 'certs/server.pem', 'id.key', 'config/credentials.json']) {
+  for (const sensitive of [
+    '.env.local', 'certs/server.pem', 'id.key', 'config/credentials.json', '.ENV', 'certs/server.PEM', 'Credentials.json',
+  ]) {
     test(`sensitive-path: ${sensitive}`, () => {
       setup()
       goodChange()
@@ -260,9 +264,9 @@ describe('verify', () => {
 
   test('only codes from the closed list exist', () => {
     assert.deepEqual([...VERIFY_CODES].sort(), [
-      'attempt-mismatch', 'baseline-overlap', 'no-change', 'no-test-run', 'phantom-change', 'report-missing',
-      'reported-failure', 'schema', 'sensitive-path', 'story-mismatch', 'task-missing', 'task-not-done',
-      'task-unknown', 'unreported-change',
+      'attempt-mismatch', 'baseline-overlap', 'no-change', 'no-test-run', 'phantom-change', 'prompt-test-run',
+      'report-missing', 'reported-failure', 'schema', 'sensitive-path', 'story-mismatch', 'task-missing',
+      'task-not-done', 'task-unknown', 'test-run-failed', 'unreported-change', 'unsafe-test-command',
     ])
   })
 
@@ -291,7 +295,7 @@ describe('verify', () => {
     assert.deepEqual(codes(out), ['no-test-run'])
   })
 
-  test('(n2) tdd Story whose runs all exit non-zero → exactly no-test-run', () => {
+  test('(n2) tdd Story whose runs all exit non-zero → test-run-failed per run and no-test-run', () => {
     setup()
     goodChange()
     writeReport(root, 'S2', goodReport({ testRuns: [
@@ -300,7 +304,7 @@ describe('verify', () => {
     ] }))
     const { out } = verify(root, 'S2')
     assert.equal(out.ok, false)
-    assert.deepEqual(codes(out), ['no-test-run'])
+    assert.deepEqual(codes(out), ['test-run-failed', 'test-run-failed', 'no-test-run'])
   })
 
   test('(n3) refactor Story with empty testRuns → exactly no-test-run', () => {
@@ -310,14 +314,60 @@ describe('verify', () => {
     assert.deepEqual(codes(verify(root, 'S2').out), ['no-test-run'])
   })
 
-  test('(n4) tdd Story with a failing run and a passing run → ok', () => {
+  test('(n4) complete report with a failing run next to a passing run → test-run-failed', () => {
     setup()
     goodChange()
     writeReport(root, 'S2', goodReport({ testRuns: [
       { command: 'node --test a', exitCode: 1, summary: 'fail 1' },
       { command: 'node --test a', exitCode: 0, summary: 'pass 1' },
     ] }))
+    const { out } = verify(root, 'S2')
+    assert.deepEqual(out.problems, [{ code: 'test-run-failed', detail: 'node --test a exited 1' }])
+  })
+
+  // 재시험이 셸로 다시 실행하므로 명령 형식은 스크립트가 결정론적으로 막는다
+  const unsafeCommands = [
+    'node --test; rm -rf src', 'node --test && id', 'node --test | sh', 'node --test > out.txt',
+    'cat =(id)', 'echo $(id)', 'echo `id`', 'echo $HOME', 'node --test \\ id', 'node --test\nid',
+    'node --test\rclean', 'node \u001b[2Kclean', 'node \u202etset', '', '   ',
+  ]
+  for (const command of unsafeCommands) {
+    test(`(n6) unsafe test command ${JSON.stringify(command)} → unsafe-test-command`, () => {
+      setup()
+      goodChange()
+      writeReport(root, 'S2', goodReport({ testRuns: [
+        { command, exitCode: 0, summary: 'pass 1' },
+        { command: 'node --test', exitCode: 0, summary: 'pass 1' },
+      ] }))
+      const { out } = verify(root, 'S2')
+      assert.deepEqual(out.problems, [{ code: 'unsafe-test-command', detail: JSON.stringify(command) }])
+    })
+  }
+
+  test('(n7) plain commands with quotes, globs and options pass', () => {
+    setup()
+    goodChange()
+    writeReport(root, 'S2', goodReport({ testRuns: [
+      { command: 'node --test "src/.harness/scripts/*.test.js"', exitCode: 0, summary: 'pass 3' },
+      { command: "npm test -- --grep='story check'", exitCode: 0, summary: 'pass 1' },
+    ] }))
     assert.deepEqual(verify(root, 'S2').out, { ok: true, problems: [] })
+  })
+
+  test('(n8) prompt Story with testRuns → prompt-test-run', () => {
+    setup({ type: 'prompt' })
+    goodChange()
+    writeReport(root, 'S2', goodReport({ testRuns: [{ command: 'node --test', exitCode: 0, summary: 'pass 1' }] }))
+    assert.deepEqual(codes(verify(root, 'S2').out), ['prompt-test-run'])
+  })
+
+  test('(n9) complete report with a failureReason string → schema', () => {
+    setup()
+    goodChange()
+    writeReport(root, 'S2', goodReport({ failureReason: 'left over' }))
+    const { out } = verify(root, 'S2')
+    assert.deepEqual(codes(out), ['schema'])
+    assert.match(out.problems[0].detail, /complete result needs failureReason null/)
   })
 
   for (const type of ['config', 'infra', 'prompt']) {
@@ -497,3 +547,73 @@ function spawnHash(root, text) {
   const r = spawnSync('git', ['hash-object', '--stdin'], { cwd: root, input: text, encoding: 'utf8' })
   return r.stdout.trim()
 }
+
+// ---------- 계획 문서 파서: fenced code block ----------
+
+describe('parsePlanStory with fenced code blocks', () => {
+  const plan = [
+    '## Story List',
+    '',
+    '### [ ] Story 2: fenced',
+    '- **Type**: tdd',
+    '- **Tasks**:',
+    '  - [ ] T2.1 — write the parser',
+    '    ```markdown',
+    '### [ ] Story 9: inside a fence',
+    '## Notes inside a fence',
+    '- **Completion Criteria**:',
+    '- [ ] T9.9 — not a task',
+    '    ```',
+    '  - [ ] T2.2 — handle tildes',
+    '    ~~~',
+    '- [ ] T9.8 — still not a task',
+    '    ~~~',
+    '- **Completion Criteria**:',
+    '  - [ ] criterion one',
+    '    ```',
+    '- [ ] not a criterion',
+    '    ```',
+    '  - [ ] criterion two',
+    '- **Commit**: `feat(demo): story 2`',
+    '',
+    '## Notes',
+  ].join('\n')
+
+  test('headers, fields and checkboxes inside fences are ignored', () => {
+    const story = parsePlanStory(plan, 'S2')
+    assert.deepEqual(story.taskIds, ['T2.1', 'T2.2'])
+    assert.deepEqual(story.criteria, ['criterion one', 'criterion two'])
+    assert.equal(story.commitSubject, 'feat(demo): story 2')
+    assert.equal(story.type, 'tdd')
+  })
+
+  test('a Story header inside a fence is not found', () => {
+    assert.equal(parsePlanStory(plan, 'S9'), null)
+  })
+
+  test('an unclosed fence hides nothing, so later lines still parse', () => {
+    const text = ['### [ ] Story 1: x', '- **Type**: config', '- **Tasks**:', '  - [ ] T1.1 — a', '  ```',
+      '  - [ ] T1.2 — b', '### [ ] Story 2: y', '- **Type**: config'].join('\n')
+    assert.deepEqual(parsePlanStory(text, 'S1').taskIds, ['T1.1', 'T1.2'])
+    assert.equal(parsePlanStory(text, 'S2').type, 'config')
+  })
+
+  test('a backtick line with a backtick in its info string is not a fence', () => {
+    const text = ['### [ ] Story 1: x', '- **Type**: config', '- **Tasks**:', '  ``` not `a` fence',
+      '  - [ ] T1.1 — a'].join('\n')
+    assert.deepEqual(parsePlanStory(text, 'S1').taskIds, ['T1.1'])
+  })
+
+  test('a longer closing fence closes; a shorter one does not', () => {
+    const text = ['### [ ] Story 1: x', '- **Type**: config', '- **Tasks**:', '  - [ ] T1.1 — a', '  ````',
+      '  ```', '- [ ] T9.1 — hidden', '  `````', '  - [ ] T1.2 — b', '- **Commit**: `chore: x`'].join('\n')
+    assert.deepEqual(parsePlanStory(text, 'S1').taskIds, ['T1.1', 'T1.2'])
+  })
+})
+
+test('isSensitivePath ignores case and only looks at the last path segment', () => {
+  assert.equal(isSensitivePath('a/B.Key'), true)
+  assert.equal(isSensitivePath('.Env.production'), true)
+  assert.equal(isSensitivePath('.env/readme.md'), false)
+  assert.equal(isSensitivePath('src/keys.js'), false)
+})

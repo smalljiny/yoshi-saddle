@@ -50,7 +50,7 @@ Each item in a Story's `**Tasks**:` list follows these rules.
   - Example: `- [ ] T1.1 — Update version field in component files`
 - **First-line subject rule**: Write the first line as a one-line imperative subject. The subject must be usable unchanged as the `subject` field of the TaskCreate call `/flow-impl` makes when a Story starts.
 - **Recommended length**: Keep the subject to 80 characters or fewer.
-- **Sub-bullets, code blocks, tables**: Allowed as implementer detail. The Claude Task tool entry receives only the first-line subject; sub-bullets are not carried over.
+- **Sub-bullets, code blocks, tables**: Allowed as implementer detail. The Claude Task tool entry receives only the first-line subject; sub-bullets are not carried over. Lines inside a fenced code block are never read as Story headers, fields, Tasks, or Completion Criteria lines, even when they look like `- [ ] …`.
 
 ## Story Type Definitions
 

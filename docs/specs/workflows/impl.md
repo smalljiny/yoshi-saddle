@@ -182,7 +182,7 @@ Story가 완료되면 같은 Edit에서 헤더를 `### [x] Story N`으로 바꾸
 
 **Step 2 — Story 상세 파악**
 
-계획 문서에서 Type, Goal, Tasks(`- [ ] T<storyN>.<taskM> — <subject>`), Completion Criteria를 읽는다. 이때 읽은 계획 블록의 백틱 리터럴은 Step 6.5 재시험 승인의 기준이 된다.
+계획 문서에서 Type, Goal, Tasks(`- [ ] T<storyN>.<taskM> — <subject>`), Completion Criteria를 읽는다. 이때 읽은 Completion Criteria의 검증 명령 리터럴은 Step 6.5 재시험 승인의 기준이 된다.
 
 **Step 3 — 작업 전 브리핑과 승인**
 
@@ -232,8 +232,8 @@ Story가 완료되면 같은 Edit에서 헤더를 `### [x] Story N`으로 바꾸
 
 1. `story-check.js finalize`가 기준선 대비 순변경 전체를 `finalFiles`로 정한다. 보고서 검증 뒤 파일이 바뀌었으면 `retestNeeded:true`를 낸다.
 2. `retestNeeded`이면 보고서 `testRuns`의 명령을 판정한다.
-   - 메타문자가 있는 명령, 또는 `testRuns`가 있는 `prompt` Story는 거부한다.
-   - 계획 리터럴과 같은 명령은 묻지 않고 실행한다.
+   - 비었거나 제어 문자·메타문자가 있는 명령, 또는 `testRuns`가 있는 `prompt` Story는 거부한다(`verify`가 먼저 막는다).
+   - Completion Criteria가 검증 명령으로 제시한 백틱 리터럴과 같은 명령은 묻지 않고 실행한다.
    - 그 밖의 명령은 사용자에게 승인을 묻는다.
 
    판정 상세는 [story-completion-check.md](../story-completion-check.md#재시험-명령-판정)에 있다. 실행 결과는 `story-check.js record-retest`로 `final.json`의 `retestRuns`에 기록한다. 실패나 부수 효과가 있으면 정지한다.
@@ -244,7 +244,7 @@ Step 7은 계획 문서를 고치지 않는다.
 
 - **(a) 판정**: 현재 Story의 모든 최상위 기준 줄을 매번 점검하고, 줄마다 `{text, pass, evidence}`를 만든다. 이미 `[x]`인 줄도 다시 점검한다.
   - 파일 존재, 내용 검색, Git 읽기 명령 같은 read-only 명령만 실행한다.
-  - 기준이 백틱 리터럴로 명시한 read-only 명령은 mutating 토큰(`-delete`, `-exec`, `>`, `>>`, `rm`, `mv`, `cp`, `chmod`, `chown`, `|` 등)이 없을 때만 실행한다.
+  - 기준이 백틱 리터럴로 명시한 read-only 명령은 mutating·명령 연결 토큰(`-delete`, `-exec`, `>`, `>>`, `<`, `rm`, `mv`, `cp`, `chmod`, `chown`, `|`, `;`, `&`, 백틱, `$(`, `=(`, `<(`, 줄바꿈 등)이 없을 때만 실행한다.
   - 테스트는 다시 실행하지 않는다. 재시험했으면 `retestRuns`를, 아니면 보고서 `testRuns`를 인용한다.
   - 판정 근거가 없으면 FAIL로 두고 `evidence-not-available`을 적는다.
 - **(b) 기록**: 판정 배열을 `story-check.js record-criteria`로 `final.json`의 `criteria`에 쓴다. 배열 길이가 기준 줄 수와 다르면 `criteria-count`다.
@@ -307,7 +307,7 @@ Edit 직후 이 Story의 Task에 `TaskUpdate(status='completed')`를 호출한�
 
 1. 커밋 메시지는 계획의 `**Commit**` 필드에서만 가져온다. 메시지를 새로 지어내지 않는다.
 2. 스테이징·커밋 대상은 `finalFiles`뿐이다. `git add -A`나 `git add .`로 전체를 올리지 않는다.
-3. 메시지는 따옴표 친 HEREDOC으로 `git commit -F -`의 stdin에 넘긴다.
+3. 메시지는 따옴표 친 HEREDOC으로 `git commit -F -`의 stdin에 넘긴다. 메시지의 어느 줄이 구분자 `COMMIT_MSG`와 같으면 `_1`·`_2`…를 붙여 겹치지 않는 구분자를 쓴다.
 4. amend하지 않는다. 항상 새 커밋을 만든다.
 5. 바뀐 민감 파일(`.env*`, `*.pem`, `*.key`, `credentials.json`)은 Step 5.5·6.5에서 `sensitive-path`로 정지한다. `auto_commit` 값과 무관하다.
 
@@ -398,7 +398,7 @@ Step 5부터 커밋 실패까지의 구간에서 정지하면 Story 변경이 �
   - 사용자의 기존 변경이 섞인 파일(`baseline-overlap`)과 바뀐 민감 파일(`sensitive-path`)은 커밋하지 않고 정지한다.
 - **명령 실행**
   - Step 7 (a)의 Bash 호출은 read-only 명령으로 제한한다. 기준이 명시한 명령도 mutating 토큰이 있으면 실행하지 않는다. 악의적인 계획 파일이 파괴적 명령을 우회하지 못하게 하기 위해서다.
-  - 재시험 명령은 메타문자를 거부한다. 계획 리터럴이 아닌 명령은 사용자 승인을 받은 뒤에만 실행한다.
+  - 재시험 명령은 메타문자·제어 문자를 거부한다(`verify`와 Step 6.5). Completion Criteria의 검증 리터럴이 아닌 명령은 사용자 승인을 받은 뒤에만 실행한다.
 - **`prompt` 타입**
   - 반복 상한은 5회다. 연속 2회 pass_count 증가가 없으면 즉시 중단하고 보고한다.
   - code-reviewer는 평가 대상 프롬프트 파일을 수정하지 않는다(comment-only).

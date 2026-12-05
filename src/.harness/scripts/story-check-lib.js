@@ -13,8 +13,19 @@ export const DIRECTORY = 'directory'
 export const VERIFY_CODES = Object.freeze(new Set([
   'report-missing', 'schema', 'story-mismatch', 'attempt-mismatch', 'reported-failure',
   'task-missing', 'task-unknown', 'task-not-done', 'no-change', 'unreported-change',
-  'phantom-change', 'baseline-overlap', 'sensitive-path', 'no-test-run',
+  'phantom-change', 'baseline-overlap', 'sensitive-path', 'no-test-run', 'test-run-failed',
+  'unsafe-test-command', 'prompt-test-run',
 ]))
+
+// 재시험이 저장소 루트에서 셸로 다시 실행하는 명령에 쓸 수 없는 문자: 제어 문자(줄바꿈·CR·ESC 포함),
+// 셸 메타문자(; & | < > ` $ ( ) \ — $(·=(·<(·변수 확장·이스케이프를 모두 막는다),
+// 표시를 속일 수 있는 C1 제어·폭 없는 문자·양방향 제어 문자
+const UNSAFE_COMMAND_CHARS =
+  /[\u0000-\u001f\u007f-\u009f;&|<>`$()\\\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/
+
+// 재시험 명령으로 받아들일 수 있는가: 공백이 아닌 글자가 있고 위 문자가 없다
+export const isSafeCommand = command =>
+  typeof command === 'string' && command.trim() !== '' && !UNSAFE_COMMAND_CHARS.test(command)
 
 // 스크립트가 쓰는 기록 종류(<id>.<kind>.json). 보고서는 <id>.json
 export const RECORD_KINDS = Object.freeze(['baseline', 'verified', 'final', 'precommit'])
@@ -159,9 +170,10 @@ export function assertRepoRoot(root) {
   if (realpathSync(top) !== realpathSync(root)) throw new CheckError(`run from the repository root: ${top}`)
 }
 
-// 민감 파일 패턴: .env*, *.pem, *.key, credentials.json (경로의 마지막 구간 기준)
+// 민감 파일 패턴: .env*, *.pem, *.key, credentials.json (경로의 마지막 구간 기준, 대소문자 무시 —
+// 대소문자를 구분하지 않는 파일 시스템에서 .ENV·server.PEM이 같은 파일이다)
 export function isSensitivePath(p) {
-  const name = basename(p)
+  const name = basename(p).toLowerCase()
   return name.startsWith('.env') || name.endsWith('.pem') || name.endsWith('.key') || name === 'credentials.json'
 }
 
@@ -176,10 +188,32 @@ export function changeProblems(changed, baseFiles) {
 
 // ---------- 계획 문서 ----------
 
+// fenced code block(``` 또는 ~~~로 열고 같은 문자·같거나 긴 길이로 닫는 블록) 안의 줄과 펜스 줄을 빈 줄로 바꾼다
+// (줄 번호 유지). Task·기준 설명 안의 예시 코드가 Story 헤더·필드·체크박스로 읽히지 않게 한다.
+// 계획 문서의 펜스는 목록 항목 아래에 들여쓰여 오므로 들여쓰기 깊이는 제한하지 않는다(lang-core의 0~3칸 규칙과 다름).
+// 백틱 펜스의 info 문자열에 백틱이 있으면 펜스가 아니다. 닫히지 않은 펜스는 가리지 않는다(뒤 Story를 숨기지 않는다)
+const FENCE_OPEN = /^\s*(`{3,}|~{3,})(.*)$/
+export function maskFences(lines) {
+  const masked = [...lines]
+  let open = null
+  lines.forEach((line, i) => {
+    const m = line.match(FENCE_OPEN)
+    if (open === null) {
+      if (m && !(m[1][0] === '`' && m[2].includes('`'))) open = { char: m[1][0], length: m[1].length, start: i }
+      return
+    }
+    if (m && m[1][0] === open.char && m[1].length >= open.length && m[2].trim() === '') {
+      for (let j = open.start; j <= i; j += 1) masked[j] = ''
+      open = null
+    }
+  })
+  return masked
+}
+
 // 계획 문서에서 Story N 블록을 찾는다. 반환: { checked, type, taskIds, criteria, commitSubject, done } | null
 export function parsePlanStory(text, storyId) {
   const n = storyId.slice(1)
-  const lines = text.split('\n')
+  const lines = maskFences(text.split('\n'))
   const head = new RegExp(`^### \\[([ x])\\] Story ${n}(?=[:\\s]|$)`)
   const start = lines.findIndex(l => head.test(l))
   if (start < 0) return null

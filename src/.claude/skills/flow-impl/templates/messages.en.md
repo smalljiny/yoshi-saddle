@@ -425,7 +425,7 @@ Recorded completion from the existing commit {sha} without running the Story aga
 
 ```text
 Retest not run: {command}
-The commands contain a newline or shell metacharacter, belong to a prompt Story, or were not approved. Record plain test commands (preferably ones the plan names) in the report testRuns, then run again.
+The commands are blank or contain a control character or shell metacharacter, belong to a prompt Story, or were not approved. Record plain test commands (preferably the verification commands the plan's Completion Criteria name) in the report testRuns, then run again.
 ```
 
 ## BATCH_REASON_RETEST_REFUSED
@@ -443,7 +443,7 @@ Before running Story {story_id} again, revert or set aside its working-tree chan
 ## RETEST_APPROVE_Q
 
 ```text
-Files changed after the completion report check, so Story {story_id} must rerun the report's test commands. Some or all of them are not in the plan. Run them? {commands}
+Files changed after the completion report check, so Story {story_id} must rerun the report's test commands. Some or all of them are not verification commands named in the plan's Completion Criteria. Run them? {commands}
 ```
 
 ## RETEST_APPROVE_HEADER

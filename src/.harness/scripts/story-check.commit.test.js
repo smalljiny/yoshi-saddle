@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import {
   makeRepo, removeRepo, write, readJson, exists, writePlan, report, writeReport, run, args,
-  snapshot, verify, codes, git, REPORTS_DIR,
+  snapshot, verify, codes, git, REPORTS_DIR, PLAN_PATH,
 } from './story-check-fixture.js'
 import { defaultStage } from './story-check.js'
 
@@ -14,6 +14,9 @@ const rec = kind => `${REPORTS_DIR}/S2.${kind}.json`
 const finalize = root => run(root, args('finalize', 'S2'))
 const precommit = (root, stage) => run(root, args('precommit', 'S2'), { stage })
 const postcommit = root => run(root, args('postcommit', 'S2'))
+const recordCriteria = root => assert.equal(run(root, args('record-criteria', 'S2', [`--plan=${PLAN_PATH}`]), {
+  stdin: JSON.stringify([{ text: 'criterion one', pass: true, evidence: 'e' }]),
+}).out.ok, true)
 const hashOf = (root, p) => git(root, 'hash-object', '--', p).trim()
 const lsFiles = (root, ...paths) => git(root, '--literal-pathspecs', 'ls-files', '-s', '-z', '--', ...paths)
 const cachedNames = root => git(root, 'diff', '--cached', '--name-only', '-z')
@@ -60,6 +63,7 @@ describe('precommit and postcommit', () => {
     }))
     assert.deepEqual(verify(root, 'S2').out, { ok: true, problems: [] })
     assert.equal(finalize(root).out.ok, true)
+    recordCriteria(root)
     return attempt
   }
   const addFoo = () => prepare(() => write(root, 'src/foo.js', 'export const foo = 1\n'), ['src/foo.js'])
@@ -361,5 +365,80 @@ describe('precommit and postcommit', () => {
     const { out } = postcommit(root)
     assert.equal(out.ok, false)
     assert.ok(out.problems.length > 0 && out.problems.every(p => p.code === 'commit-mismatch'))
+  })
+
+  // ---------- 재시험·기준 기록 확인 ----------
+
+  // final.json 필드를 덮어써 앞 단계가 남긴 상태를 흉내 낸다
+  const patchFinal = fields => write(root, rec('final'), JSON.stringify({ ...readJson(root, rec('final')), ...fields }))
+  const REPORT_RUN = { command: 'node --test', exitCode: 0, summary: 'pass 1' }
+  const withReportRun = () => {
+    const path = `${REPORTS_DIR}/S2.json`
+    write(root, path, JSON.stringify({ ...readJson(root, path), testRuns: [REPORT_RUN] }))
+  }
+
+  test('criteria not recorded → criteria-missing, nothing staged', () => {
+    addFoo()
+    patchFinal({ criteria: null })
+    const { out } = precommit(root)
+    assert.deepEqual(out.problems, [{ code: 'criteria-missing', detail: 'criteria not recorded' }])
+    assert.equal(lsFiles(root, 'src/foo.js'), '')
+    assert.equal(exists(root, rec('precommit')), false)
+  })
+
+  const retestCases = {
+    'no retest run recorded': [],
+    'a retest run failed': [{ command: 'node --test', exitCode: 1, summary: 'fail 1' }],
+    'a different command ran': [{ command: 'git --version', exitCode: 0, summary: 'ok' }],
+  }
+  for (const [name, retestRuns] of Object.entries(retestCases)) {
+    test(`retest needed but ${name} → retest-incomplete`, () => {
+      addFoo()
+      withReportRun()
+      patchFinal({ retestNeeded: true, retestRuns })
+      assert.deepEqual(codes(precommit(root).out), ['retest-incomplete'])
+      assert.equal(exists(root, rec('precommit')), false)
+    })
+  }
+
+  test('retest needed and every report command passed → precommit passes', () => {
+    addFoo()
+    withReportRun()
+    patchFinal({ retestNeeded: true, retestRuns: [REPORT_RUN] })
+    assert.deepEqual(precommit(root).out, { ok: true, finalFiles: ['src/foo.js'], problems: [] })
+  })
+
+  // ---------- precommit.json 형식 ----------
+
+  const badPrecommit = {
+    'headBefore is an option': { headBefore: '--output=/tmp/x' },
+    'headBefore is a short SHA': { headBefore: 'abc1234' },
+    'finalFiles is empty': { finalFiles: [], hashes: {} },
+    'hashes miss a path': { hashes: {} },
+  }
+  for (const [name, fields] of Object.entries(badPrecommit)) {
+    test(`postcommit: ${name} → malformed precommit.json, exits non-zero`, () => {
+      addFoo()
+      assert.equal(precommit(root).out.ok, true)
+      commitPaths(root, ['src/foo.js'])
+      write(root, rec('precommit'), JSON.stringify({ ...readJson(root, rec('precommit')), ...fields }))
+      const { code, out } = postcommit(root)
+      assert.notEqual(code, 0)
+      assert.match(out.error, /precommit\.json (is malformed|has empty or inconsistent finalFiles)/)
+    })
+  }
+
+  test('postcommit: HEAD is a merge commit → commit-mismatch on parents', () => {
+    addFoo()
+    assert.equal(precommit(root).out.ok, true)
+    const headBefore = git(root, 'rev-parse', 'HEAD').trim()
+    commitPaths(root, ['src/foo.js'])
+    // 같은 트리에 headBefore를 둘째 부모로 더한 merge 커밋으로 HEAD를 바꾼다
+    const tree = git(root, 'rev-parse', 'HEAD^{tree}').trim()
+    const merge = git(root, 'commit-tree', tree, '-p', 'HEAD~1', '-p', 'HEAD', '-m', 'merge').trim()
+    git(root, 'reset', '-q', '--soft', merge)
+    assert.equal(git(root, 'rev-parse', 'HEAD^1').trim(), headBefore)
+    const { out } = postcommit(root)
+    assert.deepEqual(out.problems, [{ code: 'commit-mismatch', detail: 'parents: HEAD is a merge commit with 2 parents' }])
   })
 })
