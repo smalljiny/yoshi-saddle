@@ -111,6 +111,7 @@ if [ -d "$WT" ]; then
 else
   if ! git -C "$MAIN" rev-parse --verify --quiet "$V" >/dev/null; then
     echo "base branch '$V' does not exist. Specify it with --base <branch>." >&2
+    echo "If the topic already records this base, fix the record first: node .harness/scripts/dev-context.js set-field --topic=$TOPIC --field=baseBranch --value=<branch>" >&2
     exit 2
   fi
   # 존재를 확인한 base 만 토픽에 고정한다(이미 기록이 있으면 resolve-base 가 쓰지 않는다).
