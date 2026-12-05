@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 name: flow-docs
 description: Reconcile spec with implementation, update existing docs/specs/ files (or create new ones), and commit. Run before /flow-pr.
 origin: harness
@@ -71,13 +71,18 @@ If no passing verification is found, ask {{msg:VERIFY_NOT_PASSED}} as a plain-te
 
 ### 3. Collect changed files (git diff)
 
-Read git config:
+Resolve the base branch (the first resolution pins it to the topic) and read the pull remote:
 ```bash
-node .harness/scripts/dev-context.js read --field=config.git.baseBranch
+node .harness/scripts/dev-context.js resolve-base --topic=<topic> --pin
 node .harness/scripts/dev-context.js read --field=config.git.pullRemote
 ```
 
-Use defaults if not set: `baseBranch=main`, `pullRemote=origin`.
+Handle the `resolve-base` result:
+- Exit code 0: stdout (trailing newline removed) is the base branch; use it as `<baseBranch>`.
+- Non-zero and stderr (trailing newline removed) is exactly `resolve-base: base branch not configured`: output {{msg:BASE_NOT_CONFIGURED}} and stop.
+- Any other non-zero: show the stderr and stop.
+
+Use `origin` when `pullRemote` is not set.
 
 Read the source filter configuration:
 ```bash
@@ -195,7 +200,7 @@ node .harness/scripts/lang.js resolve --kind=docs
 node .harness/scripts/lang.js resolve --kind=commit
 ```
 
-Judge each dimension separately: if a resolve exits non-zero or its stdout is not exactly `ko` or `en`, use `en` for that dimension. Put `Language: conversation=<ko|en> docs=<ko|en> commit=<ko|en>` as the first line of the delegation prompt.
+Judge each dimension separately: if a resolve exits non-zero or its stdout is not exactly `ko` or `en`, use `en` for that dimension. Put `Language: conversation=<ko|en> docs=<ko|en> commit=<ko|en>` as the first line of the delegation prompt. Put `Base branch: <baseBranch>` as the second line, where `<baseBranch>` is the value resolved in Step 3.
 
 ### 7. Select representative document and record refDoc
 
@@ -259,7 +264,7 @@ Output {{msg:DOCS_COMPLETE}}. `{files}` is the updated and created `docs/specs/`
 - **refDoc is a single path** — always one representative document; `/flow-pr` contract requires a single path
 - **amend forbidden** — re-entry creates a new commit, never amends
 - **Failure is safe** — state does not transition on error; re-run after fixing
-- **diff base from config** — uses `config.git.pullRemote`/`config.git.baseBranch` (defaults: `origin`/`main`)
+- **diff base from resolve-base** — uses the Step 3 `resolve-base` output as the base branch (no default; stops when unset) and `config.git.pullRemote` (default `origin`)
 - **sourceFilter from config** — file filter is externalized to `config.docs.sourceFilter`; unset or empty array means no filter (full diff used); both are treated identically
 
 ## Next Steps
