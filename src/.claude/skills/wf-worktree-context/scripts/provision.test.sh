@@ -8,20 +8,27 @@
 # 모든 픽스처 저장소는 mktemp -d 아래에 만들고 끝날 때 지운다.
 # 배포 대상 형태(src/ 없음, 무시되는 .claude·.harness):
 #   (C) config.git.baseBranch=integ, --base 생략   → base=integ, .claude 링크, .harness 복사본,
-#                                                    격리 확인이 대상 토픽, main current_topic 불변
+#                                                    격리 확인이 대상 토픽, main current_topic 불변,
+#                                                    main·worktree 상태 파일의 토픽 baseBranch=integ
 #   (C2) C 뒤 worktree .harness 를 main 링크로 바꿔 재실행 → 격리 확인이 main current_topic(blocker-2 검출)
-#   (D) config.git.baseBranch 없음                 → base=develop
-#   (E) config.git.baseBranch=integ, --base other-branch → base=other-branch
+#   (D) config.git.baseBranch 없음                 → 종료 코드 3, /flow-setup git 안내, worktree 없음,
+#                                                    토픽 baseBranch 미기록
+#   (E) config.git.baseBranch=integ, --base other-branch → base=other-branch, 토픽 baseBranch=other-branch
+#   (P) config.git.baseBranch=없는 브랜치          → 종료 코드 2, 토픽 baseBranch 미기록, worktree 없음,
+#                                                    --base integ 재실행은 종료 코드 0, integ 기록
+#   (Q) 등록되지 않은 토픽                          → 종료 코드 3, topic not found, worktree 없음
 #   (L) 토픽 이름 null                              → 종료 코드 2, worktree 디렉토리 없음
 #   (L2) 개행이 든 토픽 이름                        → 종료 코드 2, worktree 디렉토리 없음
 #   (E2) --base 가 - 로 시작                         → 종료 코드 2, worktree 디렉토리 없음
-#   (E3) config.git.baseBranch 에 공백·따옴표         → 종료 코드 2, worktree 디렉토리 없음
+#   (E3) config.git.baseBranch 에 공백·따옴표         → 종료 코드 2, invalid baseBranch in config,
+#                                                    worktree 디렉토리 없음
 # 하네스 원본 저장소 형태(src/·scripts/ 커밋, 루트 하네스는 self-sync, config.git.baseBranch=integ,
 # main current_topic=other). 이 저장소 밖(배포 대상)에서 실행하면 SKIP 한다:
 #   (A)  최초 프로비저닝                 → 네 항목 실파일·base 의 src/ 내용, main 불변, 공용 exclude 불변,
-#                                          격리 확인이 대상 토픽, status clean, settings.local.json 복사, 표식
+#                                          격리 확인이 대상 토픽, status clean, settings.local.json 복사, 표식,
+#                                          main·worktree 상태 파일의 토픽 baseBranch=integ
 #   (B)  A 뒤 재실행                     → 1b 건너뜀
-#   (B2) A 뒤 --base other-branch 재실행 → worktree 와 브랜치 HEAD 유지
+#   (B2) A 뒤 --base other-branch 재실행 → 종료 코드 3(기록 integ 와 충돌), worktree 와 브랜치 HEAD 유지
 #   (H)  DEV_CONTEXT_PATH 미끼 파일       → base=integ, 미끼 불변
 #   (I)  A 뒤 current_topic·status 변경   → current_topic 만 대상 토픽으로, topics·config 유지
 #   (F)  표식 없는 worktree 의 .claude 링크 → 종료 코드 1, teardown 안내, 표식 없음, main 불변
@@ -118,6 +125,15 @@ main_topic_is() {
   [ "$(DEV_CONTEXT_PATH="$1/docs/_local/dev-context.json" node "$1/.harness/scripts/dev-context.js" read --field=current_topic)" = "$2" ]
 }
 wt_of() { printf '%s.worktrees/%s' "$1" "$2"; }
+# topic_base_is <dev-context.json> <value|-> — 토픽 baseBranch 값(- 는 기록 없음: 키 없음·null·빈 값).
+topic_base_is() {
+  [ "$(node -e '
+    const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
+    const t = c.topics[process.argv[2]] || {}
+    const v = t.baseBranch
+    process.stdout.write(v === undefined || v === null || v === "" ? "-" : String(v))
+  ' "$1" "$TOPIC")" = "$2" ]
+}
 
 # --- (C) 배포 대상, config.git.baseBranch=integ, --base 생략 ---
 # develop 브랜치는 만들지 않는다: 설정을 못 읽고 develop 으로 떨어지면 브랜치 확인에서 실패한다.
@@ -134,6 +150,8 @@ check "C .claude is a symlink to main" link_to "$WT/.claude" "$FIX/.claude"
 check "C .harness is a real directory" real_dir "$WT/.harness"
 check "C isolation probe is the target topic" probe_is "$WORK/c/out" "$TOPIC"
 check "C main current_topic unchanged" main_topic_is "$FIX" other
+check "C main topic baseBranch pinned to integ" topic_base_is "$FIX/docs/_local/dev-context.json" integ
+check "C worktree state copy has baseBranch integ" topic_base_is "$WT/docs/_local/dev-context.json" integ
 
 # --- (C2) C 뒤 worktree .harness 를 main 링크로 바꿔 재실행 (blocker-2 회귀 재현) ---
 # 격리 확인은 상태 파일을 지정하지 않으므로 링크를 거친 스크립트 위치가 main 상태 파일을 읽어야 한다.
@@ -143,13 +161,17 @@ run_prov "$WORK/c2/out" "$TOPIC" "$FIX"
 check "C2 exit code 0" rc_is "$WORK/c2/out" 0
 check "C2 isolation probe exposes main state through the .harness link" probe_is "$WORK/c2/out" other
 
-# --- (D) config.git.baseBranch 없음 → develop ---
+# --- (D) config.git.baseBranch 없음 → 기본값 없이 정지 ---
+# develop 브랜치가 있어도 develop 으로 떨어지지 않아야 한다.
 FIX="$WORK/d/repo"
 make_deployed_fixture "$FIX" - other
 git -C "$FIX" branch develop
 run_prov "$WORK/d/out" "$TOPIC" "$FIX"
-check "D exit code 0" rc_is "$WORK/d/out" 0
-check "D base=develop" stdout_has "$WORK/d/out" "[wf-worktree-context] base=develop branch="
+check "D exit code 3" rc_is "$WORK/d/out" 3
+check "D stderr has base not configured" stderr_has "$WORK/d/out" "resolve-base: base branch not configured"
+check "D stderr has /flow-setup git guidance" stderr_has "$WORK/d/out" "/flow-setup git"
+check "D no worktree directory" test ! -e "$(wt_of "$FIX" "$TOPIC")"
+check "D main topic baseBranch not recorded" topic_base_is "$FIX/docs/_local/dev-context.json" -
 
 # --- (E) --base 가 설정값보다 우선 ---
 FIX="$WORK/e/repo"
@@ -159,6 +181,30 @@ git -C "$FIX" branch other-branch
 run_prov "$WORK/e/out" "$TOPIC" "$FIX" --base other-branch
 check "E exit code 0" rc_is "$WORK/e/out" 0
 check "E base=other-branch" stdout_has "$WORK/e/out" "[wf-worktree-context] base=other-branch branch="
+check "E main topic baseBranch pinned to other-branch" topic_base_is "$FIX/docs/_local/dev-context.json" other-branch
+
+# --- (P) 설정한 base 가 없는 브랜치 → 고정하지 않고 정지, 올바른 --base 재실행은 성공 ---
+FIX="$WORK/p/repo"
+make_deployed_fixture "$FIX" no-such-branch other
+git -C "$FIX" branch integ
+run_prov "$WORK/p/out" "$TOPIC" "$FIX"
+check "P exit code 2" rc_is "$WORK/p/out" 2
+check "P stderr has does not exist" stderr_has "$WORK/p/out" "does not exist"
+check "P main topic baseBranch not recorded" topic_base_is "$FIX/docs/_local/dev-context.json" -
+check "P no worktree directory" test ! -e "$(wt_of "$FIX" "$TOPIC")"
+run_prov "$WORK/p/out2" "$TOPIC" "$FIX" --base integ
+check "P rerun with --base integ exit code 0" rc_is "$WORK/p/out2" 0
+check "P rerun base=integ" stdout_has "$WORK/p/out2" "[wf-worktree-context] base=integ branch="
+check "P rerun pins integ" topic_base_is "$FIX/docs/_local/dev-context.json" integ
+
+# --- (Q) 등록되지 않은 토픽 ---
+FIX="$WORK/q/repo"
+make_deployed_fixture "$FIX" integ other
+git -C "$FIX" branch integ
+run_prov "$WORK/q/out" ghost-topic "$FIX"
+check "Q exit code 3" rc_is "$WORK/q/out" 3
+check "Q stderr has topic not found" stderr_has "$WORK/q/out" "resolve-base: topic not found: ghost-topic"
+check "Q no worktree directory" test ! -e "$(wt_of "$FIX" ghost-topic)"
 
 # --- (L) 토픽 이름 null 거부 ---
 # 이름 외 조건(develop 브랜치, 상태 파일)은 모두 통과하는 픽스처라 실패 원인은 이름 검사뿐이다.
@@ -195,7 +241,7 @@ make_deployed_fixture "$FIX" "x'; touch pwned; '" other
 git -C "$FIX" branch develop
 run_prov "$WORK/e3/out" "$TOPIC" "$FIX"
 check "E3 exit code 2" rc_is "$WORK/e3/out" 2
-check "E3 stderr has invalid base branch" stderr_has "$WORK/e3/out" "invalid base branch"
+check "E3 stderr has invalid baseBranch in config" stderr_has "$WORK/e3/out" "invalid baseBranch in config"
 check "E3 no worktree directory" test ! -e "$(wt_of "$FIX" "$TOPIC")"
 
 # ===================== 하네스 원본 저장소 형태 =====================
@@ -286,21 +332,22 @@ check "A main current_topic unchanged" main_topic_is "$FIX" other
 check "A worktree status clean" wt_clean "$WT"
 check "A settings.local.json copied from main" same_file "$FIX/.claude/settings.local.json" "$WT/.claude/settings.local.json"
 check "A marker exists" test -f "$(marker_of "$WT")"
+check "A main topic baseBranch pinned to integ" topic_base_is "$FIX/docs/_local/dev-context.json" integ
+check "A worktree state copy has baseBranch integ" topic_base_is "$WT/docs/_local/dev-context.json" integ
 
 # --- (B) 재실행: 1b 건너뜀 ---
 run_prov "$WORK/a/out-b" "$TOPIC" "$FIX"
 check "B exit code 0" rc_is "$WORK/a/out-b" 0
 check "B 1b skipped by marker" stdout_has "$WORK/a/out-b" "[1b] self-sync marker exists — skip"
 
-# --- (B2) --base other-branch 재실행: 기존 HEAD 유지 ---
+# --- (B2) --base other-branch 재실행: 기록(integ)과 충돌해 정지, 기존 HEAD 유지 ---
 git_q -C "$FIX" commit -q --allow-empty -m b2
 git -C "$FIX" branch other-branch
 OLD_HEAD="$(git -C "$WT" rev-parse HEAD)"
 check "B2 fixture: other-branch differs from worktree HEAD" test "$(git -C "$FIX" rev-parse other-branch)" != "$OLD_HEAD"
 run_prov "$WORK/a/out-b2" "$TOPIC" "$FIX" --base other-branch
-check "B2 exit code 0" rc_is "$WORK/a/out-b2" 0
-check "B2 worktree exists" stdout_has "$WORK/a/out-b2" "worktree exists"
-check "B2 base=other-branch" stdout_has "$WORK/a/out-b2" "[wf-worktree-context] base=other-branch branch="
+check "B2 exit code 3" rc_is "$WORK/a/out-b2" 3
+check "B2 stderr has conflicts with recorded" stderr_has "$WORK/a/out-b2" "conflicts with recorded"
 check "B2 worktree HEAD kept" test "$(git -C "$WT" rev-parse HEAD)" = "$OLD_HEAD"
 check "B2 feature branch kept" test "$(git -C "$FIX" rev-parse "feature/$TOPIC")" = "$OLD_HEAD"
 

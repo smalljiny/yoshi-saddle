@@ -17,8 +17,10 @@
 #   provision.sh <topic> [--base <branch>] [--main <path>]
 #
 #   <topic>   dev-context.json 에 등록된 토픽명(^[A-Za-z0-9_-]+$)
-#   --base    worktree base 브랜치. 생략하면 main docs/_local/dev-context.json 의
-#             config.git.baseBranch, 그 값도 없으면 develop.
+#   --base    worktree base 브랜치. base 는 main docs/_local/dev-context.json 기준으로
+#             토픽 기록(baseBranch) → --base → config.git.baseBranch 순서로 정한다.
+#             기록과 다른 --base 는 거부하고, 셋 다 없으면 멈춘다(기본값 없음).
+#             새 worktree 를 만들 때 존재를 확인한 base 를 토픽에 기록(고정)한다.
 #   --main    메인 리포 경로 (기본: 이 스크립트에서 git 루트 자동 탐지)
 #
 # 각 주입 단계는 대상이 이미 있으면 skip 한다(멱등). 재실행하면 누락분만 채운다.
@@ -59,18 +61,38 @@ if [ -z "$MAIN" ]; then
 fi
 MAIN="$(cd "$MAIN" && pwd)"
 
-# base 결정 순서는 머리말 --base 설명을 따른다.
-# 상태 파일은 DEV_CONTEXT_PATH 로 호출마다 고정한다(상위 환경 값 무시).
-if [ -z "$BASE" ]; then
-  BASE="$(DEV_CONTEXT_PATH="$MAIN/docs/_local/dev-context.json" node "$MAIN/.harness/scripts/dev-context.js" read --field=config.git.baseBranch 2>/dev/null || true)"
-  [ -n "$BASE" ] || BASE="develop"
+# --base 는 git 인자로 쓰이므로 옵션처럼 보이는 값과 브랜치 이름에 없는 문자를 먼저 거부한다.
+if [ -n "$BASE" ]; then
+  case "$BASE" in
+    -*|*[!A-Za-z0-9._/-]*)
+      echo "invalid base branch: $BASE (allowed: A-Za-z0-9._/-, no leading -)" >&2
+      exit 2 ;;
+  esac
 fi
-# base 는 git 인자로 쓰이므로 옵션처럼 보이는 값과 브랜치 이름에 없는 문자를 거부한다.
-case "$BASE" in
-  -*|*[!A-Za-z0-9._/-]*)
-    echo "invalid base branch: $BASE (allowed: A-Za-z0-9._/-, no leading -)" >&2
-    exit 2 ;;
-esac
+
+# resolve_base [args...] — main 상태 파일 기준 resolve-base 호출.
+# 상태 파일은 DEV_CONTEXT_PATH 로 호출마다 고정한다(상위 환경 값 무시).
+resolve_base() {
+  DEV_CONTEXT_PATH="$MAIN/docs/_local/dev-context.json" node "$MAIN/.harness/scripts/dev-context.js" resolve-base --topic="$TOPIC" "$@"
+}
+
+# base 결정 순서는 머리말 --base 설명을 따른다. 결과(V)는 검증된 브랜치 이름이다.
+# set -u 아래 빈 "$@" 확장을 피하려고 --base 유무로 호출을 나눈다.
+RB_ERR="$(mktemp)"
+if [ -n "$BASE" ]; then
+  if V="$(resolve_base --explicit="$BASE" 2>"$RB_ERR")"; then RB_RC=0; else RB_RC=$?; fi
+else
+  if V="$(resolve_base 2>"$RB_ERR")"; then RB_RC=0; else RB_RC=$?; fi
+fi
+RB_MSG="$(cat "$RB_ERR")"
+rm -f "$RB_ERR"
+if [ "$RB_RC" -ne 0 ]; then
+  [ -n "$RB_MSG" ] && printf '%s\n' "$RB_MSG" >&2
+  if [ "$RB_MSG" = "resolve-base: base branch not configured" ]; then
+    echo "Set config.git.baseBranch with /flow-setup git, or pass --base <branch>." >&2
+  fi
+  exit "$RB_RC"
+fi
 
 # worktree 는 repo 밖 sibling (repo 내부는 부모 CLAUDE.md·rules 이중 로드)
 WT="$(dirname "$MAIN")/$(basename "$MAIN").worktrees/$TOPIC"
@@ -78,7 +100,7 @@ BRANCH="feature/$TOPIC"
 
 echo "[wf-worktree-context] MAIN=$MAIN"
 echo "[wf-worktree-context] WT=$WT"
-echo "[wf-worktree-context] base=$BASE branch=$BRANCH"
+echo "[wf-worktree-context] base=$V branch=$BRANCH"
 
 # INJECTED: 실제로 symlink 주입한 항목(공백 구분). exclude 보정의 원천.
 INJECTED=""
@@ -87,12 +109,14 @@ INJECTED=""
 if [ -d "$WT" ]; then
   echo "[1] worktree exists — skip create"
 else
-  if ! git -C "$MAIN" rev-parse --verify --quiet "$BASE" >/dev/null; then
-    echo "base branch '$BASE' does not exist. Specify it with --base <branch>." >&2
+  if ! git -C "$MAIN" rev-parse --verify --quiet "$V" >/dev/null; then
+    echo "base branch '$V' does not exist. Specify it with --base <branch>." >&2
     exit 2
   fi
-  git -C "$MAIN" worktree add "$WT" -b "$BRANCH" "$BASE"
-  echo "[1] worktree added (base=$BASE)"
+  # 존재를 확인한 base 만 토픽에 고정한다(이미 기록이 있으면 resolve-base 가 쓰지 않는다).
+  resolve_base --pin --explicit="$V" >/dev/null
+  git -C "$MAIN" worktree add "$WT" -b "$BRANCH" "$V"
+  echo "[1] worktree added (base=$V)"
 fi
 
 # --- 1b. 하네스 원본 저장소면 worktree 안에서 self-sync (링크 주입 전) ---
