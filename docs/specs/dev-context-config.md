@@ -229,11 +229,13 @@ node .harness/scripts/dev-context.js set-field \
 
 ### `config.git.*` — 원격 저장소 설정
 
-`/flow-docs`의 변경 파일 수집 시 `config.git.pullRemote`와 `config.git.baseBranch`를 조합하여 diff 기준을 결정한다:
+기준 브랜치는 `config.git.baseBranch`를 직접 읽지 않고 `dev-context.js resolve-base`로 정한다(토픽 기록 → `config.git.baseBranch`, 기본값 없음, 처음 사용할 때 토픽에 고정 — `topic-lifecycle.md` 참조). 둘 다 비어 있으면 `/flow-review`·`/flow-docs`·`/flow-pr`·worktree 프로비저닝·teardown T3이 `/flow-setup git` 안내를 내고 멈춘다. `/flow-docs`는 그 값과 `config.git.pullRemote`(기본 `origin`)로 diff 기준을 정한다:
 
 ```
 git diff <pullRemote>/<baseBranch>...HEAD
 ```
+
+`set-field --field=config.git.baseBranch`는 상태 파일을 읽기 전에 값을 브랜치 이름 규칙: `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$`, `..` 금지, `null`·`true`·`false`·정수 문자열 금지으로 검사한다. literal `null`도 거부하므로 이 키는 `set-field`로 비울 수 없다.
 
 `/flow-pr`의 push 및 PR 생성 시 `config.git.pushRemote`와 `config.git.branchPattern`을 참조한다. 상세 동작은 `pr-workflow.md` 참조.
 
@@ -262,7 +264,7 @@ Fork 판정은 `upstream` remote 존재 여부만으로 결정한다. 다른 rem
 
 1. 캐시된 ref 확인: `git symbolic-ref refs/remotes/<pullRemote>/HEAD`
 2. 네트워크 조회: `git remote show <pullRemote> | grep "HEAD branch"`
-3. 위 두 방법이 모두 실패하면 `main`을 제안한다.
+3. 위 두 방법이 모두 실패하면 제안 `baseBranch`를 미설정으로 둔다(`main` 대체 제안 없음). 감지한 값의 fetch나 원격 ref 확인이 실패해도 경고(`BASE_CHECK_FAILED`)를 내고 미설정으로 둔다.
 
 ### 기존 값 덮어쓰기 확인
 
@@ -272,13 +274,15 @@ Fork 판정은 `upstream` remote 존재 여부만으로 결정한다. 다른 rem
 
 감지된 값 4개를 표시하고 `y/n` 또는 `<필드>=<값>` 형식의 수정 입력을 받는다. `y`를 입력해야만 `set-field`를 4회 호출하여 저장한다. `<필드>=<값>` 입력 시 첫 번째 `=` 기준으로 파싱하며, 수정된 값은 동일한 검증 규칙을 통과해야 한다.
 
+제안 `baseBranch`가 미설정이면 확인 블록에 미설정으로 표시하고 브랜치 검증을 건너뛴다. 이때 `y`를 입력하면 저장하지 않고 `baseBranch=<branch>`로 입력하라는 안내(`BASE_REQUIRED`)를 낸 뒤 같은 질문을 다시 묻는다.
+
 저장 완료 후 4개 필드를 다시 읽어 화면에 표시한다.
 
 ### 검증 규칙
 
 **Remote 이름** (`pushRemote`, `pullRemote`): 정규식 `^[a-zA-Z0-9_.-]+$`를 만족해야 하며 `-`로 시작할 수 없다. `git remote get-url <remote>`로 도달 가능 여부를 확인한다.
 
-**브랜치 이름** (`baseBranch`): 정규식 `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$`를 만족해야 한다. `..`를 포함하면 경로 순회 공격 방지를 위해 git 명령 실행 전에 거부한다. `refs/remotes/<pullRemote>/<baseBranch>`가 존재하는지 검증하며, 로컬에 캐시되지 않은 경우 fetch를 시도한다.
+**브랜치 이름** (`baseBranch`): 정규식 `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$`를 만족해야 한다. `..`를 포함하면 경로 순회 공격 방지를 위해 git 명령 실행 전에 거부한다. `null`·`true`·`false`·정수 문자열은 `dev-context.js`가 거부하므로 함께 거부한다. `refs/remotes/<pullRemote>/<baseBranch>`가 존재하는지 검증하며, 로컬에 캐시되지 않은 경우 fetch를 시도한다.
 
 **브랜치 패턴** (`branchPattern`): 비어 있을 수 없다. `true`, `false`, 숫자 문자열은 `dev-context.js`의 타입 변환으로 boolean/number가 되므로 금지한다. `new RegExp(<branchPattern>)`으로 JS 내부에서 유효성을 검증한다. shell 명령으로 검증하지 않는다 (shell 메타문자 주입 방지). ReDoS 취약 패턴은 구문 검증을 통과하므로 단순한 앵커 패턴 사용을 권장한다.
 
@@ -306,5 +310,5 @@ Fork 판정은 `upstream` remote 존재 여부만으로 결정한다. 다른 rem
 - 배열 추론은 완전한 JSON 배열 형태(`[...]`)에만 적용된다. `[A-Z].*` 같은 정규식 스칼라는 일반 문자열로 저장된다.
 - Per-invocation CLI 오버라이드(예: `/flow-impl --auto-start`)는 지원하지 않는다.
 - 토픽별 config 블록(`topics[X].config`)은 스키마에 존재하지 않는다.
-- 키별 기본값 테이블은 CLI에 중앙화되어 있지 않다. 소비 커맨드가 빈 문자열을 "미설정"으로 해석하여 기본 동작을 적용한다. `config.git.*` 기본값: `pushRemote`·`pullRemote=origin`, `baseBranch=main`.
+- 키별 기본값 테이블은 CLI에 중앙화되어 있지 않다. 소비 커맨드가 빈 문자열을 "미설정"으로 해석하여 기본 동작을 적용한다. `config.git.*` 기본값: `pushRemote`·`pullRemote=origin`. `baseBranch`는 기본값이 없다(미설정이면 `resolve-base`가 미설정으로 멈춘다).
 - `.claude/settings.json` 등 런타임 설정 파일과는 통합하지 않는다 — `config`는 워크플로 전용이다.

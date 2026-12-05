@@ -33,8 +33,8 @@ src/.claude/skills/flow-worktree/
 | 단계 | 동작 |
 |---|---|
 | 인자 검증 | 토픽 이름은 값 전체가 `A-Za-z0-9_-`이고 `-`로 시작하지 않아야 한다(줄바꿈이 든 값도 거부). `null`은 예약어로 거부한다. 위반하면 `invalid topic name`, 종료 코드 2 |
-| base 결정 | `--base` → main 상태 파일의 `config.git.baseBranch` → `develop`. 읽기가 실패하거나 출력이 비면 `develop`. 정한 값이 `-`로 시작하거나 `A-Za-z0-9._/-` 밖의 문자를 포함하면 `invalid base branch`, 종료 코드 2 |
-| 1. worktree 생성 | 없을 때만 base에서 `feature/<topic>`으로 만든다. base 브랜치가 없으면 종료 코드 2. 이미 있으면 기존 worktree와 브랜치를 그대로 쓴다 |
+| base 결정 | `--base`가 `-`로 시작하거나 `A-Za-z0-9._/-` 밖의 문자를 포함하면 `invalid base branch`, 종료 코드 2. 그다음 main 상태 파일을 대상으로 `resolve-base --topic=<topic> [--explicit=<base>]`를 호출해 base를 정한다(토픽 기록 → `--base` → `config.git.baseBranch`, 기본값 없음). 미설정이면 `/flow-setup git` 또는 `--base` 안내와 함께, 그 밖의 실패(충돌·규칙 위반 등)는 stderr와 함께 `resolve-base`의 종료 코드로 끝난다 |
+| 1. worktree 생성 | 없을 때만 base에서 `feature/<topic>`으로 만든다. base 브랜치가 없으면 `--base` 안내와 토픽 기록 수정 명령(`set-field --topic=<topic> --field=baseBranch`)을 출력하고 종료 코드 2(아무것도 기록하지 않음). 있으면 `resolve-base --topic=<topic> --pin --explicit=<base>`로 토픽에 고정한 뒤 만든다. 이미 있으면 기존 worktree와 브랜치를 그대로 쓴다 |
 | 1b. self-sync | 하네스 원본 저장소에서만 실행한다(아래 Behavior) |
 | 2. 링크 주입 | `.claude`·`.codex`·`.agents`·`.mcp.json`·`AGENTS.md`·`CLAUDE.md`·`.serena` 중 worktree에 없는 항목만 main으로 링크한다 |
 | 3. `.harness` 복사 | worktree에 없을 때만 main에서 복사한다 |
@@ -107,7 +107,7 @@ S6의 `READY` 메시지에서 `{branch}`는 S3이 읽은 요청 base다. 이미 
 
 teardown의 아카이브 가드·종료 코드·`[result]` 줄과 T2·T4·T8은 `docs/specs/worktree-teardown.md`에 있다.
 
-T3은 블록 안에서 `MAIN`을 다시 정한다. 그다음 main 상태 파일의 `config.git.baseBranch`를 base로 읽는다. 읽기가 실패하거나 출력이 비면 `develop`이다. 이 값이 `^[A-Za-z0-9._/-]+$`에 맞지 않거나 `-`로 시작하면 git을 실행하지 않고 `BASE_INVALID=<값>`을 출력하며, T4 전에 중단한다. 맞으면 이 값으로 `fetch origin "$BASE"`, `merge-base --is-ancestor ... "origin/$BASE"`, `"$BASE"`를 실행하고 `BASE`·`MERGED` 값을 출력한다. 머지되지 않았으면 `NOT_MERGED_WARN`에 `{base}`로 같은 값을 넣어 경고하고, worktree는 제거하되 브랜치는 남긴다.
+T3은 블록 안에서 `MAIN`을 다시 정한다. 그다음 main 상태 파일을 대상으로 `resolve-base --topic=<topic>`(고정 없음)을 호출해 base를 정한다. 미설정이면 `BASE_UNSET=1`을 출력하고 `/flow-setup git` 안내와 함께, 그 밖의 실패면 `BASE_ERROR=<stderr 첫 줄> (exit <코드>)`를 출력하고, 둘 다 git을 실행하지 않고 T4 전에 중단한다. 성공하면 이 값으로 `fetch origin "$BASE"`, `merge-base --is-ancestor ... "origin/$BASE"`, `"$BASE"`를 실행하고 `BASE`·`MERGED` 값을 출력한다. 머지되지 않았으면 `NOT_MERGED_WARN`에 `{base}`로 같은 값을 넣어 경고하고, worktree는 제거하되 브랜치는 남긴다.
 
 ### 테스트
 
