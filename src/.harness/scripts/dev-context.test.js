@@ -2,8 +2,8 @@
 // 실제 dev-context.json을 건드리지 않도록 임시 파일을 사용한다.
 import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync, execFile } from 'node:child_process'
-import { readFileSync, writeFileSync, unlinkSync, existsSync, rmSync } from 'node:fs'
+import { execFileSync, execFile, spawnSync } from 'node:child_process'
+import { readFileSync, writeFileSync, unlinkSync, existsSync, rmSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -795,6 +795,264 @@ describe('dev-context.js', () => {
       const err = await runExpectFail('update-state', '--topic=ft7', '--phase=plan', '--status=ready')
       assert.notEqual(err.code, 0)
       assert.match(err.stderr, /invalid transition/)
+    })
+  })
+})
+
+// --- resolve-base (spec §3.2) ---
+
+describe('resolve-base', () => {
+  // 종료 코드·stdout·stderr를 모두 확인하려고 spawnSync를 쓴다.
+  function rb(...args) {
+    const r = spawnSync('node', [SCRIPT, 'resolve-base', ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, DEV_CONTEXT_PATH: CTX_PATH },
+    })
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr }
+  }
+
+  function writeState(state) {
+    writeFileSync(CTX_PATH, JSON.stringify(state, null, 2) + '\n', 'utf8')
+  }
+
+  // 토픽 t(기록 없음)와 config 기준 브랜치를 가진 상태
+  function seed({ recorded, config } = {}) {
+    const topic = { phase: 'impl', status: 'in-progress', updatedAt: '2026-01-01T00:00:00.000Z' }
+    if (recorded !== undefined) topic.baseBranch = recorded
+    const state = { current_topic: 't', topics: { t: topic }, config: {} }
+    if (config !== undefined) state.config.git = { baseBranch: config }
+    writeState(state)
+  }
+
+  function expectOk(r, branch) {
+    assert.equal(r.code, 0, `stderr: ${r.stderr}`)
+    assert.equal(r.stdout, `${branch}\n`)
+    assert.equal(r.stderr, '')
+  }
+
+  function expectFail(r, code, stderr) {
+    assert.equal(r.code, code, `stderr: ${r.stderr}`)
+    assert.equal(r.stdout, '')
+    if (stderr !== undefined) assert.equal(r.stderr, `${stderr}\n`)
+  }
+
+  beforeEach(() => {
+    CTX_PATH = join(tmpdir(), `dev-context-rb-${Date.now()}-${Math.random().toString(36).slice(2)}.json`)
+  })
+  afterEach(() => {
+    rmSync(CTX_PATH, { force: true })
+    rmSync(CTX_PATH + '.tmp', { recursive: true, force: true })
+    CTX_PATH = null
+  })
+
+  describe('행 1: 인자 오류 → exit 2 (상태 파일을 읽기 전)', () => {
+    const cases = [
+      ['--pin만(토픽 없음)', ['--pin']],
+      ['--explicit만(토픽 없음)', ['--explicit=x']],
+      ['--explicit 값 없음', ['--topic=t', '--explicit']],
+      ['--explicit 빈 값', ['--topic=t', '--explicit=']],
+      ['--pin=foo', ['--topic=t', '--pin=foo']],
+      ['토픽 이름 규칙 위반(공백)', ['--topic=bad name']],
+      ['토픽 이름 규칙 위반(예약어)', ['--topic=__proto__']],
+      ['토픽 빈 값', ['--topic=']],
+      ['--explicit 규칙 위반 a..b', ['--topic=t', '--explicit=a..b']],
+      ['--explicit 규칙 위반 true', ['--topic=t', '--explicit=true']],
+      ['--explicit 규칙 위반 -x', ['--topic=t', '--explicit=-x']],
+    ]
+    for (const [name, args] of cases) {
+      test(`${name} → exit 2, stderr 한 줄`, () => {
+        seed({ config: 'develop' })
+        const r = rb(...args)
+        expectFail(r, 2)
+        assert.match(r.stderr, /^resolve-base: [^\n]+\n$/)
+      })
+      test(`${name} → 상태 파일이 손상돼도 exit 2`, () => {
+        writeFileSync(CTX_PATH, '{ not json', 'utf8')
+        const r = rb(...args)
+        expectFail(r, 2)
+        assert.match(r.stderr, /^resolve-base: /)
+      })
+    }
+  })
+
+  describe('행 2: 토픽 없음 → exit 3', () => {
+    test('등록되지 않은 토픽', () => {
+      seed({ config: 'develop' })
+      expectFail(rb('--topic=ghost'), 3, 'resolve-base: topic not found: ghost')
+    })
+    test('--topic이 있는데 상태 파일이 없음', () => {
+      expectFail(rb('--topic=t'), 3, 'resolve-base: topic not found: t')
+    })
+    test('상속 속성 이름(toString)도 토픽 없음', () => {
+      seed({ config: 'develop' })
+      expectFail(rb('--topic=toString'), 3, 'resolve-base: topic not found: toString')
+    })
+  })
+
+  describe('행 3: 기록과 --explicit 충돌 → exit 3', () => {
+    test('기록 r ≠ explicit b', () => {
+      seed({ recorded: 'release-1', config: 'develop' })
+      expectFail(rb('--topic=t', '--explicit=feature-b'), 3,
+        'resolve-base: explicit base feature-b conflicts with recorded release-1')
+    })
+    test('기록과 explicit이 같으면 exit 0', () => {
+      seed({ recorded: 'release-1', config: 'develop' })
+      expectOk(rb('--topic=t', '--explicit=release-1'), 'release-1')
+    })
+  })
+
+  describe('행 4: 미설정 → exit 3', () => {
+    const UNSET = 'resolve-base: base branch not configured'
+    test('기록·explicit·config 모두 없음', () => {
+      seed()
+      expectFail(rb('--topic=t'), 3, UNSET)
+    })
+    test('config 빈 문자열', () => {
+      seed({ config: '' })
+      expectFail(rb('--topic=t'), 3, UNSET)
+    })
+    test('config null', () => {
+      seed({ config: null })
+      expectFail(rb('--topic=t'), 3, UNSET)
+    })
+    test('토픽 baseBranch null이고 config 없음', () => {
+      seed({ recorded: null })
+      expectFail(rb('--topic=t'), 3, UNSET)
+    })
+    test('토픽 baseBranch 빈 문자열이면 config로 넘어감', () => {
+      seed({ recorded: '', config: 'develop' })
+      expectOk(rb('--topic=t'), 'develop')
+    })
+    test('--topic 없이 상태 파일 없음', () => {
+      expectFail(rb(), 3, UNSET)
+    })
+    test('--topic 없이 config 없음', () => {
+      seed()
+      expectFail(rb(), 3, UNSET)
+    })
+    test('--pin이어도 미설정이면 기록하지 않음', () => {
+      seed()
+      const before = readFileSync(CTX_PATH)
+      expectFail(rb('--topic=t', '--pin'), 3, UNSET)
+      assert.deepEqual(readFileSync(CTX_PATH), before)
+    })
+  })
+
+  describe('행 5: 결정한 값이 규칙 위반 → exit 2', () => {
+    test('토픽 기록 "a b"', () => {
+      seed({ recorded: 'a b', config: 'develop' })
+      expectFail(rb('--topic=t'), 2, 'resolve-base: invalid baseBranch in topic: a b')
+    })
+    test('config 숫자 42(JSON 직접 기록)', () => {
+      seed({ config: 42 })
+      expectFail(rb('--topic=t'), 2, 'resolve-base: invalid baseBranch in config: 42')
+    })
+    test('config boolean true', () => {
+      seed({ config: true })
+      expectFail(rb(), 2, 'resolve-base: invalid baseBranch in config: true')
+    })
+    test('--pin이어도 규칙 위반 값은 기록하지 않음', () => {
+      seed({ config: 'a..b' })
+      const before = readFileSync(CTX_PATH)
+      expectFail(rb('--topic=t', '--pin'), 2, 'resolve-base: invalid baseBranch in config: a..b')
+      assert.deepEqual(readFileSync(CTX_PATH), before)
+    })
+  })
+
+  describe('행 6: 읽기·파싱·쓰기 실패 → exit 1', () => {
+    test('상태 파일 파싱 실패', () => {
+      writeFileSync(CTX_PATH, '{ not json', 'utf8')
+      const r = rb('--topic=t')
+      expectFail(r, 1)
+      assert.match(r.stderr, /^dev-context: cannot parse /)
+    })
+    test('--topic 없이도 파싱 실패는 exit 1', () => {
+      writeFileSync(CTX_PATH, '[]', 'utf8')
+      expectFail(rb(), 1)
+    })
+    test('--pin 쓰기 실패(.tmp가 디렉토리)', () => {
+      seed({ config: 'develop' })
+      const before = readFileSync(CTX_PATH)
+      mkdirSync(CTX_PATH + '.tmp')
+      const r = rb('--topic=t', '--pin')
+      expectFail(r, 1)
+      assert.match(r.stderr, /^dev-context: cannot write /)
+      assert.deepEqual(readFileSync(CTX_PATH), before)
+    })
+  })
+
+  describe('행 7: 성공 → exit 0, stdout 브랜치 한 줄', () => {
+    test('config만', () => {
+      seed({ config: 'develop' })
+      expectOk(rb('--topic=t'), 'develop')
+    })
+    test('--explicit만(config 없음)', () => {
+      seed()
+      expectOk(rb('--topic=t', '--explicit=experiment/harness-v2'), 'experiment/harness-v2')
+    })
+    test('--explicit이 config보다 우선', () => {
+      seed({ config: 'develop' })
+      expectOk(rb('--topic=t', '--explicit=main'), 'main')
+    })
+    test('기록이 config보다 우선', () => {
+      seed({ recorded: 'release-1', config: 'develop' })
+      expectOk(rb('--topic=t'), 'release-1')
+    })
+    test('--topic 없이 config', () => {
+      seed({ config: 'feature/x-y.1' })
+      expectOk(rb(), 'feature/x-y.1')
+    })
+  })
+
+  describe('고정(--pin)', () => {
+    test('기록이 없으면 결정 값을 토픽 baseBranch에 기록', () => {
+      seed({ config: 'develop' })
+      expectOk(rb('--topic=t', '--pin'), 'develop')
+      const t = readCtx().topics.t
+      assert.equal(t.baseBranch, 'develop')
+      assert.notEqual(t.updatedAt, '2026-01-01T00:00:00.000Z')
+    })
+    test('고정 뒤 config를 바꿔도 기록 값을 출력(G3)', () => {
+      seed({ config: 'develop' })
+      expectOk(rb('--topic=t', '--pin'), 'develop')
+      run('set-field', '--field=config.git.baseBranch', '--value=main')
+      expectOk(rb('--topic=t'), 'develop')
+      expectOk(rb('--topic=t', '--pin'), 'develop')
+    })
+    test('--pin --explicit=V → V 기록', () => {
+      seed({ config: 'develop' })
+      expectOk(rb('--topic=t', '--pin', '--explicit=integ'), 'integ')
+      assert.equal(readCtx().topics.t.baseBranch, 'integ')
+    })
+    test('기록이 있으면 --pin이 파일을 바꾸지 않음', () => {
+      seed({ recorded: 'release-1', config: 'develop' })
+      const before = readFileSync(CTX_PATH)
+      expectOk(rb('--topic=t', '--pin'), 'release-1')
+      assert.deepEqual(readFileSync(CTX_PATH), before)
+    })
+    test('--pin이 없으면 상태 파일 바이트 불변', () => {
+      seed({ config: 'develop' })
+      const before = readFileSync(CTX_PATH)
+      expectOk(rb('--topic=t'), 'develop')
+      expectOk(rb('--topic=t', '--explicit=integ'), 'integ')
+      expectOk(rb(), 'develop')
+      assert.deepEqual(readFileSync(CTX_PATH), before)
+    })
+    test('--pin 없이 상태 파일이 없으면 파일을 만들지 않음', () => {
+      rb('--topic=t')
+      rb()
+      assert.equal(existsSync(CTX_PATH), false)
+    })
+  })
+
+  describe('사용법 안내', () => {
+    test('unknown subcommand의 Available 목록에 resolve-base 포함', async () => {
+      const err = await runExpectFail('nope')
+      assert.match(err.stderr, /Available: .*\bresolve-base\b/)
+    })
+    test('read 사용법 안내에 resolve-base 포함', async () => {
+      const err = await runExpectFail('read')
+      assert.match(err.stderr, /resolve-base/)
     })
   })
 })
