@@ -78,3 +78,9 @@ Done.
 Next: when the PR is merged, archive it with /flow-done.
 If the PR needs changes, run /flow-pr again (return to docs:generated, then push again).
 ```
+
+## BASE_NOT_CONFIGURED
+
+```text
+The base branch is not configured. Set config.git.baseBranch with /flow-setup git, then run this again.
+```

@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: flow-pr
 description: Push the current branch and create a GitHub Pull Request. Publish-only — run after /flow-docs so the reference document is included.
 origin: harness
@@ -90,18 +90,21 @@ If the current branch does not match the pattern, ask {{msg:BRANCH_PATTERN_CONFI
 ```bash
 node .harness/scripts/dev-context.js read --field=config.git.pushRemote
 node .harness/scripts/dev-context.js read --field=config.git.pullRemote
-node .harness/scripts/dev-context.js read --field=config.git.baseBranch
-node .harness/scripts/dev-context.js read --topic=<topic> --field=baseBranch
+node .harness/scripts/dev-context.js resolve-base --topic=<topic> --pin
 ```
+
+Handle the `resolve-base` result (it decides the base branch from the topic record, then `config.git.baseBranch`, and pins the first decision to the topic):
+- Exit code 0: stdout (trailing newline removed) is the base branch; use it as `<baseBranch>`.
+- Non-zero and stderr (trailing newline removed) is exactly `resolve-base: base branch not configured`: output {{msg:BASE_NOT_CONFIGURED}} and stop.
+- Any other non-zero: show the stderr and stop.
 
 Defaults:
 - `pushRemote`: `origin`
 - `pullRemote`: `origin`
-- `baseBranch`: `main` (topic-level override takes precedence if set)
 
 **Validate config-derived values before use**:
 - Remote names (`pushRemote`, `pullRemote`): must match `^[a-zA-Z0-9_.-]+$` and must not start with `-`. Verify existence with `git remote get-url <remote>`; stop with an error if not found.
-- Branch names (`baseBranch`, topic-level `baseBranch`): must match `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$` (leading `-` rejected). Verify with `git rev-parse --quiet --verify <branch>` before use in diff or PR creation commands.
+- Branch names (`baseBranch`): must match `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$` (leading `-` rejected). Verify with `git rev-parse --quiet --verify <branch>` before use in diff or PR creation commands. When this existence check fails, the error also says that the topic record takes precedence over config, so the user fixes it with `node .harness/scripts/dev-context.js set-field --topic=<topic> --field=baseBranch --value=<branch>`.
 - If any validation fails, stop immediately and show the invalid value and expected format.
 
 ### 4. Draft PR title

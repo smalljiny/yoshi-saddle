@@ -78,3 +78,9 @@ PR이 생성되었습니다: {pr_url}
 다음: PR이 병합되면 /flow-done 으로 아카이브하세요.
 PR 수정이 필요하면 /flow-pr 을 다시 실행하세요 (docs:generated로 복귀 후 재push).
 ```
+
+## BASE_NOT_CONFIGURED
+
+```text
+기준 브랜치가 설정되지 않았습니다. /flow-setup git으로 config.git.baseBranch를 설정한 뒤 다시 실행하세요.
+```
