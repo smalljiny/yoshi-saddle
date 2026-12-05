@@ -10,13 +10,13 @@ import { fileURLToPath } from 'node:url'
 import {
   CheckError, RECORD_KINDS, parseArgs, requireString, validateStoryId, validateRelPath,
   currentChanges, changeProblems, loadPlanStory, readJsonFile, readRecord, writeRecord,
-  reportsDir, recordPath, isPlainObject, own, newAttemptId, workingState, assertRepoRoot,
+  reportsDir, recordPath, isPlainObject, own, newAttemptId, workingState, assertRepoRoot, runGit, splitZ, DELETED,
 } from './story-check-lib.js'
 
 const USAGE = [
   'usage: node .harness/scripts/story-check.js <subcommand> --story=S<N> --topic-dir=<dir> [--plan=<plan>]',
   'subcommands: snapshot | verify --plan=<plan> | finalize | record-retest (stdin: runs)',
-  '             record-criteria --plan=<plan> (stdin: criteria)',
+  '             record-criteria --plan=<plan> (stdin: criteria) | precommit | postcommit',
 ].join('\n')
 
 // --story·--topic-dir 공통 검증
@@ -259,10 +259,152 @@ function recordCriteria({ root, args, readStdin }) {
   return { ok: true, problems: [] }
 }
 
+// ---------- precommit · postcommit ----------
+
+const LITERAL = '--literal-pathspecs'
+
+// precommit의 기본 스테이징 단계: 경로마다 별도 인자로 리터럴 스테이징한다(테스트는 주입으로 바꾼다)
+export function defaultStage(root, paths) {
+  runGit(root, [LITERAL, 'add', '-A', '--', ...paths])
+}
+
+// `ls-files -s -z`·`ls-tree -r -z` 레코드(`<meta>\t<path>`) → path → blob 해시. pick(meta 필드)이 해시를 고른다
+function blobMap(output, pick) {
+  return new Map(splitZ(output).map(rec => {
+    const tab = rec.indexOf('\t')
+    return [rec.slice(tab + 1), pick(rec.slice(0, tab).split(' '))]
+  }))
+}
+
+// 인덱스의 경로별 blob(충돌 단계 항목은 stage<N>로 표기해 어떤 해시와도 다르게 한다)
+const indexBlobs = (root, paths) => blobMap(
+  runGit(root, [LITERAL, 'ls-files', '-s', '-z', '--', ...paths]),
+  ([, sha, stage]) => (stage === '0' ? sha : `stage${stage}`),
+)
+
+// ① 네 기록(baseline·보고서·verified·final)의 attempt가 모두 있고 같은가
+function attemptProblems(root, topicDir, storyId) {
+  const sources = ['baseline', undefined, 'verified', 'final']
+  const values = sources.map(kind => {
+    const r = readJsonFile(join(root, recordPath(topicDir, storyId, kind)))
+    return r.status === 'ok' ? own(r.value, 'attempt') : undefined
+  })
+  const same = values.every(v => typeof v === 'string' && v === values[0])
+  if (same) return []
+  const detail = sources.map((kind, i) => `${kind ?? 'report'}=${values[i] ?? 'missing'}`).join(', ')
+  return [{ code: 'attempt-mismatch', detail }]
+}
+
+// final.json의 finalFiles가 비지 않은 문자열 집합(중복 없음)이고 hashes 키와 같은지 확인한다(손으로 고친 기록 대비).
+// 빈 finalFiles로 경로 없는 커밋을 하면 인덱스 전체가 커밋되므로 여기서 막는다
+function assertFinalShape(final, topicDir, storyId) {
+  const files = final.finalFiles
+  const keys = Object.keys(final.hashes)
+  const valid = files.length > 0 && files.every(p => typeof p === 'string' && p !== '')
+    && new Set(files).size === files.length && keys.length === files.length && files.every(p => keys.includes(p))
+  if (!valid) throw new CheckError(`${recordPath(topicDir, storyId, 'final')} has empty or inconsistent finalFiles`)
+}
+
+// ③ 스테이징 대상: 이미 인덱스에 반영된 삭제(해시 deleted이고 인덱스에 없음)는 git add에 넘기지 않는다
+const stageTargets = (finalFiles, hashes, index) =>
+  finalFiles.filter(p => !(hashes[p] === DELETED && !index.has(p)))
+
+// 스테이징 후 인덱스 blob이 final.json과 다른 경로(인덱스 부재는 deleted)
+function indexMismatches(root, finalFiles, hashes) {
+  const index = indexBlobs(root, finalFiles)
+  return finalFiles.filter(p => (index.get(p) ?? DELETED) !== hashes[p])
+}
+
+// spec 3.3 경로 한정 롤백: finalFiles의 인덱스 항목만 HEAD 기준으로 되돌린다(작업 트리 무변경).
+// 경로 없는 reset은 인덱스 전체를 되돌리므로 빈 목록이면 아무것도 하지 않는다
+function rollback(root, finalFiles) {
+  if (finalFiles.length === 0) return
+  runGit(root, [LITERAL, 'reset', '-q', '--', ...finalFiles])
+}
+
+function stageAndCheck(root, final, stage) {
+  const { finalFiles, hashes } = final
+  const targets = stageTargets(finalFiles, hashes, indexBlobs(root, finalFiles))
+  try {
+    if (targets.length > 0) stage(root, targets)
+  } catch (err) {
+    try {
+      rollback(root, finalFiles)
+    } catch (rollbackErr) {
+      throw new CheckError(`staging failed (${err.message}) and rollback failed (${rollbackErr.message})`)
+    }
+    throw new CheckError(`staging failed: ${err.message}`)
+  }
+  const bad = indexMismatches(root, finalFiles, hashes)
+  if (bad.length > 0) rollback(root, finalFiles)
+  return bad
+}
+
+function precommit({ root, args, stage = defaultStage }) {
+  const { storyId, topicDir } = storyArgs(args)
+  const mismatch = attemptProblems(root, topicDir, storyId)
+  if (mismatch.length > 0) return { ok: false, finalFiles: [], problems: mismatch }
+  const baseline = loadBaseline(root, topicDir, storyId)
+  const final = loadFinal(root, topicDir, storyId, baseline)
+  assertFinalShape(final, topicDir, storyId)
+  const { finalFiles, hashes } = final
+  // ② 스테이징 전: 작업 트리 순변경이 final.json과 같은가
+  const drift = differingPaths(hashes, currentChanges(root, baseline.files, reportsDir(topicDir)))
+  if (drift.length > 0) {
+    return { ok: false, finalFiles, problems: drift.map(p => ({ code: 'changed-after-check', detail: p })) }
+  }
+  // ③ 스테이징 후: 인덱스 blob이 final.json과 같은가
+  const bad = stageAndCheck(root, final, stage)
+  if (bad.length > 0) {
+    return { ok: false, finalFiles, problems: bad.map(p => ({ code: 'changed-after-check', detail: p })) }
+  }
+  const headBefore = runGit(root, ['rev-parse', 'HEAD']).trim()
+  writeRecord(root, topicDir, storyId, 'precommit', {
+    schema: 1, story: storyId, attempt: final.attempt, headBefore, finalFiles, hashes,
+  })
+  return { ok: true, finalFiles, problems: [] }
+}
+
+function loadPrecommit(root, topicDir, storyId) {
+  const pre = readRecord(root, topicDir, storyId, 'precommit')
+  if (typeof pre.headBefore !== 'string' || !Array.isArray(pre.finalFiles) || !isPlainObject(pre.hashes)) {
+    throw new CheckError(`${recordPath(topicDir, storyId, 'precommit')} is malformed`)
+  }
+  return pre
+}
+
+function firstParent(root) {
+  try {
+    return runGit(root, ['rev-parse', '--verify', '-q', 'HEAD^1']).trim()
+  } catch {
+    return null
+  }
+}
+
+// HEAD 커밋이 precommit.json과 맞는지 읽기만 하며 확인한다(첫 부모·경로 집합·트리 blob). attempt는 보지 않는다
+function postcommit({ root, args }) {
+  const { storyId, topicDir } = storyArgs(args)
+  const pre = loadPrecommit(root, topicDir, storyId)
+  const sha = runGit(root, ['rev-parse', 'HEAD']).trim()
+  const parent = firstParent(root)
+  const committed = splitZ(runGit(root, [
+    'diff-tree', '-r', '--no-commit-id', '--no-renames', '--name-only', '-z', pre.headBefore, 'HEAD',
+  ]))
+  const tree = blobMap(runGit(root, [LITERAL, 'ls-tree', '-r', '-z', 'HEAD', '--', ...pre.finalFiles]), ([, , blob]) => blob)
+  const mismatch = detail => ({ code: 'commit-mismatch', detail })
+  const problems = [
+    ...(parent === pre.headBefore ? [] : [mismatch(`parent: ${parent} != ${pre.headBefore}`)]),
+    ...committed.filter(p => !pre.finalFiles.includes(p)).map(p => mismatch(`path: ${p}`)),
+    ...pre.finalFiles.filter(p => !committed.includes(p)).map(p => mismatch(`path: ${p}`)),
+    ...pre.finalFiles.filter(p => (tree.get(p) ?? DELETED) !== own(pre.hashes, p)).map(p => mismatch(`hash: ${p}`)),
+  ]
+  return { ok: problems.length === 0, sha, problems }
+}
+
 // ---------- 진입점 ----------
 
 const SUBCOMMANDS = Object.freeze({
-  snapshot, verify, finalize, 'record-retest': recordRetest, 'record-criteria': recordCriteria,
+  snapshot, verify, finalize, 'record-retest': recordRetest, 'record-criteria': recordCriteria, precommit, postcommit,
 })
 
 // 반환: 종료 코드. 출력은 write로 한 줄 JSON
