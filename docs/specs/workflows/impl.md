@@ -315,6 +315,7 @@ Edit 직후 이 Story의 Task에 `TaskUpdate(status='completed')`를 호출한�
 
 - CRITICAL·HIGH 이슈 수정은 별도 커밋으로 만든다.
 - 권장 메시지는 `fix: review feedback`이다(강제 아님).
+- 본문에 고친 이슈를 `- <키> <설명>` 한 줄씩 적는다(키: `[<리뷰어>] <file>:<line>`). 리뷰 보고서는 이 줄이 있는 이슈만 `fixed`로 기록한다.
 - amend하지 않으며, 계획의 Commit 필드는 바꾸지 않는다.
 
 **커밋 메시지 형식**

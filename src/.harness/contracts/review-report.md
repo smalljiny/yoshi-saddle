@@ -74,13 +74,13 @@ Those items remain in the raw `## Adversarial Review` section.
 Decide the status of each issue from evidence, not from its severity.
 
 1. In `/flow-review` Step 3 (Transition), capture `SAVED_SHA = git rev-parse HEAD`
-2. Each review-fix commit lists the issues it fixes in its message body, one `- <issue summary>` line per issue (the same summary used in the Resolution table). A fix that arrives as a squash-merged pull request carries the same lines in its commit message.
+2. Each issue has a key that does not depend on the docs or commit language: `[<reviewer>] <file>:<line>` as the reviewer wrote the location (for an issue without a location, `[<reviewer>] ` followed by the first 60 characters of the reviewer's issue text, copied verbatim). Each review-fix commit lists the issues it fixes in its message body, one `- <key> <free text>` line per issue. A fix that arrives as a squash-merged pull request carries the same lines in its commit message.
 3. After the review-fix commits are done, execute `git log <SAVED_SHA>..HEAD --format='%h%n%B'` and decide each issue with the first matching row:
 
 | Condition | `status` | `evidence` |
 |---|---|---|
-| A commit in the range lists the issue | `fixed` | short SHA of that commit (the latest one when several list it) |
-| The user decided not to fix the issue in this review | `wontfix` | the user's reason |
+| A commit body in the range has a line that starts with `- <key>` for the issue | `fixed` | short SHA of that commit (the latest one when several list it) |
+| The user stated in this review that the issue will not be fixed, with a reason | `wontfix` | the user's reason |
 | Otherwise | `deferred` | `—` |
 
 Do not mark an issue `fixed` without a commit that lists it.

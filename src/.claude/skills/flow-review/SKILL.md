@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 name: flow-review
 description: Perform a final full code review. Runs code-reviewer and security-reviewer in parallel, then adversarial-review sequentially (opt-in).
 origin: harness
@@ -134,8 +134,8 @@ Judge each dimension separately: if a resolve exits non-zero or its stdout is no
   refactor: address review comments
   ```
 - 여러 이슈를 수정한 경우 하나의 review-fix commit으로 묶거나 이슈별로 분리 가능.
-- List every issue a review-fix commit fixes in its message body, one `- <issue summary>` line per issue, using the same summary you will write in the `## Resolution` table. Step 8 marks an issue `fixed` only from these lines. When a fix arrives as a squash-merged pull request, its commit message carries the same lines.
-- When the user decides not to fix an issue, keep the user's reason for Step 8 (`wontfix`).
+- List every issue a review-fix commit fixes in its message body, one `- <key> <free text>` line per issue. The key is the language-independent issue key defined in `.harness/contracts/review-report.md` > Resolution Algorithm (reviewer and location as the reviewer wrote them). Step 8 marks an issue `fixed` only from these lines. When a fix arrives as a squash-merged pull request, its commit message carries the same lines.
+- `wontfix` comes only from the user's own statement in this review that an issue will not be fixed, with a reason. Keep that reason for Step 8. Do not ask for it and do not infer it.
 - 참조: `.harness/rules/git-workflow.md` — "Review-fix Commit" 섹션
 
 ### 7. Adversarial Review (conditional, sequential)
@@ -211,7 +211,7 @@ review-fix commit 완료 후 실행한다.
 git log <SAVED_SHA>..HEAD --format='%h%n%B'
 ```
 
-Decide each issue with the Resolution Algorithm in `.harness/contracts/review-report.md`: `fixed` with the short SHA of a commit whose body lists the issue, `wontfix` with the user's reason when the user decided not to fix it, otherwise `deferred`. Severity does not decide the status, and an issue without a listing commit is never `fixed`.
+Decide each issue with the Resolution Algorithm in `.harness/contracts/review-report.md`: `fixed` with the short SHA of a commit whose body has a `- <key>` line for the issue, `wontfix` with the user's reason when the user decided not to fix it, otherwise `deferred`. Severity does not decide the status, and an issue without a listing commit is never `fixed`.
 
 각 이슈를 다음 형식으로 정리한다:
 - `issueSummary`: 원문의 한 줄 요약, 80자 이내
