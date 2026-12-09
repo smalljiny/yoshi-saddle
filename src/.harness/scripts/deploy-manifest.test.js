@@ -389,4 +389,73 @@ describe('deploy-manifest.js', () => {
       assert.notEqual(result.status, 0)
     })
   })
+  describe('복사 제외 규칙', () => {
+    test('list-src: 복사하지 않는 경로(세션 로그·로컬 설정·.DS_Store)는 출력하지 않는다', () => {
+      const srcDir = workPath('src')
+      mkdirSync(join(srcDir, '.claude', 'sessions'), { recursive: true })
+      mkdirSync(join(srcDir, '.claude', 'agents'), { recursive: true })
+      writeFileSync(join(srcDir, '.claude', 'sessions', '2026-12-01.jsonl'), '{}\n', 'utf8')
+      writeFileSync(join(srcDir, '.claude', 'settings.local.json'), '{}\n', 'utf8')
+      writeFileSync(join(srcDir, '.claude', 'checkpoints.log'), 'x\n', 'utf8')
+      writeFileSync(join(srcDir, '.claude', 'agents', '.DS_Store'), 'x', 'utf8')
+      writeFileSync(join(srcDir, '.claude', 'agents', 'planner.md'), 'a\n', 'utf8')
+      writeFileSync(join(srcDir, '.claude', 'sessions-notes.md'), 'kept\n', 'utf8')
+      writeFileSync(join(srcDir, '.claude', 'settings.json'), '{}\n', 'utf8')
+
+      const lines = run('list-src', srcDir).stdout.split('\n').filter(Boolean)
+      assert.deepEqual(lines, ['.claude/agents/planner.md', '.claude/sessions-notes.md', '.claude/settings.json'])
+    })
+
+    test('list-src: "/"가 든 패턴도 rsync 처럼 어느 깊이에서든 맞는다', () => {
+      const srcDir = workPath('src')
+      mkdirSync(join(srcDir, 'pkg', '.claude', 'sessions'), { recursive: true })
+      writeFileSync(join(srcDir, 'pkg', '.claude', 'sessions', 'a.jsonl'), '{}\n', 'utf8')
+      writeFileSync(join(srcDir, 'pkg', '.claude', 'checkpoints.log'), 'x\n', 'utf8')
+      writeFileSync(join(srcDir, 'pkg', '.claude', 'keep.md'), 'k\n', 'utf8')
+
+      const lines = run('list-src', srcDir).stdout.split('\n').filter(Boolean)
+      assert.ok(!lines.some((l) => l.includes('sessions/') || l.endsWith('checkpoints.log')), lines.join(','))
+      assert.ok(lines.includes('pkg/.claude/keep.md'))
+    })
+
+    test('read-files: 옛 매니페스트의 제외 경로는 내보내지 않고 stderr 경고', () => {
+      const manifestPath = workPath('manifest.json')
+      writeFileSync(manifestPath, JSON.stringify({
+        manifest_version: 1,
+        deployed_at: '2026-05-04T00:00:00.000Z',
+        source: { commit: null, branch: null },
+        files: ['.claude/sessions/2026-11-13.jsonl', '.claude/checkpoints.log', '.claude/agents/a.md', 'CLAUDE.md'],
+      }, null, 2) + '\n', 'utf8')
+
+      const result = run('read-files', manifestPath)
+      assert.deepEqual(result.stdout.split('\n').filter(Boolean), ['.claude/agents/a.md', 'CLAUDE.md'])
+      assert.ok(result.stderr.includes('ignoring excluded path: .claude/sessions/2026-11-13.jsonl'))
+      assert.ok(result.stderr.includes('ignoring excluded path: .claude/checkpoints.log'))
+    })
+
+    test('list-excludes: rsync 패턴 형식의 제외 목록을 줄 단위 출력', () => {
+      const lines = run('list-excludes').stdout.split('\n').filter(Boolean)
+      assert.deepEqual(lines, ['.DS_Store', '.claude/sessions/', '.claude/settings.local.json', '.claude/checkpoints.log'])
+    })
+  })
+
+  describe('write --dirty', () => {
+    for (const [value, expected] of [['true', true], ['false', false], ['', null]]) {
+      test(`--dirty=${value} → source.dirty = ${expected}`, () => {
+        const filesList = workPath('files.txt')
+        writeFileSync(filesList, 'a\n', 'utf8')
+        const target = workPath('out', '.harness', '.deploy-manifest.json')
+        run('write', target, filesList, '--commit=c', '--branch=b', `--dirty=${value}`)
+        assert.equal(JSON.parse(readFileSync(target, 'utf8')).source.dirty, expected)
+      })
+    }
+
+    test('--dirty 생략 → source.dirty = null', () => {
+      const filesList = workPath('files.txt')
+      writeFileSync(filesList, 'a\n', 'utf8')
+      const target = workPath('out', '.harness', '.deploy-manifest.json')
+      run('write', target, filesList, '--commit=c', '--branch=b')
+      assert.equal(JSON.parse(readFileSync(target, 'utf8')).source.dirty, null)
+    })
+  })
 })
