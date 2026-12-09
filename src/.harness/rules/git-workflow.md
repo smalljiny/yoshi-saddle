@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 ---
 # Git Workflow
 
@@ -88,6 +88,7 @@ node .harness/scripts/dev-context.js set-field \
   fix: review feedback
   refactor: address review comments
   ```
+- **Issue lines in the body**: list every review issue the commit fixes, one `- <issue summary>` line per issue. The review report marks an issue `fixed` only when a commit lists it (`.harness/contracts/review-report.md` > Resolution Algorithm).
 
 ## Branch Strategy
 
