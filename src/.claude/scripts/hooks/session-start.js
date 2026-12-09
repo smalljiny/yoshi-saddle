@@ -8,8 +8,10 @@
 import { readFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import { spawnSync } from 'child_process'
+import { resolveProjectRoot } from './lib/hook-io.js'
 
-const cwd = process.env.PWD || process.cwd()
+// 루트: CLAUDE_PROJECT_DIR → process.cwd(). 하위 디렉토리에서 시작해도 프로젝트 루트를 쓴다.
+const cwd = resolveProjectRoot(null, process.env, process.cwd())
 const contextPath = join(cwd, 'docs/_local/dev-context.json')
 const detectScript = join(cwd, '.claude/scripts/review-engine/detect-and-cache.js')
 // 감지 1회 상한. 세션 시작 지연을 제한한다.
