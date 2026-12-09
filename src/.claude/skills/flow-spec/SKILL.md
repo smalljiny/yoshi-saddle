@@ -48,7 +48,7 @@ First look for a topic already started from this issue, and resume it instead of
 grep -rlxE --include='spec.md' '\*\*Issue\*\*: #<n>( \(partial\))?' docs/_local/backlog docs/_local/active 2>/dev/null
 ```
 
-When this lists more than one spec (sub-topics split from one issue), output {{msg:ISSUE_TOPICS_MULTIPLE}} (`{issue}` is `<n>`, `{topics}` is the folder names joined with `, `) and stop. When it lists one spec, use its folder name as `<topic>`, set `SOURCE_ISSUE` to `<n>`, and skip the rest of this block (the state table below picks the resume step). When it lists nothing and `docs/_local/backlog/<n>/` or `docs/_local/active/<n>/` exists (a topic named by the issue number before this rule), use `<n>` as `<topic>` the same way. Otherwise run:
+When this lists more than one spec (sub-topics split from one issue), output {{msg:ISSUE_TOPICS_MULTIPLE}} (`{issue}` is `<n>`, `{topics}` is the folder names joined with `, `) and stop. When it lists one spec, use its folder name as `<topic>`, set `SOURCE_ISSUE` to `<n>` (and `SOURCE_ISSUE_PARTIAL` to `true` when the matched line ends with ` (partial)`), and skip the rest of this block (the state table below picks the resume step). When it lists nothing and `docs/_local/backlog/<n>/` or `docs/_local/active/<n>/` exists (a topic named by the issue number before this rule), use `<n>` as `<topic>` the same way. Otherwise run:
 
 ```bash
 gh issue view <n> --json title,body
@@ -59,7 +59,7 @@ When the command exits non-zero, output {{msg:ISSUE_READ_FAILED}} (`{issue}` is 
 - A selected option: use its label as `<topic>`.
 - Free-text input: when it meets the name rules above, use it as `<topic>`; otherwise ask the same question again. After two rejected free-text inputs in a row, output {{msg:TOPIC_NAME_REJECTED}} (`{issue}` is `<n>`) and stop without creating folders, writing files, or registering the topic.
 
-Set `SOURCE_ISSUE` to `<n>`. When the argument is not an issue number, `SOURCE_ISSUE` is empty, unless Step 7 sets it for a sub-topic. `SOURCE_ISSUE_PARTIAL` is empty unless Step 7 sets it.
+Set `SOURCE_ISSUE` to `<n>`. When the argument is not an issue number, `SOURCE_ISSUE` is empty, unless Step 7 sets it for a sub-topic. `SOURCE_ISSUE_PARTIAL` is empty unless Step 7 or the resume match above sets it.
 
 If no argument:
 - Read `current_topic` from `dev-context.json`:
