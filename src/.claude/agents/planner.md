@@ -236,7 +236,7 @@ Write the plan body (overview, goals, tasks, criteria, rationale) in the `docs` 
 
 ### Known Repository Paths
 
-When analyzing requests that reference harness components or external references, use these
+When analyzing requests that reference harness components, use these
 established paths. **Do not infer paths — verify with Glob/Grep first.**
 
 | Resource | Path |
