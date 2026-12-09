@@ -19,6 +19,11 @@
       "Bash(grep:*)",
       "Bash(comm:*)",
       "Skill(*)"
+    ],
+    "deny": [
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(gh pr merge:*)"
     ]
   },
   "hooks": {
@@ -56,7 +61,7 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/session-logger.js\" \"${CLAUDE_TOOL_NAME}\" \"${CLAUDE_TOOL_INPUT_FILE_PATH}\"",
-            "timeout": 10000,
+            "timeout": 10,
             "async": true
           }
         ]
@@ -97,14 +102,6 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/console-log-audit.js\""
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/memory-persist.js\""
           }
         ]
       }

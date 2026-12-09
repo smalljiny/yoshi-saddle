@@ -61,13 +61,13 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 │   ├── wf-worktree-context/  worktree 프로비저닝·teardown (flow-worktree가 위임)
 │   ├── wf-tdd/             TDD 사이클 단위 로직
 │   ├── wf-verification/    검증 게이트 체크리스트
-│   ├── wf-*/               그 외 wf-* 단위 로직 (총 8개)
+│   ├── wf-*/               그 외 wf-* 단위 로직
 │   ├── adapter-review-cli/      선택 엔진(codex·antigravity·claude) spec/plan 리뷰 어댑터
 │   ├── adapter-deep-research/     다중 검색 어댑터 조합 워크플로우
 │   ├── adapter-dependency-analysis/  JS/TS 의존성 분석 어댑터
 │   ├── adapter-exa/        Exa REST 검색 어댑터
 │   ├── adapter-firecrawl/  Firecrawl REST 검색 어댑터
-│   ├── stack-*/            기술 스택 패턴 가이드 (stack-postgres 등 총 17개)
+│   ├── stack-*/            기술 스택 패턴 가이드 (stack-postgres 등)
 │   ├── skill-registry/     capabilities 발견 허브 (tier-less 인프라)
 │   ├── meta-skill-creator/ 신규 스킬 작성 인프라
 │   ├── meta-dev-context/   dev-context.json 상태 관리 인프라
@@ -130,12 +130,12 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 | `.ts` 파일 편집 후 | PostToolUse | 타입 체크 + Prettier 포맷 |
 | 모든 도구 사용 후 | PostToolUse (async) | 세션 로그 기록 (sessions/<date>.jsonl) |
 | `git push` 전 | PreToolUse | 체크리스트 알림 표시 |
-| 세션 종료 | Stop | console.log 감사 + 메모리 지속 |
+| 세션 종료 | Stop | console.log 감사 |
 
 ## 컴포넌트 추가 방법
 
 - **에이전트**: `.claude/agents/<name>.md` — YAML frontmatter (version, name, description, tools, model) + 지침
-- **스킬**: `.claude/skills/<name>/SKILL.md` — YAML frontmatter (version, name, description, origin) + 내용. 신규 스킬은 5-tier prefix(`flow-`/`wf-`/`adapter-`/`stack-`/`meta-`) 중 하나를 선택해 명명한다. tier 판별 기준은 `.claude/rules/common/component-boundaries.md` 참조. **`flow-*` 스킬은 frontmatter에 `user-invocable: true`를 명시**한다 — 슬래시 커맨드 노출의 단일 진실 원천이며, 그 외 tier(`wf-/adapter-/stack-/meta-`)는 미명시 (오케스트레이터·스킬 Load 또는 capabilities 발견으로만 호출).
+- **스킬**: `.claude/skills/<name>/SKILL.md` — YAML frontmatter (version, name, description, origin) + 내용. 신규 스킬은 5-tier prefix(`flow-`/`wf-`/`adapter-`/`stack-`/`meta-`) 중 하나를 선택해 명명한다. tier 판별 기준은 `.claude/rules/common/component-boundaries.md` 참조. **`flow-*` 스킬은 frontmatter에 `user-invocable: true`를 명시**한다 — 슬래시 커맨드 노출의 단일 진실 원천이며, 그 외 tier(`wf-/adapter-/stack-/meta-`)는 미명시 (오케스트레이터·스킬 Load 또는 capabilities 발견으로만 호출). 되돌리기 어려운 부작용(push·PR 생성, 산출물 이동·토픽 제거, worktree 제거)이 있는 `flow-pr`·`flow-done`·`flow-worktree`는 `disable-model-invocation: true`를 함께 명시해 사용자가 직접 호출할 때만 실행되게 한다. 배포 설정(`settings.json`)의 `permissions.deny`는 강제 push(`git push --force`·`-f`)와 `gh pr merge`를 막는다 — 접두 일치라 `git push origin x --force` 같은 형태는 통과하는 보조 방어다.
 - **공유 규칙**: `.harness/rules/<name>.md` 또는 `.harness/rules/typescript/<name>.md` — YAML frontmatter (version) + 규칙 (Claude + Codex 공유; coding-style, git-workflow, testing, security, typescript)
 - **Claude 규칙**: `.claude/rules/common/<name>.md` — YAML frontmatter (version) + 규칙 (Claude Code 운영 규칙: agents, performance, development-workflow, component-boundaries. Codex가 맥락 파악 목적으로 일부 참조 가능)
 - **프롬프트 작성 규칙**: 모든 컴포넌트 작성·수정 시 `.claude/rules/common/prompt-authoring.md`의 7가지 규칙을 따른다 (Opus 4.7 리터럴 해석 대응).
@@ -284,15 +284,6 @@ node .harness/scripts/dev-context.js set-field --field=config.graphify.targets -
 | 스킬 | `.claude/skills/` (관례 기반, 자동 로드) | `.agents/skills/` (Codex·Antigravity 자동 탐색) |
 | 훅 | 지원됨 | 미지원 |
 | 커맨드 | `/slash` 커맨드 | 지침 기반 |
-
-## references/ 디렉토리
-
-`references/`는 하네스 구축 시 참고할 외부 문서와 프로젝트를 담는다. **읽기 전용**으로 취급 — 수정하거나 직접 임포트하지 않는다.
-
-| 디렉토리 | 설명 |
-|---------|------|
-| `references/everything-claude-code/` | Claude Code 플러그인 레퍼런스. 에이전트, 스킬, 커맨드, 훅, 규칙, mcp-configs 구조와 검증된 워크플로우 제공. |
-| `references/sample-claude-env/` | 이전 프로젝트 샘플. 문서 구조(docs, guides, specs, onboarding)와 Codex 리뷰 프롬프트 포함. |
 
 ## graphify 사용 가이드
 

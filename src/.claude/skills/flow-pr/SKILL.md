@@ -4,6 +4,7 @@ name: flow-pr
 description: Push the current branch and create a GitHub Pull Request. Publish-only — run after /flow-docs so the reference document is included.
 origin: harness
 user-invocable: true
+disable-model-invocation: true
 ---
 
 # /flow-pr

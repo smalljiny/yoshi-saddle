@@ -115,7 +115,6 @@ Replies to the user follow the Claude Code `language` setting.
 | `질문 처리 규칙` | AskUserQuestion 사용 의무 |
 | `Codex 스킬` | spec-review, plan-review 스킬 사용법 |
 | `Codex CLI와의 차이점` | 컨텍스트 파일, 스킬, 훅, 커맨드 비교 |
-| `references/ 디렉토리` | 읽기 전용 외부 참고 문서 |
 
 ## 동작
 
