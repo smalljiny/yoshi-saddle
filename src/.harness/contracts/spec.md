@@ -21,6 +21,7 @@ Do not use YAML frontmatter or a version field.
 **Status**: Draft
 **Date**: YYYY-MM-DD
 **Author**: @<username>
+**Issue**: #<number>   <!-- only when the topic started from a GitHub issue; omit otherwise -->
 
 > **Scope**: what this document covers
 
