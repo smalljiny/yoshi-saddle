@@ -264,6 +264,49 @@ else
   fail "(g) preserved AGENTS.md with legacy path (rc=$(rc_of sg))"; sed 's/^/    /' "$WORK/sg.out"
 fi
 
+# (i) 복사 제외 대상(.claude/sessions 등)은 매니페스트에 들어가지 않고, 그 경로를 기록한 옛 매니페스트로
+#     정리·undeploy 를 실행해도 대상의 세션 로그가 남는다. src/ 에 세션 로그가 있는 저장소 사본에서 배포한다.
+RI="$WORK/repoi"; mkdir -p "$RI"
+cp -R "$REPO_DIR/scripts" "$RI/scripts"
+cp -R "$REPO_DIR/src" "$RI/src"
+# undeploy 는 저장소 루트 .harness 의 헬퍼를 쓴다 (self-sync 결과와 같은 위치).
+cp -R "$RI/src/.harness" "$RI/.harness"
+mkdir -p "$RI/src/.claude/sessions"
+printf '{}\n' > "$RI/src/.claude/sessions/src-only.jsonl"
+printf 'local\n' > "$RI/src/.claude/checkpoints.log"
+TI="$WORK/ti"; mkdir -p "$TI/.harness" "$TI/.claude/sessions"
+printf 'target log\n' > "$TI/.claude/sessions/old.jsonl"
+printf 'target log\n' > "$TI/.claude/sessions/src-only.jsonl"
+printf '.claude/sessions/old.jsonl\n.claude/sessions/src-only.jsonl\nCLAUDE.md\n' > "$WORK/ti.files"
+"$REAL_NODE" "$REPO_DIR/src/.harness/scripts/deploy-manifest.js" write \
+  "$TI/.harness/.deploy-manifest.json" "$WORK/ti.files" --commit=old --branch=old > /dev/null
+run_deploy si "$WORK" pass -- "$RI/scripts/deploy-harness.sh" --no-backup --skip-gitignore "$TI"
+grep -E '"\.claude/(sessions/|checkpoints\.log)' "$TI/.harness/.deploy-manifest.json" > "$WORK/ti.leak" || true
+if [ "$(rc_of si)" = 0 ] && [ ! -s "$WORK/ti.leak" ] \
+  && [ -f "$TI/.claude/sessions/old.jsonl" ] && grep -qx 'target log' "$TI/.claude/sessions/src-only.jsonl"; then
+  pass "(i) excluded paths stay out of the manifest; stale manifest cleanup keeps session logs"
+else
+  fail "(i) excluded paths and stale manifest cleanup (rc=$(rc_of si))"; sed 's/^/    /' "$WORK/si.out" "$WORK/ti.leak"
+fi
+# undeploy 도 매니페스트를 근거로 지우므로, 오염된 옛 매니페스트를 다시 깔고 실행해 세션 로그가 남는지 본다.
+"$REAL_NODE" "$REPO_DIR/src/.harness/scripts/deploy-manifest.js" write \
+  "$TI/.harness/.deploy-manifest.json" "$WORK/ti.files" --commit=old --branch=old > /dev/null
+(cd "$WORK" && bash "$RI/scripts/undeploy-harness.sh" --apply --no-backup --skip-gitignore "$TI") > "$WORK/ui.out" 2>&1
+if [ "$?" = 0 ] && [ -f "$TI/.claude/sessions/old.jsonl" ] && [ -f "$TI/.claude/sessions/src-only.jsonl" ]; then
+  pass "(i) undeploy with stale manifest keeps session logs"
+else
+  fail "(i) undeploy with stale manifest keeps session logs"; sed 's/^/    /' "$WORK/ui.out"
+fi
+
+# (j) 복사 단계의 rsync 제외 패턴과 매니페스트 헬퍼의 제외 목록이 같다 (어긋나면 복사하지 않은 경로가 매니페스트에 들어간다).
+sed -n "/^COMMON_RSYNC_OPTS=(/,/^)/s/^  --exclude='\\(.*\\)'$/\\1/p" "$DEPLOY" | sort > "$WORK/j.rsync"
+"$REAL_NODE" "$REPO_DIR/src/.harness/scripts/deploy-manifest.js" list-excludes | sort > "$WORK/j.helper"
+if [ -s "$WORK/j.rsync" ] && cmp -s "$WORK/j.rsync" "$WORK/j.helper"; then
+  pass "(j) rsync excludes match manifest helper excludes"
+else
+  fail "(j) rsync excludes match manifest helper excludes"; diff "$WORK/j.rsync" "$WORK/j.helper" | sed 's/^/    /'
+fi
+
 if [ "$FAILS" -gt 0 ]; then
   printf '%d scenario(s) failed\n' "$FAILS"
   exit 1

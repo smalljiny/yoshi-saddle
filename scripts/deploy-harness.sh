@@ -382,6 +382,13 @@ node "$HELPER" list-src "$SOURCE_DIR" > "$CURRENT_FILES_LIST"
 # git 메타데이터: 실패 시 빈 값 → 헬퍼가 null 로 기록.
 SOURCE_COMMIT="$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || true)"
 SOURCE_BRANCH="$(git -C "$REPO_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+# 복사 원본은 작업 트리다. src/ 에 커밋하지 않은 변경이 있으면 SOURCE_COMMIT 과 내용이 다르므로 기록한다.
+# git 판정이 실패하면 빈 값 → 헬퍼가 null 로 기록.
+if SOURCE_STATUS="$(git -C "$REPO_DIR" status --porcelain -- "$SOURCE_DIR" 2>/dev/null)"; then
+  if [ -n "$SOURCE_STATUS" ]; then SOURCE_DIRTY=true; else SOURCE_DIRTY=false; fi
+else
+  SOURCE_DIRTY=""
+fi
 
 if [ -z "$TARGET_INPUT" ]; then
   MODE=self-sync
@@ -414,6 +421,8 @@ fi
 TIMESTAMP="$(date +%Y%m%d%H%M%S)"
 BACKUP_DIR="$TARGET_DIR/.harness-backups/harness-deploy-$TIMESTAMP"
 
+# 제외 패턴은 deploy-manifest.js 의 EXCLUDE_PATTERNS 와 같아야 한다 (매니페스트가 복사하지 않은 경로를
+# 기록하지 않도록). deploy-harness.test.sh 가 두 목록의 일치를 검사한다.
 COMMON_RSYNC_OPTS=(
   -a
   --exclude='.DS_Store'
@@ -574,7 +583,7 @@ else
   node "$TEMP_WRITE_HELPER" write \
     "$TARGET_DIR/.harness/.deploy-manifest.json" \
     "$MANIFEST_FILES_LIST" \
-    --commit="$SOURCE_COMMIT" --branch="$SOURCE_BRANCH"
+    --commit="$SOURCE_COMMIT" --branch="$SOURCE_BRANCH" --dirty="$SOURCE_DIRTY"
   info "wrote manifest: $TARGET_DIR/.harness/.deploy-manifest.json"
 fi
 

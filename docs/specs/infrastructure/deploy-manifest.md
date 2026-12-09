@@ -26,7 +26,8 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
   "deployed_at": "2026-05-04T01:41:58.862Z",
   "source": {
     "commit": "c25a619c68cc...",
-    "branch": "develop"
+    "branch": "develop",
+    "dirty": false
   },
   "files": [
     ".claude/agents/architect.md",
@@ -44,15 +45,17 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
 | `deployed_at` | ISO8601 UTC 타임스탬프 (`new Date().toISOString()`). |
 | `source.commit` | 하네스 저장소의 `git -C <REPO_DIR> rev-parse HEAD` 결과. 실패 시 `null`. |
 | `source.branch` | `git -C <REPO_DIR> rev-parse --abbrev-ref HEAD` 결과. 실패 시 `null`. |
-| `files` | src/ 기준 상대 경로의 정렬·중복제거된 배열. 경로 구분자는 OS 와 무관하게 항상 `/`. 이번 deploy 가 실제로 복사한 파일만. external 모드 skip-if-exists 케이스(CLAUDE.md/AGENTS.md/.harness/commit-scopes.md)는 제외. |
+| `source.dirty` | 복사 원본(`src/`)에 커밋하지 않은 변경이 있었는지(`git status --porcelain -- <SOURCE_DIR>`). 복사 원본은 작업 트리라 `true`면 `source.commit`과 실제 내용이 다르다. 판정 실패 시 `null`. |
+| `files` | src/ 기준 상대 경로의 정렬·중복제거된 배열. 경로 구분자는 OS 와 무관하게 항상 `/`. 이번 deploy 가 실제로 복사한 파일만 — 복사 제외 대상(아래 `list-excludes`)은 들어가지 않는다. external 모드 skip-if-exists 케이스(CLAUDE.md/AGENTS.md/.harness/commit-scopes.md)는 제외. |
 
 ### 헬퍼 서브커맨드 (`deploy-manifest.js`)
 
 | 서브커맨드 | 인자 | 동작 |
 |------------|------|------|
-| `list-src <src-dir>` | positional 1 | src-dir 하위 모든 파일을 src-dir 기준 상대 경로로 정렬(`localeCompare`)해 줄 단위 stdout. **경로 구분자는 항상 `/`** — Windows 의 `path.relative` 가 돌려주는 `\` 를 `/` 로 바꿔, 매니페스트를 플랫폼 간에 공유하고 OBSOLETE 정리의 `/` 기준 경로 분해가 동작하게 한다. **심볼릭 링크는 따라가지 않음** (`Dirent.isSymbolicLink()` skip). 디렉토리 순회는 직접 재귀로 구현해 `readdirSync({recursive:true})` 의 심링크 descent 가 외부 파일을 결과에 포함시키는 회귀를 차단. |
-| `read-files <manifest-path>` | positional 1 | 매니페스트의 `files` 배열을 줄 단위 stdout. 각 항목의 `\` 를 `/` 로 정규화한 뒤 출력한다 (이전에 Windows 에서 `\` 구분자로 기록된 매니페스트 호환 — 정규화하지 않으면 PREV − CURRENT 에서 모든 항목이 OBSOLETE 가 된다). 비존재/손상 JSON/`files` 키 부재/배열 아님 → 빈 출력 + stderr 경고 + exit 0 (silent failure 의도, 첫 deploy 시나리오 안전). 정규화 **후** emit 단계에서 path traversal 항목(`..` 세그먼트, 절대경로, `\0`/`\n`/`\r` 포함)은 무시 + stderr 경고 (defense-in-depth — `..\` 형태도 차단). |
-| `write <target-manifest> <files-list-path> --commit=<sha> --branch=<name>` | positional 2 + 옵션 2 | files-list 의 줄을 정렬·중복제거해 매니페스트 JSON 작성. `--commit=`/`--branch=` 빈 값 → `null` 기록. 부모 디렉토리 자동 생성. 원자적 쓰기(`tmp + rename`). JSON 들여쓰기 2칸 + 끝 개행. |
+| `list-src <src-dir>` | positional 1 | src-dir 하위 모든 파일을 src-dir 기준 상대 경로로 정렬(`localeCompare`)해 줄 단위 stdout. **경로 구분자는 항상 `/`** — Windows 의 `path.relative` 가 돌려주는 `\` 를 `/` 로 바꿔, 매니페스트를 플랫폼 간에 공유하고 OBSOLETE 정리의 `/` 기준 경로 분해가 동작하게 한다. **심볼릭 링크는 따라가지 않음** (`Dirent.isSymbolicLink()` skip). 디렉토리 순회는 직접 재귀로 구현해 `readdirSync({recursive:true})` 의 심링크 descent 가 외부 파일을 결과에 포함시키는 회귀를 차단. 복사 제외 대상은 출력하지 않는다. |
+| `read-files <manifest-path>` | positional 1 | 매니페스트의 `files` 배열을 줄 단위 stdout. 각 항목의 `\` 를 `/` 로 정규화한 뒤 출력한다 (이전에 Windows 에서 `\` 구분자로 기록된 매니페스트 호환 — 정규화하지 않으면 PREV − CURRENT 에서 모든 항목이 OBSOLETE 가 된다). 비존재/손상 JSON/`files` 키 부재/배열 아님 → 빈 출력 + stderr 경고 + exit 0 (silent failure 의도, 첫 deploy 시나리오 안전). 정규화 **후** emit 단계에서 path traversal 항목(`..` 세그먼트, 절대경로, `\0`/`\n`/`\r` 포함)은 무시 + stderr 경고 (defense-in-depth — `..\` 형태도 차단). 복사 제외 대상 경로(제외 규칙 도입 전 매니페스트에 들어간 세션 로그 등)도 무시 + stderr 경고 — 정리·undeploy 가 대상의 로컬 데이터를 지우지 않는다. |
+| `write <target-manifest> <files-list-path> --commit=<sha> --branch=<name> [--dirty=true\|false]` | positional 2 + 옵션 3 | files-list 의 줄을 정렬·중복제거해 매니페스트 JSON 작성. `--commit=`/`--branch=` 빈 값 → `null` 기록. `--dirty` 는 `true`/`false` 외 값·생략이면 `null`. 부모 디렉토리 자동 생성. 원자적 쓰기(`tmp + rename`). JSON 들여쓰기 2칸 + 끝 개행. |
+| `list-excludes` | 없음 | 복사 제외 패턴(rsync 형식: `.DS_Store`, `.claude/sessions/`, `.claude/settings.local.json`, `.claude/checkpoints.log`)을 줄 단위 stdout. `list-src`·`read-files` 가 쓰는 규칙과 같으며, `scripts/deploy-harness.test.sh` (j) 가 `COMMON_RSYNC_OPTS` 와의 일치를 검사한다. |
 | `strip-gitignore-block <gitignore-path>` | positional 1 | 대상 `.gitignore` 에서 내용이 달라진 기존 harness ignore 블록을 제거한다 (`update_gitignore` 가 최신 블록을 다시 추가하기 전에 호출). |
 
 알 수 없는 서브커맨드 또는 인자 누락 → non-zero exit + 사용 가능한 서브커맨드 목록 stderr.
@@ -130,7 +133,7 @@ external 모드에서 덮어쓰거나 지우기 전의 대상 항목을 `.harnes
 | 시나리오 | 메커니즘 |
 |---------|---------|
 | 사용자 추가 파일 보존 | 첫 deploy 는 삭제 없이 복사만. 이후도 PREV − CURRENT 만 삭제 — 사용자 파일은 PREV 에 없으므로 영향 없음. cp 경로도 대상에서 지우지 않는다. |
-| 대상 로컬 데이터 보존 | `sessions/`·`settings.local.json`·`checkpoints.log`·`.DS_Store` 는 rsync 는 `--exclude`, cp 는 stage 안 삭제로 복사에서 빠진다 — 대상의 기존 파일은 그대로. |
+| 대상 로컬 데이터 보존 | `sessions/`·`settings.local.json`·`checkpoints.log`·`.DS_Store` 는 rsync 는 `--exclude`, cp 는 stage 안 삭제로 복사에서 빠진다 — 대상의 기존 파일은 그대로. 같은 규칙으로 매니페스트에도 기록하지 않고, 옛 매니페스트에 있어도 `read-files` 가 걸러 정리·undeploy 대상에서 빠진다. |
 | 같은 basename OBSOLETE 두 개 | `backup_existing` 이 `BACKUP_DIR/$(dirname "$rel")/` 로 nested path 보존. 두 백업이 서로 덮어쓰지 않음. |
 | 매니페스트 손상 (사용자 편집·외부 도구) | 헬퍼 silent failure (exit 0 + stderr) + deploy 의 info ("previous manifest unreadable or empty"). Cleanup 은 비활성화되지만 사용자가 신호를 인지. |
 | 매니페스트 path traversal (`..` / 절대경로) | `cmdReadFiles` 가 `\`→`/` 정규화 후 emit 단계에서 차단 — `rm -f`/백업/`rmdir` 의 인자가 TARGET_DIR 밖을 가리키지 못함. |
@@ -157,7 +160,7 @@ S1 self-sync / S2 첫 외부 배포 / S3 보존 대상이 있는 재배포 / S4 
   - 대상에 원본과 파일↔디렉토리 타입이 다른 항목이 있거나 디렉토리 symlink 가 있으면 cp 는 실패하거나 링크 대상에 병합한다 (rsync 는 교체).
   - dry-run 출력은 변경분이 아니라 복사될 전체 파일 목록이다.
 - **external 대상 경로 형식**: Windows Git Bash 에서 대상 경로는 `/c/...` 형식으로 넘긴다 (`make_absolute_path` 는 `C:/...` 를 상대 경로로 취급한다).
-- **테스트 커버리지**: 헬퍼는 `node:test` 29 단위 테스트(list-src/read-files/write 정상·엣지 + `/` 구분자 + 레거시 `\` 정규화·`..\` 차단 + 심볼릭 링크 회귀 + path traversal 가드 + non-string entry skip). 심볼릭 링크 회귀 테스트는 Windows 에서 symlink 생성이 EPERM(개발자 모드 꺼짐)이면 skip 한다. deploy-harness.sh 는 `scripts/verify-deploy-parity.sh` 의 S1~S5 시나리오로 검증한다.
+- **테스트 커버리지**: 헬퍼는 `node:test` 36 단위 테스트(복사 제외 규칙·`--dirty` 포함, list-src/read-files/write 정상·엣지 + `/` 구분자 + 레거시 `\` 정규화·`..\` 차단 + 심볼릭 링크 회귀 + path traversal 가드 + non-string entry skip). 심볼릭 링크 회귀 테스트는 Windows 에서 symlink 생성이 EPERM(개발자 모드 꺼짐)이면 skip 한다. deploy-harness.sh 는 `scripts/verify-deploy-parity.sh` 의 S1~S5 시나리오로 검증한다.
 
 ## 관련 파일
 

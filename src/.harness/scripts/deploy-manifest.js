@@ -3,13 +3,31 @@
 // 사용법:
 //   node .harness/scripts/deploy-manifest.js list-src <src-dir>
 //   node .harness/scripts/deploy-manifest.js read-files <manifest-path>
-//   node .harness/scripts/deploy-manifest.js write <target-manifest> <files-list-path> --commit=<sha> --branch=<name>
+//   node .harness/scripts/deploy-manifest.js write <target-manifest> <files-list-path> --commit=<sha> --branch=<name> [--dirty=true|false]
+//   node .harness/scripts/deploy-manifest.js list-excludes
 //   node .harness/scripts/deploy-manifest.js strip-gitignore-block <gitignore-path>
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, dirname, sep } from 'node:path'
 
-const SUBCOMMANDS = ['list-src', 'read-files', 'write', 'strip-gitignore-block']
+const SUBCOMMANDS = ['list-src', 'read-files', 'write', 'list-excludes', 'strip-gitignore-block']
+
+// 복사 단계(deploy-harness.sh 의 COMMON_RSYNC_OPTS·apply_excludes)가 옮기지 않는 경로.
+// 매니페스트는 "설치한 파일"만 담아야 정리·undeploy 가 대상의 사용자 데이터를 지우지 않으므로
+// list-src(새 매니페스트)와 read-files(옛 매니페스트 판독)가 같은 규칙을 쓴다.
+// rsync 패턴 형식으로 두며, deploy-harness.test.sh 가 COMMON_RSYNC_OPTS 와 일치하는지 검사한다.
+const EXCLUDE_PATTERNS = ['.DS_Store', '.claude/sessions/', '.claude/settings.local.json', '.claude/checkpoints.log']
+
+// rel: '/' 구분 상대 경로. 끝이 '/'인 패턴은 그 디렉토리 아래 전부, '/'가 든 패턴은 루트 기준 경로,
+// '/'가 없는 패턴은 깊이와 무관한 이름(rsync 의 앵커 없는 --exclude 와 같은 의미)이다.
+function isExcluded(rel) {
+  const parts = rel.split('/')
+  return EXCLUDE_PATTERNS.some((pattern) => {
+    if (pattern.endsWith('/')) return rel.startsWith(pattern)
+    if (pattern.includes('/')) return rel === pattern || rel.startsWith(pattern + '/')
+    return parts.includes(pattern)
+  })
+}
 
 function die(msg) {
   process.stderr.write(msg + '\n')
@@ -65,7 +83,8 @@ function cmdListSrc(positional) {
       } else if (ent.isFile()) {
         // Windows의 path.relative는 '\'를 돌려준다. manifest는 플랫폼 간 공유되고
         // obsolete 정리가 '/'로 경로를 분해하므로 구분자를 '/'로 통일한다.
-        files.push(relative(srcDir, full).split(sep).join('/'))
+        const rel = relative(srcDir, full).split(sep).join('/')
+        if (!isExcluded(rel)) files.push(rel)
       }
     }
   }
@@ -114,6 +133,12 @@ function cmdReadFiles(positional) {
       warn(`read-files: ignoring suspicious path: ${entry}`)
       continue
     }
+    // 제외 규칙 도입 전의 매니페스트에는 복사하지 않은 경로(세션 로그 등)가 들어 있다.
+    // 그 경로를 내보내면 정리·undeploy 가 대상의 사용자 데이터를 지우므로 걸러낸다.
+    if (isExcluded(entry)) {
+      warn(`read-files: ignoring excluded path: ${entry}`)
+      continue
+    }
     process.stdout.write(entry + '\n')
   }
 }
@@ -145,12 +170,17 @@ function cmdWrite(positional, opts) {
   const commit = (commitOpt === undefined || commitOpt === '') ? null : commitOpt
   const branch = (branchOpt === undefined || branchOpt === '') ? null : branchOpt
 
+  // --dirty: 복사 원본은 작업 트리라, 커밋하지 않은 변경이 있으면 commit 과 실제 내용이 다르다.
+  // 'true'/'false' 외 값·생략은 null(판정 불가)로 기록한다.
+  const dirty = opts.dirty === 'true' ? true : opts.dirty === 'false' ? false : null
+
   const manifest = {
     manifest_version: 1,
     deployed_at: new Date().toISOString(),
     source: {
       commit,
       branch,
+      dirty,
     },
     files,
   }
@@ -220,6 +250,9 @@ switch (subcommand) {
     break
   case 'write':
     cmdWrite(positional, opts)
+    break
+  case 'list-excludes':
+    process.stdout.write(EXCLUDE_PATTERNS.join('\n') + '\n')
     break
   case 'strip-gitignore-block':
     cmdStripGitignoreBlock(positional)
