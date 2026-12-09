@@ -18,14 +18,14 @@ const SUBCOMMANDS = ['list-src', 'read-files', 'write', 'list-excludes', 'strip-
 // rsync 패턴 형식으로 두며, deploy-harness.test.sh 가 COMMON_RSYNC_OPTS 와 일치하는지 검사한다.
 const EXCLUDE_PATTERNS = ['.DS_Store', '.claude/sessions/', '.claude/settings.local.json', '.claude/checkpoints.log']
 
-// rel: '/' 구분 상대 경로. 끝이 '/'인 패턴은 그 디렉토리 아래 전부, '/'가 든 패턴은 루트 기준 경로,
-// '/'가 없는 패턴은 깊이와 무관한 이름(rsync 의 앵커 없는 --exclude 와 같은 의미)이다.
+// rel: '/' 구분 상대 경로. rsync 의 앵커 없는 --exclude 와 같게 모든 패턴이 어느 깊이에서든 맞는다:
+// 끝이 '/'인 패턴은 그 디렉토리 아래 전부, 그 밖의 패턴은 경로 끝 세그먼트들이 패턴과 같은 항목(과 그 아래)이다.
 function isExcluded(rel) {
-  const parts = rel.split('/')
+  const padded = '/' + rel + '/'
   return EXCLUDE_PATTERNS.some((pattern) => {
-    if (pattern.endsWith('/')) return rel.startsWith(pattern)
-    if (pattern.includes('/')) return rel === pattern || rel.startsWith(pattern + '/')
-    return parts.includes(pattern)
+    const dir = pattern.endsWith('/') ? pattern : pattern + '/'
+    if (padded.includes('/' + dir)) return true
+    return !pattern.endsWith('/') && padded.endsWith('/' + pattern + '/')
   })
 }
 

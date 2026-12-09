@@ -384,7 +384,7 @@ SOURCE_COMMIT="$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || true)"
 SOURCE_BRANCH="$(git -C "$REPO_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
 # 복사 원본은 작업 트리다. src/ 에 커밋하지 않은 변경이 있으면 SOURCE_COMMIT 과 내용이 다르므로 기록한다.
 # git 판정이 실패하면 빈 값 → 헬퍼가 null 로 기록.
-if SOURCE_STATUS="$(git -C "$REPO_DIR" status --porcelain -- "$SOURCE_DIR" 2>/dev/null)"; then
+if SOURCE_STATUS="$(git -C "$REPO_DIR" --no-optional-locks status --porcelain --untracked-files=normal -- "$SOURCE_DIR" 2>/dev/null)"; then
   if [ -n "$SOURCE_STATUS" ]; then SOURCE_DIRTY=true; else SOURCE_DIRTY=false; fi
 else
   SOURCE_DIRTY=""

@@ -406,6 +406,18 @@ describe('deploy-manifest.js', () => {
       assert.deepEqual(lines, ['.claude/agents/planner.md', '.claude/sessions-notes.md', '.claude/settings.json'])
     })
 
+    test('list-src: "/"가 든 패턴도 rsync 처럼 어느 깊이에서든 맞는다', () => {
+      const srcDir = workPath('src')
+      mkdirSync(join(srcDir, 'pkg', '.claude', 'sessions'), { recursive: true })
+      writeFileSync(join(srcDir, 'pkg', '.claude', 'sessions', 'a.jsonl'), '{}\n', 'utf8')
+      writeFileSync(join(srcDir, 'pkg', '.claude', 'checkpoints.log'), 'x\n', 'utf8')
+      writeFileSync(join(srcDir, 'pkg', '.claude', 'keep.md'), 'k\n', 'utf8')
+
+      const lines = run('list-src', srcDir).stdout.split('\n').filter(Boolean)
+      assert.ok(!lines.some((l) => l.includes('sessions/') || l.endsWith('checkpoints.log')), lines.join(','))
+      assert.ok(lines.includes('pkg/.claude/keep.md'))
+    })
+
     test('read-files: 옛 매니페스트의 제외 경로는 내보내지 않고 stderr 경고', () => {
       const manifestPath = workPath('manifest.json')
       writeFileSync(manifestPath, JSON.stringify({
