@@ -61,13 +61,13 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 │   ├── wf-worktree-context/  worktree 프로비저닝·teardown (flow-worktree가 위임)
 │   ├── wf-tdd/             TDD 사이클 단위 로직
 │   ├── wf-verification/    검증 게이트 체크리스트
-│   ├── wf-*/               그 외 wf-* 단위 로직 (총 8개)
+│   ├── wf-*/               그 외 wf-* 단위 로직
 │   ├── adapter-review-cli/      선택 엔진(codex·antigravity·claude) spec/plan 리뷰 어댑터
 │   ├── adapter-deep-research/     다중 검색 어댑터 조합 워크플로우
 │   ├── adapter-dependency-analysis/  JS/TS 의존성 분석 어댑터
 │   ├── adapter-exa/        Exa REST 검색 어댑터
 │   ├── adapter-firecrawl/  Firecrawl REST 검색 어댑터
-│   ├── stack-*/            기술 스택 패턴 가이드 (stack-postgres 등 총 17개)
+│   ├── stack-*/            기술 스택 패턴 가이드 (stack-postgres 등)
 │   ├── skill-registry/     capabilities 발견 허브 (tier-less 인프라)
 │   ├── meta-skill-creator/ 신규 스킬 작성 인프라
 │   ├── meta-dev-context/   dev-context.json 상태 관리 인프라
@@ -284,15 +284,6 @@ node .harness/scripts/dev-context.js set-field --field=config.graphify.targets -
 | 스킬 | `.claude/skills/` (관례 기반, 자동 로드) | `.agents/skills/` (Codex·Antigravity 자동 탐색) |
 | 훅 | 지원됨 | 미지원 |
 | 커맨드 | `/slash` 커맨드 | 지침 기반 |
-
-## references/ 디렉토리
-
-`references/`는 하네스 구축 시 참고할 외부 문서와 프로젝트를 담는다. **읽기 전용**으로 취급 — 수정하거나 직접 임포트하지 않는다.
-
-| 디렉토리 | 설명 |
-|---------|------|
-| `references/everything-claude-code/` | Claude Code 플러그인 레퍼런스. 에이전트, 스킬, 커맨드, 훅, 규칙, mcp-configs 구조와 검증된 워크플로우 제공. |
-| `references/sample-claude-env/` | 이전 프로젝트 샘플. 문서 구조(docs, guides, specs, onboarding)와 Codex 리뷰 프롬프트 포함. |
 
 ## graphify 사용 가이드
 
