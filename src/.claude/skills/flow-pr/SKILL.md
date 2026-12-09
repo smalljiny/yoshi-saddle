@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 name: flow-pr
 description: Push the current branch and create a GitHub Pull Request. Publish-only — run after /flow-docs so the reference document is included.
 origin: harness
@@ -147,7 +147,7 @@ Load `.harness/templates/pr-body.md` and substitute placeholders. Section titles
 | `{{branch}}` | current branch |
 | `{{base_branch}}` | resolved `baseBranch` |
 
-**Related Issues.** Read the spec file at `topics[topic].spec`. When it has a line matching `^\*\*Issue\*\*: #([0-9]+)`, replace the comment line under `## Related Issues` with `Closes #<number>`. Otherwise leave the section as the template defines it.
+**Related Issues.** Read the spec file at `topics[topic].spec`. When it has a line matching `^\*\*Issue\*\*: #([0-9]+)( \(partial\))?`, replace the comment line under `## Related Issues` with `Closes #<number>`, or with `Refs #<number>` when the second group matched (` (partial)`) (a sub-topic split from the issue: closing the issue is left to the user once every sub-topic is merged). Otherwise leave the section as the template defines it.
 
 Present the body and ask for confirmation with {{msg:BODY_CONFIRM}} as a plain-text question (`{body}`: the drafted body). Answer-required ID: `BODY_CONFIRM`. Apply the answer-required check; if it stops, do not push the branch, run `gh pr create`/`gh pr edit`, or change state.
 - `y`: use draft

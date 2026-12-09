@@ -4,6 +4,13 @@
 There are several topics in the backlog. Specify a topic: /flow-spec <topic>
 ```
 
+## ISSUE_TOPICS_MULTIPLE
+
+```text
+Several topics started from issue #{issue}: {topics}
+Choose one and run /flow-spec <topic>.
+```
+
 ## ISSUE_READ_FAILED
 
 ```text
