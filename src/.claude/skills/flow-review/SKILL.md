@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 7
 name: flow-review
 description: Perform a final full code review. Runs code-reviewer and security-reviewer in parallel, then adversarial-review sequentially (opt-in).
 origin: harness
@@ -134,6 +134,8 @@ Judge each dimension separately: if a resolve exits non-zero or its stdout is no
   refactor: address review comments
   ```
 - 여러 이슈를 수정한 경우 하나의 review-fix commit으로 묶거나 이슈별로 분리 가능.
+- List every issue a review-fix commit fixes in its message body, one `- <key> <free text>` line per issue. The key is the language-independent issue key defined in `.harness/contracts/review-report.md` > Resolution Algorithm (reviewer and location as the reviewer wrote them). Step 8 marks an issue `fixed` only from these lines. When a fix arrives as a squash-merged pull request, its commit message carries the same lines.
+- `wontfix` comes only from the user's own statement in this review that an issue will not be fixed, with a reason. Keep that reason for Step 8. Do not ask for it and do not infer it.
 - 참조: `.harness/rules/git-workflow.md` — "Review-fix Commit" 섹션
 
 ### 7. Adversarial Review (conditional, sequential)
@@ -206,18 +208,17 @@ ADVERSARIAL_OUTPUT=$(node "$COMPANION_PATH" adversarial-review --wait --base "<b
 review-fix commit 완료 후 실행한다.
 
 ```bash
-git log <SAVED_SHA>..HEAD --oneline
+git log <SAVED_SHA>..HEAD --format='%h%n%B'
 ```
 
-신규 commit 존재 여부로 처리 결과를 분류한다:
-- **신규 commit 있음**: CRITICAL·HIGH → `fixed`, MEDIUM·LOW → `deferred`
-- **신규 commit 없음**: 모든 이슈 → `deferred`
+Decide each issue with the Resolution Algorithm in `.harness/contracts/review-report.md`: `fixed` with the short SHA of a commit whose body has a `- <key>` line for the issue, `wontfix` with the user's reason when the user decided not to fix it, otherwise `deferred`. Severity does not decide the status, and an issue without a listing commit is never `fixed`.
 
 각 이슈를 다음 형식으로 정리한다:
 - `issueSummary`: 원문의 한 줄 요약, 80자 이내
 - `severity`: CRITICAL | HIGH | MEDIUM | LOW
 - `reviewer`: code-reviewer | security-reviewer | adversarial-review
-- `status`: fixed | deferred
+- `status`: fixed | wontfix | deferred
+- `evidence`: short SHA (`fixed`) | the user's reason (`wontfix`) | `—` (`deferred`)
 
 severity가 명시되지 않은 adversarial-review 이슈(설계 challenge 등)는 `## Resolution` 표에서 제외하고 `## Adversarial Review` 원문 섹션에 보존한다.
 
@@ -236,7 +237,7 @@ Write the free-text parts the main agent composes (the `## Resolution` issue sum
 - `## Reviewers` 표: 각 리뷰어의 `status`와 `skipReason` (`adversarial-review`는 Step 7의 `adversarialStatus`·`skipReason`)
 - `## Code Review`·`## Security Review`: 각 리뷰어 원문 출력
 - `## Adversarial Review`: `ADVERSARIAL_OUTPUT` 원문, 또는 skipped이면 `skipped: <skipReason>`
-- `## Resolution` 표: Step 8에서 정리한 각 이슈의 `issueSummary`·`severity`·`reviewer`·`status`
+- `## Resolution` 표: Step 8에서 정리한 각 이슈의 `issueSummary`·`severity`·`reviewer`·`status`·`evidence`
 
 ### 10. Completion Report
 

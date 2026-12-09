@@ -41,9 +41,9 @@ The latest review report is determined by descending filename sort.
 
 ## Resolution
 
-| issue | severity | reviewer | status |
-|---|---|---|---|
-| <one-line issue summary (80 characters or fewer)> | CRITICAL \| HIGH \| MEDIUM \| LOW | <reviewer> | fixed \| deferred |
+| issue | severity | reviewer | status | evidence |
+|---|---|---|---|---|
+| <one-line issue summary (80 characters or fewer)> | CRITICAL \| HIGH \| MEDIUM \| LOW | <reviewer> | fixed \| wontfix \| deferred | <short SHA \| reason \| —> |
 ```
 
 ## Field Definitions
@@ -63,17 +63,27 @@ The latest review report is determined by descending filename sort.
 | `issue` | string | One-line summary of the original issue, 80 characters or fewer |
 | `severity` | `CRITICAL` \| `HIGH` \| `MEDIUM` \| `LOW` | Severity assigned in the review |
 | `reviewer` | Reviewer identifier | Source of the issue |
-| `status` | `fixed` \| `deferred` | Resolution outcome |
+| `status` | `fixed` \| `wontfix` \| `deferred` | Resolution outcome, decided per issue (see Resolution Algorithm) |
+| `evidence` | short SHA \| reason \| `—` | `fixed`: the short SHA of the commit that fixed the issue. `wontfix`: the user's reason. `deferred`: `—` |
 
 Exclude issues without an explicit severity (such as adversarial-review design challenges) from the Resolution table.
 Those items remain in the raw `## Adversarial Review` section.
 
 ## Resolution Algorithm
 
+Decide the status of each issue from evidence, not from its severity.
+
 1. In `/flow-review` Step 3 (Transition), capture `SAVED_SHA = git rev-parse HEAD`
-2. After the review-fix commits are done, execute `git log <SAVED_SHA>..HEAD --oneline`
-3. New commits **exist** → CRITICAL, HIGH: `fixed`; MEDIUM, LOW: `deferred`
-4. **No** new commits → every issue: `deferred`
+2. Each issue has a key that does not depend on the docs or commit language: `[<reviewer>] <file>:<line>` as the reviewer wrote the location (for an issue without a location, `[<reviewer>] ` followed by the first 60 characters of the reviewer's issue text, copied verbatim). Each review-fix commit lists the issues it fixes in its message body, one `- <key> <free text>` line per issue. A fix that arrives as a squash-merged pull request carries the same lines in its commit message.
+3. After the review-fix commits are done, execute `git log <SAVED_SHA>..HEAD --format='%h%n%B'` and decide each issue with the first matching row:
+
+| Condition | `status` | `evidence` |
+|---|---|---|
+| A commit body in the range has a line that starts with `- <key>` for the issue | `fixed` | short SHA of that commit (the latest one when several list it) |
+| The user stated in this review that the issue will not be fixed, with a reason | `wontfix` | the user's reason |
+| Otherwise | `deferred` | `—` |
+
+Do not mark an issue `fixed` without a commit that lists it.
 
 ## Skip Reasons
 
@@ -118,9 +128,9 @@ skipped: disabled
 
 ## Resolution
 
-| issue | severity | reviewer | status |
-|---|---|---|---|
-| Hardcoded JWT secret (auth.ts:42) | CRITICAL | code-reviewer | fixed |
-| Missing SQL input validation (api.ts:88) | HIGH | security-reviewer | fixed |
-| Unclear function name (utils.ts:15) | MEDIUM | code-reviewer | deferred |
+| issue | severity | reviewer | status | evidence |
+|---|---|---|---|---|
+| Hardcoded JWT secret (auth.ts:42) | CRITICAL | code-reviewer | fixed | a264cea |
+| Missing SQL input validation (api.ts:88) | HIGH | security-reviewer | fixed | a264cea |
+| Unclear function name (utils.ts:15) | MEDIUM | code-reviewer | wontfix | Name matches the public API; renaming breaks callers |
 ```

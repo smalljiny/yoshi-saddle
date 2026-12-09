@@ -37,7 +37,7 @@ docs/_local/active/<topic>/review-report-<YYMMDDHHmmss>.md
 | 5 | code-reviewer + security-reviewer **병렬** 실행. code-reviewer는 코드 품질뿐 아니라 plan 내 모든 Story `**Commit**` 필드에 대해 워크플로우 노출 패턴(슬래시 커맨드·서브에이전트·스킬 이름)을 일괄 점검하여 WARNING만 출력한다 — 자동 수정·차단 없음. 정책 정의는 [commit-pr-message-policy.md](../commit-pr-message-policy.md) 참조. |
 | 6 | 이슈 분류(CRITICAL/HIGH/MEDIUM/LOW) → CRITICAL·HIGH 수정 → review-fix commit |
 | 7 | adversarial-review **순차** 실행 (활성화 조건 충족 시) |
-| 8 | Resolution 산출 (`git log SAVED_SHA..HEAD`) |
+| 8 | Resolution 산출 (`git log SAVED_SHA..HEAD` 커밋 본문의 이슈 줄 대조) |
 | 9 | review-report 파일 저장 — 작성 직전 `.harness/contracts/review-report.md`를 읽고 그 형식을 그대로 따른다 |
 | 10 | Completion Report 출력 |
 
@@ -63,10 +63,15 @@ node .harness/scripts/dev-context.js set-field \
 
 ### Resolution 산출
 
-`SAVED_SHA`(Step 3 캡처)부터 현재 HEAD까지 신규 commit 존재 여부로 분류한다.
+심각도가 아니라 이슈별 근거로 상태를 정한다. review-fix commit은 본문에 자신이 고친 이슈를 `- <키> <설명>` 한 줄씩 적고(키는 언어와 무관하게 `[<리뷰어>] <file>:<line>`, 위치가 없으면 `[<리뷰어>] ` 뒤에 리뷰어 원문 앞 60자를 그대로)(squash 병합 PR도 같은 줄을 커밋 메시지에 둔다), `SAVED_SHA`(Step 3 캡처)..HEAD 범위의 커밋 본문과 대조한다.
 
-- **신규 commit 있음**: CRITICAL·HIGH → `fixed`, MEDIUM·LOW → `deferred`
-- **신규 commit 없음**: 모든 이슈 → `deferred`
+| 조건 | `status` | `evidence` |
+|---|---|---|
+| 범위 안 커밋 본문에 그 이슈의 `- <키>` 줄이 있다 | `fixed` | 그 커밋의 짧은 SHA |
+| 사용자가 이번 리뷰에서 고치지 않겠다고 사유와 함께 밝혔다(묻지 않고 추론하지 않는다) | `wontfix` | 사용자의 사유 |
+| 그 밖 | `deferred` | `—` |
+
+이슈를 적은 커밋 없이 `fixed`로 기록하지 않는다. 리뷰 수정이 외부 PR의 squash 커밋 하나로 들어와도 본문의 이슈 줄로 항목별 상태를 구분한다.
 
 severity가 명시되지 않은 adversarial-review 이슈(설계 challenge 등)는 `## Resolution` 표에서 제외하고 `## Adversarial Review` 원문 섹션에 보존한다.
 
@@ -86,7 +91,7 @@ severity가 명시되지 않은 adversarial-review 이슈(설계 challenge 등)�
 ## Adversarial Review  ← companion stdout 또는 "skipped: <skipReason>"
 
 ## Resolution
-| issue (80자 이내) | severity | reviewer | status |
+| issue (80자 이내) | severity | reviewer | status | evidence |
 ```
 
 ## 제약사항
