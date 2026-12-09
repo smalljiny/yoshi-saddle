@@ -91,7 +91,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/git-push-review.js\" \"${CLAUDE_TOOL_INPUT_COMMAND}\""
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/git-push-review.js\""
           }
         ]
       }
