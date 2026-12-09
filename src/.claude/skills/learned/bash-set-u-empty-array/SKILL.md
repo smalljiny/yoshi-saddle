@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 name: bash-set-u-empty-array
 description: set -u 환경에서 빈 배열을 안전하게 확장하는 패턴
 origin: learned
@@ -29,7 +29,7 @@ rsync "${COMMON_OPTS[@]}" ${extra_opts[@]+"${extra_opts[@]}"} "$src" "$dst/"
 set -euo pipefail
 
 copy_item() {
-  local rel="$1"
+  local rel="${1}"
   shift
   local extra_opts=("$@")   # 인자 없으면 빈 배열
 

@@ -1,5 +1,5 @@
 ---
-version: 13
+version: 14
 name: flow-worktree
 description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session (start), or sync-back documents and remove the worktree (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, session close before removal, completion gate, and main dev-context reconciliation.
 origin: harness
@@ -489,20 +489,20 @@ WS="<ref>"
 TREE_JS='let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j;try{j=JSON.parse(s)}catch(e){return}const t=process.argv[1];const ws=new Map();const walk=(o,cur)=>{if(Array.isArray(o)){o.forEach(x=>walk(x,cur));return}if(!o||typeof o!=="object")return;let c=cur;const r=typeof o.ref==="string"?o.ref:"";if(/^workspace:[0-9]+$/.test(r)){c=ws.get(r)||{ref:r,surfaces:new Set()};ws.set(r,c)}else if(/^surface:[0-9]+$/.test(r)&&cur){cur.surfaces.add(r)}for(const k of Object.keys(o)){if(o[k]&&typeof o[k]==="object")walk(o[k],c)}};walk(j,null);if(!ws.size)return;const hit=[...ws.values()].find(w=>w.ref===t||w.surfaces.has(t));process.stdout.write(hit?"found "+hit.ref+" "+hit.surfaces.size:"absent")})'
 lookup() {
   TREE_OUT="$(cmux --json tree --all 2>/dev/null)" || return 0
-  printf '%s' "$TREE_OUT" | node -e "$TREE_JS" "$1"
+  printf '%s' "$TREE_OUT" | node -e "$TREE_JS" "${1}"
 }
 # cmux shows a close in the list after a short delay: while the ref is still listed, look again (10 tries, 0.5 s apart).
 lookup_after_close() {
   n=0
   while :; do
-    out="$(lookup "$1")"
+    out="$(lookup "${1}")"
     case "$out" in "found "*) ;; *) printf '%s' "$out"; return 0 ;; esac
     n=$((n + 1))
     if [ "$n" -ge 10 ]; then printf '%s' "$out"; return 0; fi
     sleep 0.5
   done
 }
-result() { printf 'RESULT=%s\nREASON=%s\nACTION=%s\n' "$1" "$2" "${3:-none}"; }
+result() { printf 'RESULT=%s\nREASON=%s\nACTION=%s\n' "${1}" "${2}" "${3:-none}"; }
 case "$WS" in
   workspace:*[!0-9]*|workspace:) result stopped invalid_ref; exit 0 ;;
   workspace:*) ;;
@@ -519,7 +519,7 @@ case "$L" in
   *) result undecidable tree_failed; exit 0 ;;
 esac
 if ! STATUS="$(cmux list-status --workspace "$WS" 2>/dev/null)"; then result undecidable status_failed; exit 0; fi
-COUNTS="$(printf '%s\n' "$STATUS" | awk 'index($0,"claude_code=")==1{v=substr($0,13); k=index(v," icon="); if (k) v=substr(v,1,k-1); if (v=="Idle" || index($0 " "," icon=pause.circle.fill ")) i++; else b++; next} index($0,"program_status=claude-code")==1{p++} END{if (i + b == 0) b += p; printf "%d %d", i, b}')"
+COUNTS="$(printf '%s\n' "$STATUS" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let i=0,b=0,p=0;for(const l of s.split("\n")){if(l.startsWith("claude_code=")){let v=l.slice(12);const k=v.indexOf(" icon=");if(k>=0)v=v.slice(0,k);if(v==="Idle"||(l+" ").includes(" icon=pause.circle.fill "))i++;else b++;continue}if(l.startsWith("program_status=claude-code"))p++}if(i+b===0)b+=p;process.stdout.write(i+" "+b)})')"
 IDLE="${COUNTS% *}"
 BUSY="${COUNTS#* }"
 printf 'SURFACES=%s\nIDLE=%s\nBUSY=%s\n' "$NSURF" "$IDLE" "$BUSY"
@@ -552,20 +552,20 @@ SF="<ref>"
 TREE_JS='let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j;try{j=JSON.parse(s)}catch(e){return}const t=process.argv[1];const ws=new Map();const walk=(o,cur)=>{if(Array.isArray(o)){o.forEach(x=>walk(x,cur));return}if(!o||typeof o!=="object")return;let c=cur;const r=typeof o.ref==="string"?o.ref:"";if(/^workspace:[0-9]+$/.test(r)){c=ws.get(r)||{ref:r,surfaces:new Set()};ws.set(r,c)}else if(/^surface:[0-9]+$/.test(r)&&cur){cur.surfaces.add(r)}for(const k of Object.keys(o)){if(o[k]&&typeof o[k]==="object")walk(o[k],c)}};walk(j,null);if(!ws.size)return;const hit=[...ws.values()].find(w=>w.ref===t||w.surfaces.has(t));process.stdout.write(hit?"found "+hit.ref+" "+hit.surfaces.size:"absent")})'
 lookup() {
   TREE_OUT="$(cmux --json tree --all 2>/dev/null)" || return 0
-  printf '%s' "$TREE_OUT" | node -e "$TREE_JS" "$1"
+  printf '%s' "$TREE_OUT" | node -e "$TREE_JS" "${1}"
 }
 # cmux shows a close in the list after a short delay: while the ref is still listed, look again (10 tries, 0.5 s apart).
 lookup_after_close() {
   n=0
   while :; do
-    out="$(lookup "$1")"
+    out="$(lookup "${1}")"
     case "$out" in "found "*) ;; *) printf '%s' "$out"; return 0 ;; esac
     n=$((n + 1))
     if [ "$n" -ge 10 ]; then printf '%s' "$out"; return 0; fi
     sleep 0.5
   done
 }
-result() { printf 'RESULT=%s\nREASON=%s\nACTION=%s\nWORKSPACE=%s\n' "$1" "$2" "${3:-none}" "${WSREF:-}"; }
+result() { printf 'RESULT=%s\nREASON=%s\nACTION=%s\nWORKSPACE=%s\n' "${1}" "${2}" "${3:-none}" "${WSREF:-}"; }
 WSREF=""
 case "$SF" in
   surface:*[!0-9]*|surface:) result stopped invalid_ref; exit 0 ;;
