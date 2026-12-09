@@ -1,9 +1,10 @@
 ---
-version: 3
+version: 4
 name: flow-done
 description: Archive planning artifacts and remove the topic from dev-context.json. Run after /flow-pr (pr:created state). Reference document generation is handled by /flow-docs.
 origin: harness
 user-invocable: true
+disable-model-invocation: true
 ---
 
 # /flow-done

@@ -1,5 +1,5 @@
 ---
-version: 22
+version: 23
 ---
 
 # 하네스 가이드
@@ -112,7 +112,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 ## 컴포넌트 추가 방법
 
 - **에이전트**: `.claude/agents/<name>.md` — YAML frontmatter (version, name, description, tools, model) + 지침
-- **스킬**: `.claude/skills/<name>/SKILL.md` — YAML frontmatter (version, name, description, origin) + 내용. 신규 스킬은 5-tier prefix(`flow-`/`wf-`/`adapter-`/`stack-`/`meta-`) 중 하나를 선택해 명명한다. tier 판별 기준은 `.claude/rules/common/component-boundaries.md` 참조. **`flow-*` 스킬은 frontmatter에 `user-invocable: true`를 명시**한다 — 슬래시 커맨드 노출의 단일 진실 원천이며, 그 외 tier(`wf-/adapter-/stack-/meta-`)는 미명시 (오케스트레이터·스킬 Load 또는 capabilities 발견으로만 호출).
+- **스킬**: `.claude/skills/<name>/SKILL.md` — YAML frontmatter (version, name, description, origin) + 내용. 신규 스킬은 5-tier prefix(`flow-`/`wf-`/`adapter-`/`stack-`/`meta-`) 중 하나를 선택해 명명한다. tier 판별 기준은 `.claude/rules/common/component-boundaries.md` 참조. **`flow-*` 스킬은 frontmatter에 `user-invocable: true`를 명시**한다 — 슬래시 커맨드 노출의 단일 진실 원천이며, 그 외 tier(`wf-/adapter-/stack-/meta-`)는 미명시 (오케스트레이터·스킬 Load 또는 capabilities 발견으로만 호출). 되돌리기 어려운 부작용(push·PR 생성, 산출물 이동·토픽 제거, worktree 제거)이 있는 `flow-pr`·`flow-done`·`flow-worktree`는 `disable-model-invocation: true`를 함께 명시해 사용자가 직접 호출할 때만 실행되게 한다. 배포 설정(`settings.json`)의 `permissions.deny`는 강제 push(`git push --force`·`-f`)와 `gh pr merge`를 막는다 — 접두 일치라 `git push origin x --force` 같은 형태는 통과하는 보조 방어다.
 - **공유 규칙**: `.harness/rules/<name>.md` 또는 `.harness/rules/typescript/<name>.md` — YAML frontmatter (version) + 규칙 (Claude + Codex 공유; coding-style, git-workflow, testing, security, typescript)
 - **Claude 규칙**: `.claude/rules/common/<name>.md` — YAML frontmatter (version) + 규칙 (Claude Code 운영 규칙: agents, performance, development-workflow, component-boundaries. Codex가 맥락 파악 목적으로 일부 참조 가능)
 - **프롬프트 작성 규칙**: 모든 컴포넌트 작성·수정 시 `.claude/rules/common/prompt-authoring.md`의 7가지 규칙을 따른다 (Opus 4.7 리터럴 해석 대응).

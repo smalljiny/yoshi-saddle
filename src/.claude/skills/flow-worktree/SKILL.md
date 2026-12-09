@@ -1,9 +1,10 @@
 ---
-version: 14
+version: 15
 name: flow-worktree
 description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session (start), or sync-back documents and remove the worktree (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, session close before removal, completion gate, and main dev-context reconciliation.
 origin: harness
 user-invocable: true
+disable-model-invocation: true
 ---
 
 # /flow-worktree
