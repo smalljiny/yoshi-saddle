@@ -1,5 +1,5 @@
 ---
-version: 11
+version: 12
 name: flow-spec
 description: Write a spec for a new topic. Registers the topic in dev-context.json, writes a spec draft using the brainstorming skill, runs the review loop with the engine selected by config.review.engine, and confirms the spec before planning.
 origin: harness
@@ -45,10 +45,10 @@ If `$ARGUMENTS` is provided:
 First look for a topic already started from this issue, and resume it instead of creating a second one:
 
 ```bash
-grep -rlxE --include='spec.md' '\*\*Issue\*\*: #<n>' docs/_local/backlog docs/_local/active 2>/dev/null
+grep -rlxE --include='spec.md' '\*\*Issue\*\*: #<n>( \(partial\))?' docs/_local/backlog docs/_local/active 2>/dev/null
 ```
 
-When this lists a spec, use its folder name as `<topic>`, set `SOURCE_ISSUE` to `<n>`, and skip the rest of this block (the state table below picks the resume step). When it lists nothing and `docs/_local/backlog/<n>/` or `docs/_local/active/<n>/` exists (a topic named by the issue number before this rule), use `<n>` as `<topic>` the same way. Otherwise run:
+When this lists more than one spec (sub-topics split from one issue), output {{msg:ISSUE_TOPICS_MULTIPLE}} (`{issue}` is `<n>`, `{topics}` is the folder names joined with `, `) and stop. When it lists one spec, use its folder name as `<topic>`, set `SOURCE_ISSUE` to `<n>`, and skip the rest of this block (the state table below picks the resume step). When it lists nothing and `docs/_local/backlog/<n>/` or `docs/_local/active/<n>/` exists (a topic named by the issue number before this rule), use `<n>` as `<topic>` the same way. Otherwise run:
 
 ```bash
 gh issue view <n> --json title,body
@@ -59,7 +59,7 @@ When the command exits non-zero, output {{msg:ISSUE_READ_FAILED}} (`{issue}` is 
 - A selected option: use its label as `<topic>`.
 - Free-text input: when it meets the name rules above, use it as `<topic>`; otherwise ask the same question again. After two rejected free-text inputs in a row, output {{msg:TOPIC_NAME_REJECTED}} (`{issue}` is `<n>`) and stop without creating folders, writing files, or registering the topic.
 
-Set `SOURCE_ISSUE` to `<n>`. When the argument is not an issue number, `SOURCE_ISSUE` is empty.
+Set `SOURCE_ISSUE` to `<n>`. When the argument is not an issue number, `SOURCE_ISSUE` is empty, unless Step 7 sets it for a sub-topic. `SOURCE_ISSUE_PARTIAL` is empty unless Step 7 sets it.
 
 If no argument:
 - Read `current_topic` from `dev-context.json`:
@@ -172,7 +172,7 @@ The trust boundary declaration covers both the file-extracted content injected h
 If `RESEARCH_CONTEXT` is empty, proceed with the existing brainstorming flow unchanged.
 
 Follow the brainstorming process using the contract as the spec document format.
-When `SOURCE_ISSUE` is set, put the header line `**Issue**: #<SOURCE_ISSUE>` right after `**Author**` in the spec (contract `.harness/contracts/spec.md` > Required Sections).
+When `SOURCE_ISSUE` is set, put the header line `**Issue**: #<SOURCE_ISSUE>` right after `**Author**`; when `SOURCE_ISSUE_PARTIAL` is also set, append ` (partial)` to that line in the spec (contract `.harness/contracts/spec.md` > Required Sections).
 When brainstorming announces completion, save the presented spec to `docs/_local/backlog/<topic>/spec.md`.
 
 Immediately after saving, count the spec lines with this command. It is the only line-count method for the first draft, the current spec, and every Reset (contract `.harness/contracts/spec-decisions.md` > Line Counting); do not use `wc -l`:
@@ -341,7 +341,7 @@ Present the recommendation with reasoning as one block, in this order:
 Answer-required IDs: `SPLIT_RECOMMENDATION_LINE`, the `{recommendation}` value message shown (`SPLIT_SINGLE` or `SPLIT_RECOMMENDED`), `SUBTOPIC_ITEM` (when sub-topics are shown), and `SPLIT_APPROVE_Q`. Apply the answer-required check before printing the block: if any answer-required ID is absent from both catalog files, print only the diagnostics — none of the block, not even the title or a question of your own — and do not create sub-topics, run `/flow-spec <sub-topic>`, move the parent directory, or register topics. `SPLIT_TITLE` and `SUBTOPICS_TITLE` are decoration: if one alone is absent, print `[missing message: <ID>]` in its place and print the rest normally.
 
 - If no split needed: show next step directly — output {{msg:NEXT_PLAN}} (`{topic}` is the topic name).
-- If split recommended and user approves: run `/flow-spec <sub-topic>` for each sub-topic.
+- If split recommended and user approves: run `/flow-spec <sub-topic>` for each sub-topic. When the parent spec has a line matching `^\*\*Issue\*\*: #([0-9]+)`, set `SOURCE_ISSUE` to that number and `SOURCE_ISSUE_PARTIAL` to `true` for every sub-topic run, so each sub-topic spec gets `**Issue**: #<n> (partial)`. One sub-topic pull request must not close the issue the other sub-topics still share.
   Move the parent directory to `docs/_local/backlog-split/<topic>/` — this preserves it as a summary reference while excluding it from `/flow-plan` topic discovery (which scans `backlog/` only).
   Sub-topic specs are created fresh via `/flow-spec <sub-topic>` in `docs/_local/backlog/<sub-topic>/`.
 - If split recommended and user declines: show the same next step — output {{msg:NEXT_PLAN}}.

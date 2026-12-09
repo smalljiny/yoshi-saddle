@@ -21,7 +21,7 @@ Do not use YAML frontmatter or a version field.
 **Status**: Draft
 **Date**: YYYY-MM-DD
 **Author**: @<username>
-**Issue**: #<number>   <!-- only when the topic started from a GitHub issue; omit otherwise -->
+**Issue**: #<number>   <!-- only when the topic started from a GitHub issue; omit otherwise. A sub-topic split from such a spec appends " (partial)" -->
 
 > **Scope**: what this document covers
 

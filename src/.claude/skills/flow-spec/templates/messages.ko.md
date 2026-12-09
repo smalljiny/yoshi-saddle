@@ -4,6 +4,13 @@
 백로그에 여러 주제가 있습니다. 주제를 지정하세요: /flow-spec <topic>
 ```
 
+## ISSUE_TOPICS_MULTIPLE
+
+```text
+이슈 #{issue}에서 시작한 토픽이 여러 개입니다: {topics}
+하나를 골라 /flow-spec <topic>으로 실행하세요.
+```
+
 ## ISSUE_READ_FAILED
 
 ```text
