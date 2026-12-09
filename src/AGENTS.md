@@ -130,7 +130,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 | JS/TS 파일(`.ts`·`.tsx`·`.js`·`.jsx`·`.mjs`·`.cjs`) 편집 후 (`Edit\|Write`) | PostToolUse | Prettier 포맷 (Prettier 설정 파일이 있을 때만) |
 | 모든 도구 사용 후 | PostToolUse (async) | 세션 로그 기록 (sessions/<date>.jsonl) |
 | `git push` 전 (Bash) | PreToolUse | 체크리스트를 사용자에게만 표시 (모델 컨텍스트에는 넣지 않음) |
-| 세션 종료 | Stop | console.log 감사. 위반 목록이 바뀔 때만 모델에 알림 |
+| 턴 종료 | Stop | console.log 감사. 위반 목록이 바뀔 때만 모델에 알림 |
 
 훅은 `.claude/settings.json`에만 정의하고 command에 인자를 넘기지 않는다. SessionStart를 뺀 훅 스크립트는 이벤트 정보를 stdin JSON으로 받는다.
 

@@ -42,7 +42,9 @@ function isInside(dir, root) {
 /**
  * prettier 실행 방법을 만든다. 파일 경로는 항상 args 원소 하나로 전달되며 훅 자신의 spawn 은
  * 셸을 거치지 않는다.
- * - win32 외: 기존과 같은 `npx prettier --write <file>`
+ * - `--no`: 로컬에 prettier가 없으면 레지스트리에서 내려받지 않고 실패한다(동기 훅이 편집마다
+ *   패키지를 받아 실행하지 않도록). 실패는 조용히 무시된다.
+ * - win32 외: `npx --no -- prettier --write <file>`
  * - win32: npx 는 npx.cmd 라 셸 없이 spawn 하면 EINVAL/ENOENT 이고, 셸을 켜면 파일명
  *   인젝션 위험이 있다. node 로 npx-cli.js 를 직접 실행한다. 없으면 null (조용히 건너뜀).
  *   이후 npm exec 가 prettier.cmd 를 cmd.exe 로 실행할 때의 인자 안전성은 npm 의 cmd
@@ -50,13 +52,13 @@ function isInside(dir, root) {
  */
 export function buildPrettierInvocation({ platform, execPath, filePath, exists }) {
   if (platform !== 'win32') {
-    return { command: 'npx', args: ['prettier', '--write', filePath] }
+    return { command: 'npx', args: ['--no', '--', 'prettier', '--write', filePath] }
   }
   const npxCli = join(dirname(execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js')
   if (!exists(npxCli)) {
     return null
   }
-  return { command: execPath, args: [npxCli, 'prettier', '--write', filePath] }
+  return { command: execPath, args: [npxCli, '--no', '--', 'prettier', '--write', filePath] }
 }
 
 async function main() {

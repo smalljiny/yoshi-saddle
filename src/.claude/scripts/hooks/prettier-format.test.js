@@ -40,11 +40,11 @@ function runHook(cwd, input, env = {}) {
 }
 
 describe('buildPrettierInvocation', () => {
-  test('비-win32: 기존과 같은 npx prettier --write <file>', () => {
+  test('비-win32: npx --no -- prettier --write <file> (내려받지 않음)', () => {
     const inv = buildPrettierInvocation({
       platform: 'darwin', execPath: '/usr/local/bin/node', filePath: 'src/x.ts', exists: () => true,
     })
-    assert.deepEqual(inv, { command: 'npx', args: ['prettier', '--write', 'src/x.ts'] })
+    assert.deepEqual(inv, { command: 'npx', args: ['--no', '--', 'prettier', '--write', 'src/x.ts'] })
   })
 
   test('win32: node 로 npx-cli.js 를 직접 실행', () => {
@@ -53,7 +53,7 @@ describe('buildPrettierInvocation', () => {
     const inv = buildPrettierInvocation({
       platform: 'win32', execPath, filePath: 'src\\x.ts', exists: p => p === npxCli,
     })
-    assert.deepEqual(inv, { command: execPath, args: [npxCli, 'prettier', '--write', 'src\\x.ts'] })
+    assert.deepEqual(inv, { command: execPath, args: [npxCli, '--no', '--', 'prettier', '--write', 'src\\x.ts'] })
   })
 
   test('win32: npx-cli.js 가 없으면 null (조용히 건너뜀)', () => {
