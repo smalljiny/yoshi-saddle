@@ -1,5 +1,5 @@
 ---
-version: 18
+version: 19
 name: planner
 description: Implementation planning expert for complex features and refactoring. Use proactively when implementing features, making architecture changes, or handling complex refactoring requests. Automatically invoked by the /flow-plan command.
 tools: Read, Grep, Glob, TaskCreate, TaskUpdate, Write
@@ -241,7 +241,6 @@ established paths. **Do not infer paths — verify with Glob/Grep first.**
 
 | Resource | Path |
 |----------|------|
-| ECC (Everything-Claude-Code) components | `references/everything-claude-code/` |
 | Harness skills | `.claude/skills/` |
 | Harness agents | `.claude/agents/` |
 | Harness commands | `.claude/commands/` |
