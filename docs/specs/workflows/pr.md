@@ -50,7 +50,7 @@
 1. **게이트 확인**: `docs:generated` 상태 필요
 2. **브랜치 확인**: `config.git.branchPattern`으로 현재 브랜치명 검증
 3. **PR 제목 파생**: plan Task의 최빈 type·scope에서 제안, 사용자 확인
-4. **PR body 생성**: `.harness/templates/pr-body.md` 템플릿 기반, `refDoc` 경로 삽입
+4. **PR body 생성**: `.harness/templates/pr-body.md` 템플릿 기반, `refDoc` 경로 삽입. 스펙에 `**Issue**: #<n>` 줄이 있으면 Related Issues에 `Closes #<n>`을 넣는다
 5. **push**: `git push -u <pushRemote> <branch>`
 6. **PR 생성**: `gh pr create --title "..." --body "$(cat <<'EOF' ... EOF)"` (HEREDOC)
 7. **상태 전환**: `docs:generated` → `pr:created`

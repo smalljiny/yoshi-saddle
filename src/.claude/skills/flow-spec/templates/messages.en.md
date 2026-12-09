@@ -23,6 +23,12 @@ Choose a topic name for issue #{issue} ({title}). It is used for the branch, wor
 Topic name
 ```
 
+## TOPIC_NAME_REJECTED
+
+```text
+Stopped: no valid topic name for issue #{issue}. A name is English kebab-case with 2 to 5 words and is not already used. Run /flow-spec <topic> with a name, or /flow-spec {issue} again.
+```
+
 ## TOPIC_REQUIRED
 
 ```text
