@@ -19,6 +19,11 @@
       "Bash(grep:*)",
       "Bash(comm:*)",
       "Skill(*)"
+    ],
+    "deny": [
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(gh pr merge:*)"
     ]
   },
   "hooks": {
