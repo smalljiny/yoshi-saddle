@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 /**
- * PostToolUse 훅: JS/TS 파일 편집 후 Prettier로 자동 포맷한다.
+ * PostToolUse 훅(Edit|Write): JS/TS 파일 편집 후 Prettier로 자동 포맷한다.
+ * 입력은 stdin JSON의 tool_input.file_path다. Prettier 설정은 파일 디렉토리부터 위로 찾고,
+ * 설정이 있는 디렉토리에서 prettier를 실행한다. 출력은 없다(부수 작업).
  */
 
 import { spawnSync } from 'child_process'
 import { existsSync, realpathSync } from 'fs'
-import { dirname, join, resolve } from 'path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'path'
 import { fileURLToPath } from 'url'
+import { findUp, readHookInput, resolveProjectRoot } from './lib/hook-io.js'
 
 const SUPPORTED_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']
 
@@ -14,16 +17,26 @@ function isSupportedFile(path) {
   return SUPPORTED_EXTENSIONS.some(ext => path.endsWith(ext))
 }
 
-function hasPrettierConfig(cwd) {
-  const configs = [
-    '.prettierrc',
-    '.prettierrc.json',
-    '.prettierrc.js',
-    '.prettierrc.cjs',
-    'prettier.config.js',
-    'prettier.config.cjs',
-  ]
-  return configs.some(c => existsSync(join(cwd, c)))
+const PRETTIER_CONFIGS = [
+  '.prettierrc',
+  '.prettierrc.json',
+  '.prettierrc.js',
+  '.prettierrc.cjs',
+  'prettier.config.js',
+  'prettier.config.cjs',
+]
+
+/**
+ * 파일 디렉토리부터 위로 Prettier 설정이 있는 첫 디렉토리를 찾는다. stopDir에서 멈춘다
+ * (null이면 파일 시스템 루트까지). 없으면 null.
+ */
+export function findPrettierConfigDir(filePath, stopDir) {
+  return findUp(dirname(filePath), PRETTIER_CONFIGS, stopDir)
+}
+
+function isInside(dir, root) {
+  const rel = relative(root, dir)
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))
 }
 
 /**
@@ -46,24 +59,25 @@ export function buildPrettierInvocation({ platform, execPath, filePath, exists }
   return { command: execPath, args: [npxCli, 'prettier', '--write', filePath] }
 }
 
-/**
- * 훅 작업 디렉토리. Git Bash 의 PWD 는 POSIX 형식(/c/...)일 수 있어 win32 에서는 process.cwd() 를 쓴다.
- */
-export function resolveCwd(platform, env, processCwd) {
-  return platform === 'win32' ? processCwd : (env.PWD || processCwd)
-}
-
-function main() {
-  const filePath = process.argv[2] || ''
-  const cwd = resolveCwd(process.platform, process.env, process.cwd())
+async function main() {
+  const input = await readHookInput()
+  const rawPath = input?.tool_input?.file_path
 
   // '-' 로 시작하는 값(예: --plugin=./evil.js)은 prettier 옵션으로 해석되어 임의 JS 를
-  // 로드할 수 있으므로 포맷 대상에서 제외한다. args 형식은 바꾸지 않는다 (macOS·Linux 동작 유지).
-  if (!filePath || filePath.startsWith('-') || !isSupportedFile(filePath)) {
+  // 로드할 수 있으므로 포맷 대상에서 제외한다.
+  if (typeof rawPath !== 'string' || rawPath === '' || rawPath.startsWith('-') || !isSupportedFile(rawPath)) {
     process.exit(0)
   }
 
-  if (!hasPrettierConfig(cwd)) {
+  // 상대 경로는 stdin cwd(없으면 process.cwd()) 기준으로 절대화한다.
+  const baseDir = typeof input.cwd === 'string' && input.cwd !== '' ? input.cwd : process.cwd()
+  const filePath = resolve(baseDir, rawPath)
+  // 파일이 프로젝트 루트 아래면 루트에서 탐색을 멈추고, 밖(다른 worktree 등)이면 파일 시스템 루트까지 찾는다.
+  const root = resolve(resolveProjectRoot(input, process.env, process.cwd()))
+  const stopDir = isInside(dirname(filePath), root) ? root : null
+
+  const configDir = findPrettierConfigDir(filePath, stopDir)
+  if (configDir === null) {
     process.exit(0)
   }
 
@@ -78,7 +92,7 @@ function main() {
   }
 
   spawnSync(invocation.command, invocation.args, {
-    cwd,
+    cwd: configDir,
     timeout: 10000,
     stdio: 'ignore',
   })

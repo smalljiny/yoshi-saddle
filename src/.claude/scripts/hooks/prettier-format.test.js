@@ -1,15 +1,43 @@
 // prettier-format.test.js — prettier 훅 실행 방식(셸 미사용·win32 npx-cli 직접 실행) 검증
-import { test, describe, before, after } from 'node:test'
+import { test, describe, before, after, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, realpathSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, realpathSync, mkdtempSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { buildPrettierInvocation, resolveCwd } from './prettier-format.js'
+import { buildPrettierInvocation, findPrettierConfigDir } from './prettier-format.js'
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), 'prettier-format.js')
 const META_NAME = 'a b&c;d$e.ts'
+
+// 부모 세션에서 상속된 CLAUDE_PROJECT_DIR을 지운 환경
+function baseEnv() {
+  const { CLAUDE_PROJECT_DIR: _omit, ...rest } = process.env
+  return rest
+}
+
+function postToolUse(cwd, filePath, toolName = 'Edit') {
+  return JSON.stringify({
+    session_id: 'sess-1',
+    transcript_path: '/tmp/transcript.jsonl',
+    cwd,
+    permission_mode: 'default',
+    hook_event_name: 'PostToolUse',
+    tool_name: toolName,
+    tool_input: { file_path: filePath },
+    tool_response: { filePath, success: true },
+    tool_use_id: 'toolu_01',
+  })
+}
+
+function runHook(cwd, input, env = {}) {
+  const result = spawnSync(process.execPath, [HOOK], {
+    cwd, input, env: { ...baseEnv(), ...env }, encoding: 'utf8', timeout: 60000,
+  })
+  if (result.error) throw result.error
+  return result
+}
 
 describe('buildPrettierInvocation', () => {
   test('비-win32: 기존과 같은 npx prettier --write <file>', () => {
@@ -46,13 +74,23 @@ describe('buildPrettierInvocation', () => {
   })
 })
 
-describe('resolveCwd', () => {
-  test('win32 는 PWD 를 무시하고 process.cwd()', () => {
-    assert.equal(resolveCwd('win32', { PWD: '/c/repo' }, 'C:\\repo'), 'C:\\repo')
+describe('findPrettierConfigDir', () => {
+  let root
+  afterEach(() => { if (root) rmSync(root, { recursive: true, force: true }) })
+
+  test('파일 디렉토리부터 위로 가장 가까운 설정 디렉토리를 찾는다', () => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'prettier-cfg-')))
+    mkdirSync(join(root, 'pkg/src'), { recursive: true })
+    writeFileSync(join(root, '.prettierrc'), '{}')
+    writeFileSync(join(root, 'pkg/prettier.config.js'), '')
+    assert.equal(findPrettierConfigDir(join(root, 'pkg/src/a.ts'), root), join(root, 'pkg'))
   })
-  test('비-win32 는 PWD 우선 (기존 동작)', () => {
-    assert.equal(resolveCwd('darwin', { PWD: '/repo' }, '/other'), '/repo')
-    assert.equal(resolveCwd('linux', {}, '/other'), '/other')
+
+  test('stopDir 위로는 찾지 않는다', () => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'prettier-cfg-')))
+    mkdirSync(join(root, 'pkg/src'), { recursive: true })
+    writeFileSync(join(root, '.prettierrc'), '{}')
+    assert.equal(findPrettierConfigDir(join(root, 'pkg/src/a.ts'), join(root, 'pkg')), null)
   })
 })
 
@@ -75,6 +113,7 @@ describe('hook integration (fake prettier)', () => {
       '#!/usr/bin/env node',
       "const fs = require('fs')",
       "fs.writeFileSync(require('path').join(process.cwd(), 'prettier-args.json'), JSON.stringify(process.argv.slice(2)))",
+      "if (process.env.FAKE_PRETTIER_NOISE) { process.stdout.write('FAKE-PRETTIER-OUT'); process.stderr.write('FAKE-PRETTIER-ERR') }",
     ].join('\n'))
     writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'proj', version: '1.0.0', private: true }))
     writeFileSync(join(project, '.prettierrc'), '{}\n')
@@ -98,15 +137,16 @@ describe('hook integration (fake prettier)', () => {
       t.skip(skipReason)
       return
     }
-    writeFileSync(join(project, META_NAME), 'const x=1\n')
+    rmSync(join(project, 'prettier-args.json'), { force: true })
+    const target = join(project, META_NAME)
+    writeFileSync(target, 'const x=1\n')
     const before = new Set(readdirSync(project))
-    const run = spawnSync(process.execPath, [HOOK, META_NAME], {
-      cwd: project, env: { ...process.env, PWD: project }, encoding: 'utf8', timeout: 60000,
-    })
+    const run = runHook(project, postToolUse(project, target))
     assert.equal(run.status, 0, 'hook 은 항상 exit 0')
+    assert.equal(run.stdout, '')
     const argsFile = join(project, 'prettier-args.json')
     assert.ok(existsSync(argsFile), 'prettier 가 실행되지 않음')
-    assert.deepEqual(JSON.parse(readFileSync(argsFile, 'utf8')), ['--write', META_NAME])
+    assert.deepEqual(JSON.parse(readFileSync(argsFile, 'utf8')), ['--write', target])
     const added = readdirSync(project).filter(n => !before.has(n))
     assert.deepEqual(added, ['prettier-args.json'], `예상 밖 파일 생성: ${added}`)
   })
@@ -119,12 +159,15 @@ describe('hook integration (fake prettier)', () => {
     }
     const name = 'x%PATH%^!(y).ts'
     rmSync(join(project, 'prettier-args.json'), { force: true })
-    writeFileSync(join(project, name), 'const x=1\n')
-    const run = spawnSync(process.execPath, [HOOK, name], {
-      cwd: project, env: { ...process.env, PWD: project }, encoding: 'utf8', timeout: 60000,
-    })
+    const target = join(project, name)
+    writeFileSync(target, 'const x=1\n')
+    const before = new Set(readdirSync(project))
+    const run = runHook(project, postToolUse(project, target, 'Write'))
     assert.equal(run.status, 0)
-    assert.deepEqual(JSON.parse(readFileSync(join(project, 'prettier-args.json'), 'utf8')), ['--write', name])
+    assert.equal(run.stdout, '')
+    assert.deepEqual(JSON.parse(readFileSync(join(project, 'prettier-args.json'), 'utf8')), ['--write', target])
+    const added = readdirSync(project).filter(n => !before.has(n))
+    assert.deepEqual(added, ['prettier-args.json'], `예상 밖 파일 생성: ${added}`)
   })
 
   // '-' 로 시작하는 경로는 prettier 옵션(--plugin 등)으로 해석되어 임의 JS 로드가 가능하므로 거부한다.
@@ -134,7 +177,7 @@ describe('hook integration (fake prettier)', () => {
       return
     }
     rmSync(join(project, 'prettier-args.json'), { force: true })
-    const run = spawnSync(process.execPath, [HOOK, '--plugin=./evil.js'], { cwd: project, encoding: 'utf8' })
+    const run = runHook(project, postToolUse(project, '--plugin=./evil.js'))
     assert.equal(run.status, 0)
     assert.equal(existsSync(join(project, 'prettier-args.json')), false, 'prettier 가 옵션 주입 값으로 실행됨')
   })
@@ -146,8 +189,86 @@ describe('hook integration (fake prettier)', () => {
     }
     rmSync(join(project, 'prettier-args.json'), { force: true })
     writeFileSync(join(project, 'notes.md'), '# x\n')
-    const run = spawnSync(process.execPath, [HOOK, 'notes.md'], { cwd: project, encoding: 'utf8' })
+    const run = runHook(project, postToolUse(project, join(project, 'notes.md')))
     assert.equal(run.status, 0)
     assert.equal(existsSync(join(project, 'prettier-args.json')), false)
   })
+
+  test('정상 파일(ok.ts)은 절대 경로로 포맷하고 stdout은 비어 있다', (t) => {
+    if (skipReason) {
+      t.skip(skipReason)
+      return
+    }
+    rmSync(join(project, 'prettier-args.json'), { force: true })
+    const target = join(project, 'ok.ts')
+    writeFileSync(target, 'const x=1\n')
+    const run = runHook(project, postToolUse(project, target))
+    assert.equal(run.status, 0)
+    assert.equal(run.stdout, '')
+    assert.deepEqual(JSON.parse(readFileSync(join(project, 'prettier-args.json'), 'utf8')), ['--write', target])
+  })
+
+  test('설정이 상위 디렉토리에만 있으면 그 디렉토리에서 prettier를 실행한다', (t) => {
+    if (skipReason) {
+      t.skip(skipReason)
+      return
+    }
+    rmSync(join(project, 'prettier-args.json'), { force: true })
+    const sub = join(project, 'sub/deep')
+    mkdirSync(sub, { recursive: true })
+    const target = join(sub, 'x.ts')
+    writeFileSync(target, 'const x=1\n')
+    // 상대 file_path + 하위 cwd: cwd 기준으로 절대화하고, 설정 디렉토리(project)가 실행 디렉토리가 된다
+    const run = runHook(sub, postToolUse(sub, 'x.ts'), { CLAUDE_PROJECT_DIR: project })
+    assert.equal(run.status, 0)
+    assert.ok(existsSync(join(project, 'prettier-args.json')), 'prettier 실행 디렉토리가 설정 디렉토리가 아님')
+    assert.equal(existsSync(join(sub, 'prettier-args.json')), false)
+    assert.deepEqual(JSON.parse(readFileSync(join(project, 'prettier-args.json'), 'utf8')), ['--write', target])
+  })
+
+  test('편집 파일이 CLAUDE_PROJECT_DIR 밖(worktree)이면 파일 쪽 설정 디렉토리에서 실행한다', (t) => {
+    if (skipReason) {
+      t.skip(skipReason)
+      return
+    }
+    rmSync(join(project, 'prettier-args.json'), { force: true })
+    const mainRoot = join(base, 'main-root')
+    mkdirSync(mainRoot, { recursive: true })
+    const target = join(project, 'wt.ts')
+    writeFileSync(target, 'const x=1\n')
+    const run = runHook(mainRoot, postToolUse(mainRoot, target), { CLAUDE_PROJECT_DIR: mainRoot })
+    assert.equal(run.status, 0)
+    assert.deepEqual(JSON.parse(readFileSync(join(project, 'prettier-args.json'), 'utf8')), ['--write', target])
+    assert.equal(existsSync(join(mainRoot, 'prettier-args.json')), false)
+  })
+
+  test('prettier의 stdout·stderr는 훅 출력에 나오지 않는다', (t) => {
+    if (skipReason) {
+      t.skip(skipReason)
+      return
+    }
+    rmSync(join(project, 'prettier-args.json'), { force: true })
+    const target = join(project, 'noisy.ts')
+    writeFileSync(target, 'const x=1\n')
+    const run = runHook(project, postToolUse(project, target), { FAKE_PRETTIER_NOISE: '1' })
+    assert.equal(run.status, 0)
+    assert.ok(existsSync(join(project, 'prettier-args.json')), 'prettier 가 실행되지 않음')
+    assert.equal(run.stdout.includes('FAKE-PRETTIER'), false)
+    assert.equal(run.stderr.includes('FAKE-PRETTIER'), false)
+  })
+})
+
+// fake prettier 설치 결과(skipReason)와 무관하게 실행되는 입력 가드
+describe('input guard', () => {
+  let dir
+  afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }) })
+
+  for (const [label, input] of [['빈 stdin', ''], ['깨진 JSON', '{"tool_input":']]) {
+    test(`${label}이면 출력 없이 exit 0`, () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), 'prettier-guard-')))
+      const run = runHook(dir, input)
+      assert.equal(run.status, 0)
+      assert.equal(run.stdout, '')
+    })
+  }
 })
