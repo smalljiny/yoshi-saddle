@@ -1,5 +1,5 @@
 ---
-version: 22
+version: 23
 ---
 
 # 하네스 가이드
@@ -107,7 +107,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 | `.ts` 파일 편집 후 | PostToolUse | 타입 체크 + Prettier 포맷 |
 | 모든 도구 사용 후 | PostToolUse (async) | 세션 로그 기록 (sessions/<date>.jsonl) |
 | `git push` 전 | PreToolUse | 체크리스트 알림 표시 |
-| 세션 종료 | Stop | console.log 감사 + 메모리 지속 |
+| 세션 종료 | Stop | console.log 감사 |
 
 ## 컴포넌트 추가 방법
 
