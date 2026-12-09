@@ -11,8 +11,9 @@ import { fileURLToPath } from 'node:url'
 // 이 파일은 <root>/.harness/scripts/ 에 있다 (src/ 원본과 self-sync 사본 모두 같은 구조).
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
-// `$` 뒤에 숫자가 바로 오는 표기. 앞이 `\`(이스케이프)나 `$`(`$$` PID 등)이면 제외한다.
-const POSITIONAL_RE = /(^|[^\\$])\$[0-9]/
+// `$` 뒤에 숫자가 바로 오는 표기. 치환기가 `\$1`·`$$1` 을 예외로 두는지 확인된 바 없으므로
+// 예외 없이 모두 금지한다 (필요하면 `${1}` 로 쓴다).
+const POSITIONAL_RE = /\$[0-9]/
 
 function collectMarkdown(dir, pick) {
   if (!existsSync(dir)) return []
@@ -41,12 +42,12 @@ test('findPositionalArgs: 중괄호 없는 위치 인자를 찾는다', () => {
   assert.equal(findPositionalArgs('lookup "$1"').length, 1)
   assert.equal(findPositionalArgs("awk '{print $0}'").length, 1)
   assert.equal(findPositionalArgs('$2 at line start').length, 1)
+  assert.equal(findPositionalArgs('echo \\$1').length, 1)
+  assert.equal(findPositionalArgs('echo $$1').length, 1)
 })
 
-test('findPositionalArgs: 중괄호·이스케이프·$$ 표기는 허용한다', () => {
+test('findPositionalArgs: 중괄호 표기와 숫자가 아닌 $ 표기는 허용한다', () => {
   assert.equal(findPositionalArgs('lookup "${1}" "${3:-none}"').length, 0)
-  assert.equal(findPositionalArgs('echo \\$1').length, 0)
-  assert.equal(findPositionalArgs('echo $$1').length, 0)
   assert.equal(findPositionalArgs('price is 10$ or "$ARGUMENTS"').length, 0)
 })
 
