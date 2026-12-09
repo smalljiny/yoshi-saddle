@@ -1,5 +1,5 @@
 ---
-version: 13
+version: 14
 ---
 # Development Workflow
 
@@ -155,6 +155,21 @@ cmd ${arr[@]+"${arr[@]}"}
 ```
 
 이 패턴은 `arr`가 설정됐고 비어 있지 않을 때만 확장하므로, `set -u`·`set -e` 모두에서 안전하다.
+
+**Quoting glob arguments:**
+
+zsh enables `nomatch` by default. When an unquoted glob matches no file, zsh prints `no matches found` and does **not run** the command (exit code 1). That is the same exit code as `grep` finding no match, so a check that expects zero matches looks as if it passed without ever running.
+
+```bash
+# WRONG: with no *.ts file in the current directory, zsh never runs grep
+grep -rn 'from "lodash"' src --include=*.ts
+
+# CORRECT: quote every glob the tool itself interprets
+grep -rn 'from "lodash"' src --include='*.ts'
+```
+
+- Wrap every glob pattern passed to a tool (`--include=`, `--exclude=`, `find -name`, `rg -g`, and similar) in single quotes.
+- For a check that expects zero matches, check the exit code as well as the empty output. `grep` exits `1` for no match and `2` for an error; a zsh glob failure also exits `1`, so first confirm the command has no unquoted glob.
 
 ## State Transition Summary
 

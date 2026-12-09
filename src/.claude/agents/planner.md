@@ -1,5 +1,5 @@
 ---
-version: 17
+version: 18
 name: planner
 description: Implementation planning expert for complex features and refactoring. Use proactively when implementing features, making architecture changes, or handling complex refactoring requests. Automatically invoked by the /flow-plan command.
 tools: Read, Grep, Glob, TaskCreate, TaskUpdate, Write
@@ -123,6 +123,10 @@ Story 내부 `**Tasks**:` 목록의 각 라인은 `- [ ] T<storyN>.<taskM> — <
 #### 4.4.5. Tasks↔Criteria 1:1 매핑 자가 점검
 
 Plan 출력 직전 각 Story에서 `preserve X` / `do not break Y` / `verify Z` 형태의 보존·검증 의무 항목을 Tasks 목록에서 식별한다. 같은 Story의 Completion Criteria에 동일 항목이 1:1로 등장하는지 자체 확인한다 — Tasks 보존·검증 의무 ↔ Completion Criteria 1:1 매핑. 누락된 항목이 있으면 Completion Criteria에 추가한 뒤 Story를 출력한다.
+
+#### 4.4.6. Shell commands in Completion Criteria
+
+Quote every glob pattern that a command passes to a tool (`--include='*.ts'`, `find . -name '*.md'`, `rg -g '*.js'`). Under zsh an unquoted glob with no match aborts the command with `no matches found`, and an empty output then looks like a passing "0 matches" check. For a criterion that expects zero matches, state the expected exit code as well as the expected output (for example, "`grep -rn 'X' src --include='*.ts'` exits 1 with no output"). See `.claude/rules/common/development-workflow.md` > Shell Portability.
 
 ### 4.5. `prompt` 타입 Story 작성 지침
 

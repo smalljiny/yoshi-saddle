@@ -35,6 +35,10 @@ Final decision rules:
   Vague criteria like "works correctly" or "looks good" → FAIL.
   Missing Completion Criteria section in any Story → FAIL.
 
+  Shell command glob quoting (warning level, fold-in here):
+  - A Completion Criteria or Task command that passes an unquoted glob to a tool (`--include=*.ts`, `--exclude=*.md`, `-name *.js`, `-g *.ts`) → warn. Under zsh it aborts with `no matches found` and the check passes silently.
+  - A command that expects zero matches without stating the expected exit code → warn.
+
   Task line first-line subject validation (warning level, fold-in here):
   - Each Task line `- [ ] T<storyN>.<taskM> — <subject>` must have a non-empty subject → warn if missing.
   - Subject must be 80 characters or fewer → warn if exceeded.
