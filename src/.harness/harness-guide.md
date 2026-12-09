@@ -1,5 +1,5 @@
 ---
-version: 23
+version: 24
 ---
 
 # 하네스 가이드
@@ -13,12 +13,11 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 ├── agents/          전문 서브에이전트 (planner, tdd-specialist, code-reviewer 등)
 ├── commands/        슬래시 커맨드 (/harness:audit, /harness:learn)
 │   └── harness/     하네스 관리 커맨드
-├── hooks/           훅 설정 (hooks.json)
 ├── rules/           개발 규칙
 │   ├── common/      언어 독립 공유 규칙
 │   └── typescript/  TypeScript 전용 규칙
 ├── scripts/         훅 구현 Node.js 스크립트
-│   └── hooks/
+│   └── hooks/       (lib/ 공통 입출력 모듈 포함)
 ├── sessions/        세션 로그 (git-ignored, .jsonl 형식)
 ├── skills/          5-tier 스킬 (flow-/wf-/adapter-/stack-/meta-)
 │   ├── flow-spec/          /flow-spec 진입점 (user-invocable: true)
@@ -49,7 +48,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 │   ├── meta-skill-creator/ 신규 스킬 작성 인프라
 │   ├── meta-dev-context/   dev-context.json 상태 관리 인프라
 │   └── learned/     /harness:learn 커맨드가 자동 저장하는 패턴
-└── settings.json    권한 + 훅 설정
+└── settings.json    권한 + 훅 설정 (유일한 훅 정의)
 ```
 
 ## .harness/ 디렉토리
@@ -104,10 +103,13 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 | 타이밍 | 훅 | 동작 |
 |--------|-----|------|
 | 세션 시작 | SessionStart | dev-context.json 로드, 이전 컨텍스트 복원 |
-| `.ts` 파일 편집 후 | PostToolUse | 타입 체크 + Prettier 포맷 |
+| `.ts`·`.tsx` 파일 편집 후 (`Edit\|Write`) | PostToolUse (async) | 프로젝트 타입 체크 (`tsconfig.json`과 로컬 `node_modules/.bin/tsc`가 있을 때만). 연속 편집은 마지막 요청 하나로 묶고, 오류가 있으면 다음 턴에 모델에 알림 |
+| JS/TS 파일(`.ts`·`.tsx`·`.js`·`.jsx`·`.mjs`·`.cjs`) 편집 후 (`Edit\|Write`) | PostToolUse | Prettier 포맷 (Prettier 설정 파일이 있을 때만) |
 | 모든 도구 사용 후 | PostToolUse (async) | 세션 로그 기록 (sessions/<date>.jsonl) |
-| `git push` 전 | PreToolUse | 체크리스트 알림 표시 |
-| 세션 종료 | Stop | console.log 감사 |
+| `git push` 전 (Bash) | PreToolUse | 체크리스트를 사용자에게만 표시 (모델 컨텍스트에는 넣지 않음) |
+| 세션 종료 | Stop | console.log 감사. 위반 목록이 바뀔 때만 모델에 알림 |
+
+훅은 `.claude/settings.json`에만 정의하고 command에 인자를 넘기지 않는다. SessionStart를 뺀 훅 스크립트는 이벤트 정보를 stdin JSON으로 받는다.
 
 ## 컴포넌트 추가 방법
 
