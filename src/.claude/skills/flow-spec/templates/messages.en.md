@@ -4,6 +4,31 @@
 There are several topics in the backlog. Specify a topic: /flow-spec <topic>
 ```
 
+## ISSUE_READ_FAILED
+
+```text
+Cannot read issue #{issue}: {error}
+Check `gh auth status` and the issue number, or pass a descriptive topic name: /flow-spec <topic>
+```
+
+## TOPIC_NAME_Q
+
+```text
+Choose a topic name for issue #{issue} ({title}). It is used for the branch, worktree, and document folders.
+```
+
+## TOPIC_NAME_HEADER
+
+```text
+Topic name
+```
+
+## TOPIC_NAME_REJECTED
+
+```text
+Stopped: no valid topic name for issue #{issue}. A name is English kebab-case with 2 to 5 words and is not already used. Run /flow-spec <topic> with a name, or /flow-spec {issue} again.
+```
+
 ## TOPIC_REQUIRED
 
 ```text

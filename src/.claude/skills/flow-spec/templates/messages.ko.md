@@ -4,6 +4,31 @@
 백로그에 여러 주제가 있습니다. 주제를 지정하세요: /flow-spec <topic>
 ```
 
+## ISSUE_READ_FAILED
+
+```text
+이슈 #{issue}를 읽을 수 없습니다: {error}
+`gh auth status`와 이슈 번호를 확인하거나, 서술형 토픽 이름을 넘기세요: /flow-spec <topic>
+```
+
+## TOPIC_NAME_Q
+
+```text
+이슈 #{issue}({title})의 토픽 이름을 고르세요. 브랜치·worktree·문서 폴더 이름에 쓰입니다.
+```
+
+## TOPIC_NAME_HEADER
+
+```text
+토픽 이름
+```
+
+## TOPIC_NAME_REJECTED
+
+```text
+중단: 이슈 #{issue}의 유효한 토픽 이름을 받지 못했습니다. 이름은 2~5단어 영어 kebab-case이며 이미 쓰인 이름이 아니어야 합니다. /flow-spec <topic>으로 이름을 직접 주거나 /flow-spec {issue}를 다시 실행하세요.
+```
+
 ## TOPIC_REQUIRED
 
 ```text
