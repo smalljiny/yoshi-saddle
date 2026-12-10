@@ -62,7 +62,7 @@ command 경로와 별개로, 스크립트가 프로젝트 루트를 알아야 �
 - `${PWD}` 같은 *shell 시점 작업 디렉토리* 변수는 사용하지 않는다. hook 실행 시점의 cwd가 프로젝트 루트라는 보장이 없다.
 - 절대 경로 하드코딩(`/Users/<user>/...`)도 금지 — 외부 프로젝트 배포 시 깨진다.
 - hook command에 도구 입력을 담은 환경 변수 인자를 넘기지 않는다. 스크립트 경로는 따옴표로 감싸 공백·메타문자를 안전하게 처리한다.
-- 훅은 저장소 안의 로컬 실행 파일과 설정을 사용자 권한으로 승인 없이 실행한다: type-check는 `node_modules/.bin/tsc`(실제 경로가 그 디렉토리의 `node_modules` 아래일 때만), prettier-format은 Prettier 설정 파일(`prettier.config.js` 등은 실행되는 코드)과 탐색 범위 안의 `node_modules/prettier`(bin 파일의 실제 경로가 그 `node_modules` 안일 때만, node로 직접 실행)를 쓴다. `npx`는 쓰지 않는다(탐색 범위 위의 `node_modules/.bin`까지 올라가 실행 파일을 고르고, 로컬에 없으면 내려받을 수 있다). 신뢰하지 않는 저장소에서는 Claude Code의 프로젝트 신뢰 확인에 의존한다.
+- 훅은 저장소 안의 로컬 실행 파일과 설정을 사용자 권한으로 승인 없이 실행한다: type-check는 `node_modules/.bin/tsc`(실제 경로가 그 디렉토리의 `node_modules` 아래일 때만. Windows에서는 `node_modules/typescript`의 bin JS 파일을 node로 실행), prettier-format은 Prettier 설정 파일(`prettier.config.js` 등은 실행되는 코드)과 탐색 범위 안의 `node_modules/prettier`(bin 파일의 실제 경로가 그 `node_modules` 안일 때만, node로 직접 실행)를 쓴다. `npx`는 쓰지 않는다(탐색 범위 위의 `node_modules/.bin`까지 올라가 실행 파일을 고르고, 로컬에 없으면 내려받을 수 있다). 신뢰하지 않는 저장소에서는 Claude Code의 프로젝트 신뢰 확인에 의존한다.
 - 루트 밖 파일의 탐색 상한으로 쓰는 git 저장소 최상위는 git의 소유자 검사(`safe.directory`, git 2.35.2 이상)에 기댄다. 공유 디렉토리에 다른 사용자가 만든 `.git`은 git이 거부하므로 상한이 그 디렉토리로 넓어지지 않는다.
 - type-check의 최신 토큰과 console-log-audit의 알림 상태는 `os.tmpdir()/harness-hooks-<uid>/`(권한 0700, symlink이거나 다른 사용자 소유면 쓰지 않음)에 둔다. 상태 파일은 새 임시 파일(0600)에 쓴 뒤 rename하고, 읽을 때는 일반 파일만 읽는다.
 - console-log-audit는 매 턴 동기로 돌므로 대상 파일 200개, 파일 크기 1MB를 상한으로 둔다. symlink·FIFO 같은 일반 파일이 아닌 대상은 읽지 않는다.
