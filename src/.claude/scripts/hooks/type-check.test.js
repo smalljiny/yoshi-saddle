@@ -87,9 +87,12 @@ describe('runTypeCheck 최신 토큰 조정', () => {
   afterEach(() => { rmSync(root, { recursive: true, force: true }) })
 
   // label을 붙인 요청. registerToken·runTsc 호출을 이벤트로 남긴다.
-  function makeDeps({ sleep = async () => {}, runTsc, env = { CLAUDE_PROJECT_DIR: project } } = {}) {
+  // platform은 'linux'로 고정한다: makeProject는 node_modules/.bin/tsc만 만들므로, 실행 OS가
+  // win32여도 POSIX 탐색 분기를 검증한다(win32 분기는 platform을 덮어쓴 테스트가 검증).
+  function makeDeps({ sleep = async () => {}, runTsc, env = { CLAUDE_PROJECT_DIR: project }, platform = 'linux' } = {}) {
     return label => ({
       env,
+      platform,
       processCwd: project,
       tokenDir,
       sleep,
