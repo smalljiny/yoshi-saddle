@@ -332,7 +332,7 @@ describe('type-check 훅 실행(stdin, 가짜 로컬 tsc)', { skip: IS_WIN && 'w
     const result = spawnSync(process.execPath, [HOOK], {
       cwd: root,
       input,
-      env: { ...rest, TMPDIR: stateDir, ...env },
+      env: { ...rest, TMPDIR: stateDir, TEMP: stateDir, TMP: stateDir, ...env },
       encoding: 'utf8',
       timeout: 30000,
     })

@@ -52,7 +52,7 @@ describe('console-log-audit hook', () => {
     const result = spawnSync(process.execPath, [HOOK], {
       cwd,
       input,
-      env: { ...ISOLATED_ENV, TMPDIR: stateDir },
+      env: { ...ISOLATED_ENV, TMPDIR: stateDir, TEMP: stateDir, TMP: stateDir },
       encoding: 'utf8',
       timeout: 30000,
     })

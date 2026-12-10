@@ -56,7 +56,7 @@
 | 명령 | 대상 | Windows | macOS |
 |------|------|---------|-------|
 | `bash scripts/verify-deploy-parity.sh` | deploy S1~S5 + rsync·cp 결과 비교 | cp 모드만 실행, rsync·parity SKIP | rsync·cp 두 모드 + `S<n> parity` 비교 |
-| `node --test "src/.harness/scripts/*.test.js" "src/.claude/scripts/hooks/*.test.js"` | 헬퍼·경로 검증·훅 | symlink 테스트는 EPERM이면 SKIP | 전체 실행 |
+| `node --test "src/.harness/scripts/*.test.js" "src/.claude/scripts/hooks/*.test.js" "src/.claude/scripts/hooks/lib/*.test.js" "src/.claude/scripts/harness-audit.test.js"` | 헬퍼·경로 검증·훅·훅 공통 모듈·훅 감사 | symlink 테스트는 EPERM이면 SKIP | 전체 실행 |
 | `bash src/.claude/scripts/status-line.test.sh` | 상태줄 도구 조합 4종 | jq 케이스 SKIP(jq 미설치 시) | 전체 실행 |
 
 - `node --test`는 Node 24에서 디렉토리 인자를 받지 않으므로 따옴표로 감싼 glob 형식을 쓴다.

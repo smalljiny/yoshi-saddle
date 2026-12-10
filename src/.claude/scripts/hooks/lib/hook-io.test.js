@@ -163,6 +163,21 @@ describe('findUp', () => {
     makeTree()
     assert.equal(findUp(join(root, 'a/b/c'), ['nothing.json'], root), null)
   })
+
+  test('startDir이 stopDir 밖이면 탐색하지 않고 null', () => {
+    makeTree()
+    // root 자체에 marker가 있어도 stopDir(a/b) 밖에서 시작했으므로 찾지 않는다
+    writeFileSync(join(root, 'outside.marker'), '')
+    assert.equal(findUp(root, ['outside.marker'], join(root, 'a/b')), null)
+  })
+
+  test('win32: 드라이브 문자 대소문자가 달라도 stopDir에서 멈춘다', { skip: !IS_WIN && 'win32 전용' }, () => {
+    makeTree()
+    writeFileSync(join(root, 'marker'), '')
+    const stop = join(root, 'a')
+    const flipped = stop[0] === stop[0].toUpperCase() ? stop[0].toLowerCase() + stop.slice(1) : stop[0].toUpperCase() + stop.slice(1)
+    assert.equal(findUp(join(root, 'a/b/c'), ['marker'], flipped), null)
+  })
 })
 
 describe('contextOutput / systemMessageOutput', () => {

@@ -1,4 +1,4 @@
-// prettier-format.test.js — prettier 훅 실행 방식(셸 미사용·win32 npx-cli 직접 실행) 검증
+// prettier-format.test.js — prettier 훅 실행 방식(셸·npx 없이 탐색 범위 안 로컬 prettier를 node로 직접 실행) 검증
 import { test, describe, before, after, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -169,7 +169,7 @@ describe('hook integration (fake prettier)', () => {
     assert.deepEqual(added, ['prettier-args.json'], `예상 밖 파일 생성: ${added}`)
   })
 
-  // win32 에서는 npm exec 가 prettier.cmd 를 cmd.exe 로 실행하므로 cmd 메타문자(%VAR% ^ ! 괄호)도 확인한다.
+  // 셸·cmd.exe를 거치지 않으므로 cmd 메타문자(%VAR% ^ ! 괄호)도 그대로 전달되는지 확인한다.
   test('cmd 메타문자 파일명(%PATH% ^ ! 괄호)도 그대로 전달', (t) => {
     if (skipReason) {
       t.skip(skipReason)

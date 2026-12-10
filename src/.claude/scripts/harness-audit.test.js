@@ -80,6 +80,14 @@ describe('harness-audit 훅 검사 (settings.json 기준)', () => {
     assert.equal(check('security-hook-guard').pass, true)
   })
 
+  test('security-hook-guard: 이벤트 키만 있고 훅 항목이 없으면 실패', () => {
+    const { SessionStart, PreToolUse, ...rest } = validHooks()
+    writeSettings({ hooks: { ...rest, PreToolUse: [] } })
+    assert.equal(check('security-hook-guard').pass, false)
+    writeSettings({ hooks: { ...rest, SessionStart: [{ hooks: [] }] } })
+    assert.equal(check('security-hook-guard').pass, false)
+  })
+
   test('cost-async-hooks: session-logger 훅이 async일 때만 통과', () => {
     const hooks = validHooks()
     const syncLogger = {

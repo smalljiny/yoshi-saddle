@@ -157,7 +157,7 @@ function getChecks(root) {
 }
 
 function buildChecks(root, { hooks, entries, commandOf }) {
-  const hasHookGuard = Object.hasOwn(hooks, 'PreToolUse') || Object.hasOwn(hooks, 'SessionStart');
+  const hasHookGuard = entries.some(e => e.event === 'PreToolUse' || e.event === 'SessionStart');
   const loggerHooks = entries.filter(e => commandOf(e).includes('session-logger'));
 
   return [

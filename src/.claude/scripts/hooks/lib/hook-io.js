@@ -128,14 +128,17 @@ export function resolveProjectRoot(input, env, processCwd) {
 /**
  * startDir부터 상위로 올라가며 names 중 하나가 있는 첫 디렉토리를 돌려준다.
  * stopDir 자신까지 검사하고 그 위로는 올라가지 않는다. stopDir이 null이면 파일 시스템 루트까지.
+ * startDir이 stopDir 밖이면 탐색하지 않는다. stopDir 도달 판정은 path.relative로 해서
+ * Windows의 드라이브 문자·대소문자 차이(c:\a 와 C:\a)에도 멈춘다.
  * 없으면 null.
  */
 export function findUp(startDir, names, stopDir) {
   const stop = stopDir == null ? null : resolve(stopDir)
   let dir = resolve(startDir)
+  if (stop !== null && !isInside(dir, stop)) return null
   for (;;) {
     if (names.some(name => existsSync(join(dir, name)))) return dir
-    if (stop !== null && dir === stop) return null
+    if (stop !== null && relative(stop, dir) === '') return null
     const parent = dirname(dir)
     if (parent === dir) return null
     dir = parent
