@@ -11,8 +11,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const RUBRIC_VERSION = '2026-04-15';
+const RUBRIC_VERSION = '2026-12-09';
 
 const CATEGORIES = [
   'Tool Coverage',
@@ -96,15 +97,68 @@ function countFiles(root, relDir, ext) {
 // Checks
 // ---------------------------------------------------------------------------
 
-function getChecks(root) {
-  const hooksJson    = safeRead(root, '.claude/hooks/hooks.json');
-  const settingsJson = safeRead(root, '.claude/settings.json');
+const SETTINGS_PATH = '.claude/settings.json';
+const SETTINGS_PARSE_FIX = `Fix ${SETTINGS_PATH}: it could not be parsed as JSON, so no hook check can pass.`;
+const HOOK_SCRIPT_RE = /\.claude\/scripts\/hooks\/([^\s"'\\]+\.js)(?=["'\s;&|)]|$)/g;
+const TOOL_ENV_RE = /\$\{?CLAUDE_TOOL_/;
 
-  // hooks guard: PreToolUse or SessionStart present in either config
-  const hasHookGuard = hooksJson.includes('PreToolUse') ||
-                       hooksJson.includes('SessionStart') ||
-                       settingsJson.includes('PreToolUse') ||
-                       settingsJson.includes('SessionStart');
+/** settings.json을 파싱한다. 파일이 없으면 {}, 파싱하지 못하면 null. */
+function readSettings(root) {
+  const file = path.join(root, SETTINGS_PATH);
+  if (!fs.existsSync(file)) return {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** hooks 객체에서 모든 훅 항목({ event, command, async, timeout ... })을 평탄화한다. */
+function listHookEntries(hooks) {
+  const entries = [];
+  for (const [event, groups] of Object.entries(hooks)) {
+    if (!Array.isArray(groups)) continue;
+    for (const group of groups) {
+      const list = Array.isArray(group?.hooks) ? group.hooks : [];
+      for (const hook of list) {
+        if (hook !== null && typeof hook === 'object') entries.push({ event, ...hook });
+      }
+    }
+  }
+  return entries;
+}
+
+function isValidTimeout(value) {
+  return value === undefined || (Number.isInteger(value) && value >= 1 && value <= 600);
+}
+
+function referencedHookScripts(entries) {
+  const names = new Set();
+  for (const entry of entries) {
+    if (typeof entry.command !== 'string') continue;
+    for (const match of entry.command.matchAll(HOOK_SCRIPT_RE)) names.add(match[1]);
+  }
+  return [...names];
+}
+
+function getChecks(root) {
+  const settings = readSettings(root);
+  const parseFailed = settings === null;
+  const hooks = !parseFailed && settings.hooks !== null && typeof settings.hooks === 'object' &&
+                !Array.isArray(settings.hooks) ? settings.hooks : {};
+  const entries = listHookEntries(hooks);
+  const commandOf = entry => (typeof entry.command === 'string' ? entry.command : '');
+
+  const checks = buildChecks(root, { hooks, entries, commandOf });
+  if (!parseFailed) return checks;
+  // 설정을 파싱하지 못하면 hooks 범위 검사를 모두 실패로 바꾼 새 객체로 대체한다
+  return checks.map(c => (c.scopes.includes('hooks') ? { ...c, pass: false, fix: SETTINGS_PARSE_FIX } : c));
+}
+
+function buildChecks(root, { hooks, entries, commandOf }) {
+  const hasHookGuard = entries.some(e => e.event === 'PreToolUse' || e.event === 'SessionStart');
+  const loggerHooks = entries.filter(e => commandOf(e).includes('session-logger'));
 
   return [
     // ── Tool Coverage ────────────────────────────────────────────────────
@@ -113,10 +167,10 @@ function getChecks(root) {
       category: 'Tool Coverage',
       points: 2,
       scopes: ['repo', 'hooks'],
-      path: '.claude/hooks/hooks.json',
-      description: 'Hook configuration file exists',
-      pass: exists(root, '.claude/hooks/hooks.json'),
-      fix: 'Create .claude/hooks/hooks.json and define baseline hook events.',
+      path: SETTINGS_PATH,
+      description: 'settings.json defines hooks',
+      pass: Object.keys(hooks).length > 0,
+      fix: 'Define baseline hook events under "hooks" in .claude/settings.json.',
     },
     {
       id: 'tool-hooks-scripts',
@@ -127,6 +181,26 @@ function getChecks(root) {
       description: 'At least 5 hook implementation scripts exist',
       pass: countFiles(root, '.claude/scripts/hooks', '.js') >= 5,
       fix: 'Add hook scripts under .claude/scripts/hooks/.',
+    },
+    {
+      id: 'hooks-no-tool-env',
+      category: 'Tool Coverage',
+      points: 2,
+      scopes: ['repo', 'hooks'],
+      path: SETTINGS_PATH,
+      description: 'No hook command passes ${CLAUDE_TOOL_*} variables (hooks read input from stdin)',
+      pass: entries.every(e => !TOOL_ENV_RE.test(commandOf(e))),
+      fix: 'Remove ${CLAUDE_TOOL_*} arguments from hook commands; read tool input from stdin JSON.',
+    },
+    {
+      id: 'hooks-scripts-exist',
+      category: 'Tool Coverage',
+      points: 2,
+      scopes: ['repo', 'hooks'],
+      path: SETTINGS_PATH,
+      description: 'Every .claude/scripts/hooks/*.js a hook command references exists',
+      pass: referencedHookScripts(entries).every(name => exists(root, `.claude/scripts/hooks/${name}`)),
+      fix: 'Remove hook registrations whose script is missing, or add the script.',
     },
     {
       id: 'tool-agent-count',
@@ -155,7 +229,7 @@ function getChecks(root) {
       scopes: ['repo'],
       path: '.claude/settings.json',
       description: 'settings.json exists with permissions',
-      pass: exists(root, '.claude/settings.json') && settingsJson.includes('permissions'),
+      pass: exists(root, '.claude/settings.json') && safeRead(root, SETTINGS_PATH).includes('permissions'),
       fix: 'Add .claude/settings.json with permissions and hook wiring.',
     },
 
@@ -354,10 +428,10 @@ function getChecks(root) {
       category: 'Security Guardrails',
       points: 2,
       scopes: ['repo', 'hooks'],
-      path: '.claude/hooks/hooks.json',
+      path: SETTINGS_PATH,
       description: 'Hooks include PreToolUse or SessionStart guards',
       pass: hasHookGuard,
-      fix: 'Add PreToolUse or SessionStart entries in hooks/settings.',
+      fix: 'Add PreToolUse or SessionStart entries under "hooks" in .claude/settings.json.',
     },
     {
       id: 'security-console-audit',
@@ -386,10 +460,20 @@ function getChecks(root) {
       category: 'Cost Efficiency',
       points: 3,
       scopes: ['repo', 'hooks'],
-      path: '.claude/hooks/hooks.json',
+      path: SETTINGS_PATH,
       description: 'Session logger hook is async (non-blocking)',
-      pass: hooksJson.includes('"async": true') || hooksJson.includes('"async":true'),
-      fix: 'Mark the session-logger hook as async in hooks.json to avoid blocking tool use.',
+      pass: loggerHooks.length > 0 && loggerHooks.every(e => e.async === true),
+      fix: 'Mark the session-logger hook as async in .claude/settings.json to avoid blocking tool use.',
+    },
+    {
+      id: 'hooks-timeout-range',
+      category: 'Cost Efficiency',
+      points: 2,
+      scopes: ['repo', 'hooks'],
+      path: SETTINGS_PATH,
+      description: 'Every hook timeout is omitted or an integer from 1 to 600 seconds',
+      pass: entries.every(e => isValidTimeout(e.timeout)),
+      fix: 'Set each hook timeout to an integer number of seconds between 1 and 600, or omit it.',
     },
     {
       id: 'cost-wf-compact',
@@ -500,4 +584,20 @@ function main() {
   }
 }
 
-main();
+// 직접 실행될 때만 main()을 호출한다 (테스트의 import 시 실행 방지).
+// 같은 가드가 .claude/scripts/hooks/lib/hook-io.js(isEntryPoint)와 .harness/scripts/validate-path.js 에도 있다 — 함께 수정한다.
+function isEntryPoint() {
+  if (!process.argv[1]) return false;
+  const self = fileURLToPath(import.meta.url);
+  try {
+    return fs.realpathSync.native(process.argv[1]) === fs.realpathSync.native(self);
+  } catch {
+    return path.resolve(process.argv[1]) === path.resolve(self);
+  }
+}
+
+if (isEntryPoint()) {
+  main();
+}
+
+export { getChecks, score };

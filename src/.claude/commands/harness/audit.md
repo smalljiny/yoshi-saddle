@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 description: Run a deterministic harness health audit and return a prioritized scorecard.
 category: harness-management
 ---
@@ -25,17 +25,17 @@ Always run the script directly — do not invent scores manually:
 node .claude/scripts/harness-audit.js [scope] [--format text|json]
 ```
 
-## Categories (0–10 each, 70 pts total)
+## Categories (0–10 each, 76 pts total)
 
 | # | Category | What it checks |
 |---|----------|---------------|
-| 1 | Tool Coverage | agents, skills, hook scripts, settings.json |
+| 1 | Tool Coverage | agents, skills, hook scripts, settings.json hooks, no `${CLAUDE_TOOL_*}` hook arguments, referenced hook scripts exist |
 | 2 | Context Efficiency | CLAUDE.md, performance rules, wf-compact |
 | 3 | Quality Gates | verify/review/checkpoint skills, testing rules |
 | 4 | Memory Persistence | session-start hook, session-logger, sessions/ dir |
 | 5 | Eval Coverage | wf-tdd skill, wf-verification skill, /learn |
 | 6 | Security Guardrails | security-reviewer agent, security rules, hook guards |
-| 7 | Cost Efficiency | performance rules, async hooks, wf-compact |
+| 7 | Cost Efficiency | performance rules, async session-logger hook, hook timeouts within 1–600 s, wf-compact |
 
 ## Output
 
@@ -54,7 +54,7 @@ If the score is below 80%:
 ## Example
 
 ```
-Harness Audit (repo): 54/70  [77%]
+Harness Audit (repo): 59/76  [78%]
 
   ✅ Tool Coverage          10/10
   ⚠️  Context Efficiency     5/10

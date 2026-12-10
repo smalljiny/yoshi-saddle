@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 name: wf-compact
 description: Use when approaching context limits or between workflow phases. Defines safe compaction points so /compact runs at logical boundaries, not arbitrary mid-task interruptions.
 origin: harness
@@ -13,7 +13,6 @@ category: session-management
 - After completing a Task, before starting the next
 - When responses feel slower or less coherent (context pressure)
 - After a failed approach — clear the dead-end reasoning before retrying
-- The `suggest-compact` hook has fired (50+ tool calls)
 
 ## Why Strategic Compaction
 
@@ -65,7 +64,6 @@ Add a focus message to guide the next phase:
 2. **Compact after debugging** — Clear error-resolution context before continuing
 3. **Don't compact mid-implementation** — Preserve context for related changes
 4. **Write before compacting** — Save important context to files first
-5. **Trust the hook** — `suggest-compact.js` tells you *when*; you decide *if*
 
 ## Token Optimization Tips
 
@@ -73,14 +71,3 @@ Add a focus message to guide the next phase:
 - Skills load on demand; don't pre-load all of them
 - Avoid reading large files repeatedly — read once, reference by name
 - Duplicate rules between `~/.claude/rules/` and `.claude/rules/` waste tokens
-
-## Hook
-
-`suggest-compact.js` counts tool calls and warns at 50 calls (then every 25):
-
-```
-[StrategicCompact] 50 tool calls — consider /compact before starting the next Task
-[StrategicCompact] 75 tool calls — good checkpoint for /compact if context feels stale
-```
-
-The hook is non-blocking — it only suggests, never interrupts.
