@@ -6,10 +6,9 @@
  */
 
 import { spawnSync } from 'child_process'
-import { existsSync, realpathSync } from 'fs'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'path'
-import { fileURLToPath } from 'url'
-import { findUp, readHookInput, resolveProjectRoot } from './lib/hook-io.js'
+import { existsSync } from 'fs'
+import { dirname, join } from 'path'
+import { findUp, isEntryPoint, readHookInput, resolveSearchScope } from './lib/hook-io.js'
 
 const SUPPORTED_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']
 
@@ -27,17 +26,13 @@ const PRETTIER_CONFIGS = [
 ]
 
 /**
- * 파일 디렉토리부터 위로 Prettier 설정이 있는 첫 디렉토리를 찾는다. stopDir에서 멈춘다
- * (null이면 파일 시스템 루트까지). 없으면 null.
+ * startDir(편집 파일의 디렉토리)부터 위로 Prettier 설정이 있는 첫 디렉토리를 찾는다. stopDir에서 멈춘다.
+ * 없으면 null.
  */
-export function findPrettierConfigDir(filePath, stopDir) {
-  return findUp(dirname(filePath), PRETTIER_CONFIGS, stopDir)
+export function findPrettierConfigDir(startDir, stopDir) {
+  return findUp(startDir, PRETTIER_CONFIGS, stopDir)
 }
 
-function isInside(dir, root) {
-  const rel = relative(root, dir)
-  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))
-}
 
 /**
  * prettier 실행 방법을 만든다. 파일 경로는 항상 args 원소 하나로 전달되며 훅 자신의 spawn 은
@@ -71,14 +66,15 @@ async function main() {
     process.exit(0)
   }
 
-  // 상대 경로는 stdin cwd(없으면 process.cwd()) 기준으로 절대화한다.
-  const baseDir = typeof input.cwd === 'string' && input.cwd !== '' ? input.cwd : process.cwd()
-  const filePath = resolve(baseDir, rawPath)
-  // 파일이 프로젝트 루트 아래면 루트에서 탐색을 멈추고, 밖(다른 worktree 등)이면 파일 시스템 루트까지 찾는다.
-  const root = resolve(resolveProjectRoot(input, process.env, process.cwd()))
-  const stopDir = isInside(dirname(filePath), root) ? root : null
+  // 루트 아래 파일은 루트까지, 루트 밖(다른 worktree 등) 파일은 그 git 저장소 최상위까지만 설정을 찾는다.
+  // 설정(prettier.config.js 등)은 실행되는 코드이므로 공유 디렉토리의 상위까지 올라가지 않는다.
+  const scope = resolveSearchScope(input, process.env, process.cwd())
+  if (scope === null) {
+    process.exit(0)
+  }
+  const { filePath } = scope
 
-  const configDir = findPrettierConfigDir(filePath, stopDir)
+  const configDir = findPrettierConfigDir(scope.startDir, scope.stopDir)
   if (configDir === null) {
     process.exit(0)
   }
@@ -102,18 +98,6 @@ async function main() {
   process.exit(0)
 }
 
-// 직접 실행될 때만 main()을 호출한다 (테스트의 import 시 실행 방지). symlink 경유 실행도 고려해 realpath로 비교하고,
-// realpath 가 실패하면 path.resolve 비교로 폴백한다. 같은 가드가 .harness/scripts/validate-path.js 에도 있다 — 함께 수정한다.
-function isEntryPoint() {
-  if (!process.argv[1]) return false
-  const self = fileURLToPath(import.meta.url)
-  try {
-    return realpathSync.native(process.argv[1]) === realpathSync.native(self)
-  } catch {
-    return resolve(process.argv[1]) === resolve(self)
-  }
-}
-
-if (isEntryPoint()) {
-  main()
+if (isEntryPoint(import.meta.url)) {
+  main().catch(() => process.exit(0))
 }

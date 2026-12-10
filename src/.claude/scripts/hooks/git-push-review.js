@@ -4,10 +4,7 @@
  * 입력은 stdin JSON의 tool_input.command다. push를 막지 않는다(항상 exit 0).
  */
 
-import { realpathSync } from 'fs'
-import { resolve } from 'path'
-import { fileURLToPath } from 'url'
-import { readHookInput, systemMessageOutput } from './lib/hook-io.js'
+import { isEntryPoint, readHookInput, systemMessageOutput } from './lib/hook-io.js'
 
 const CHECKLIST = [
   '[Pre-push checklist]',
@@ -58,17 +55,6 @@ async function main() {
   process.exit(0)
 }
 
-// 직접 실행될 때만 main()을 호출한다 (테스트의 import 시 실행 방지).
-function isEntryPoint() {
-  if (!process.argv[1]) return false
-  const self = fileURLToPath(import.meta.url)
-  try {
-    return realpathSync.native(process.argv[1]) === realpathSync.native(self)
-  } catch {
-    return resolve(process.argv[1]) === resolve(self)
-  }
-}
-
-if (isEntryPoint()) {
-  main()
+if (isEntryPoint(import.meta.url)) {
+  main().catch(() => process.exit(0))
 }

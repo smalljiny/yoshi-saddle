@@ -2,19 +2,40 @@
 import { test, describe, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
-import { mkdirSync, writeFileSync, rmSync, realpathSync, mkdtempSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+  realpathSync,
+  mkdtempSync,
+  statSync,
+  symlinkSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
 
 import {
   readHookInput,
   resolveProjectRoot,
+  resolveSearchScope,
   findUp,
+  isInside,
+  isEntryPoint,
+  ensureStateDir,
+  writeFileAtomic,
+  readRegularFile,
   contextOutput,
   systemMessageOutput,
   MAX_OUTPUT_CHARS,
   TRUNCATION_MARK,
 } from './hook-io.js'
+
+const IS_WIN = process.platform === 'win32'
 
 function streamOf(chunks) {
   return Readable.from(chunks.map(c => Buffer.from(c)))
@@ -174,5 +195,132 @@ describe('contextOutput / systemMessageOutput', () => {
     const text = 'a'.repeat(1999) + '😀' + 'b'.repeat(10)
     const out = JSON.parse(systemMessageOutput(text)).systemMessage
     assert.equal(out, 'a'.repeat(1999) + TRUNCATION_MARK)
+  })
+})
+
+describe('isInside', () => {
+  test('자기 자신과 하위는 true, 형제·상위·이름이 겹치는 형제는 false', () => {
+    assert.equal(isInside('/a/b', '/a/b'), true)
+    assert.equal(isInside('/a/b/c', '/a/b'), true)
+    assert.equal(isInside('/a', '/a/b'), false)
+    assert.equal(isInside('/a/bc', '/a/b'), false)
+    assert.equal(isInside('/a/..b', '/a'), true)
+  })
+})
+
+describe('resolveSearchScope', () => {
+  const edit = (filePath, extra = {}) => ({ cwd: '/work/root', tool_input: { file_path: filePath }, ...extra })
+  const noGit = { gitToplevel: () => null }
+
+  test('루트 아래 파일은 파일 디렉토리부터 루트까지', () => {
+    const scope = resolveSearchScope(edit('/work/root/src/a.ts'), { CLAUDE_PROJECT_DIR: '/work/root' }, '/', noGit)
+    assert.deepEqual(scope, { filePath: '/work/root/src/a.ts', startDir: '/work/root/src', stopDir: '/work/root' })
+  })
+
+  test('상대 file_path는 stdin cwd 기준으로 절대화한다', () => {
+    const scope = resolveSearchScope(edit('src/a.ts'), { CLAUDE_PROJECT_DIR: '/work/root' }, '/', noGit)
+    assert.equal(scope.filePath, '/work/root/src/a.ts')
+  })
+
+  test('루트 밖 파일은 그 파일의 git 저장소 최상위까지', () => {
+    const gitToplevel = dir => (dir.startsWith('/work/wt') ? '/work/wt' : null)
+    const scope = resolveSearchScope(edit('/work/wt/src/a.ts'), { CLAUDE_PROJECT_DIR: '/work/root' }, '/', { gitToplevel })
+    assert.deepEqual(scope, { filePath: '/work/wt/src/a.ts', startDir: '/work/wt/src', stopDir: '/work/wt' })
+  })
+
+  test('루트 밖 파일이 git 저장소에 없으면 null(공유 디렉토리 상위로 올라가지 않음)', () => {
+    assert.equal(resolveSearchScope(edit('/tmp/x/a.ts'), { CLAUDE_PROJECT_DIR: '/work/root' }, '/', noGit), null)
+  })
+
+  test('file_path가 없으면 null', () => {
+    assert.equal(resolveSearchScope({ cwd: '/work/root' }, {}, '/', noGit), null)
+    assert.equal(resolveSearchScope(null, {}, '/', noGit), null)
+  })
+
+  test('실제 git 저장소: 루트 밖 파일의 최상위를 git으로 정한다', () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), 'hook-io-scope-')))
+    try {
+      const wt = join(base, 'wt')
+      mkdirSync(join(wt, 'src'), { recursive: true })
+      const git = spawnSyncGit(wt)
+      if (!git) return
+      const scope = resolveSearchScope(edit(join(wt, 'src/a.ts')), { CLAUDE_PROJECT_DIR: join(base, 'main') }, '/')
+      assert.equal(scope.stopDir, wt)
+      const outside = join(base, 'plain')
+      mkdirSync(outside)
+      assert.equal(resolveSearchScope(edit(join(outside, 'a.ts')), { CLAUDE_PROJECT_DIR: join(base, 'main') }, '/'), null)
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
+  })
+})
+
+function spawnSyncGit(dir) {
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: dir, stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+describe('ensureStateDir · writeFileAtomic · readRegularFile', { skip: IS_WIN && 'POSIX 권한·symlink 전제' }, () => {
+  let base
+  afterEach(() => { if (base) rmSync(base, { recursive: true, force: true }) })
+
+  test('사용자 전용(0700) 디렉토리를 만들고 다시 부르면 같은 경로', () => {
+    base = realpathSync(mkdtempSync(join(tmpdir(), 'hook-io-state-')))
+    const dir = ensureStateDir(base)
+    assert.equal(dir, join(base, `harness-hooks-${process.getuid()}`))
+    assert.equal(statSync(dir).mode & 0o777, 0o700)
+    assert.equal(ensureStateDir(base), dir)
+  })
+
+  test('권한이 넓은 기존 디렉토리는 0700으로 좁힌다', () => {
+    base = realpathSync(mkdtempSync(join(tmpdir(), 'hook-io-state-')))
+    const dir = join(base, `harness-hooks-${process.getuid()}`)
+    mkdirSync(dir)
+    chmodSync(dir, 0o777)
+    assert.equal(ensureStateDir(base), dir)
+    assert.equal(statSync(dir).mode & 0o777, 0o700)
+  })
+
+  test('상태 디렉토리 자리에 symlink가 있으면 null', () => {
+    base = realpathSync(mkdtempSync(join(tmpdir(), 'hook-io-state-')))
+    mkdirSync(join(base, 'elsewhere'))
+    symlinkSync(join(base, 'elsewhere'), join(base, `harness-hooks-${process.getuid()}`))
+    assert.equal(ensureStateDir(base), null)
+  })
+
+  test('writeFileAtomic은 0600으로 쓰고, 대상 자리의 symlink를 따라가지 않고 교체한다', () => {
+    base = realpathSync(mkdtempSync(join(tmpdir(), 'hook-io-state-')))
+    const victim = join(base, 'victim')
+    writeFileSync(victim, 'keep')
+    const target = join(base, 'state')
+    symlinkSync(victim, target)
+    writeFileAtomic(target, 'hash')
+    assert.equal(readFileSync(victim, 'utf-8'), 'keep')
+    assert.equal(lstatSync(target).isFile(), true)
+    assert.equal(statSync(target).mode & 0o777, 0o600)
+    assert.equal(readRegularFile(target), 'hash')
+  })
+
+  test('readRegularFile은 symlink·없는 파일이면 null', () => {
+    base = realpathSync(mkdtempSync(join(tmpdir(), 'hook-io-state-')))
+    writeFileSync(join(base, 'real'), 'x')
+    symlinkSync(join(base, 'real'), join(base, 'link'))
+    assert.equal(readRegularFile(join(base, 'link')), null)
+    assert.equal(readRegularFile(join(base, 'missing')), null)
+    assert.equal(readRegularFile(join(base, 'real')), 'x')
+  })
+})
+
+describe('isEntryPoint', () => {
+  test('argv[1]이 이 모듈이면 true, 다른 파일이거나 없으면 false', () => {
+    const self = new URL('./hook-io.js', import.meta.url)
+    assert.equal(isEntryPoint(self.href, realpathSync(new URL(self))), true)
+    assert.equal(isEntryPoint(self.href, realpathSync(new URL(import.meta.url))), false)
+    assert.equal(isEntryPoint(self.href, undefined), false)
+    assert.equal(isEntryPoint(pathToFileURL('/nonexistent/x.js').href, '/nonexistent/x.js'), true)
   })
 })

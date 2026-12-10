@@ -51,7 +51,7 @@ command 경로와 별개로, 스크립트가 프로젝트 루트를 알아야 �
 2. stdin JSON의 `cwd`
 3. `process.cwd()`
 
-`PWD` 환경 변수는 쓰지 않는다. 파일 단위 훅(type-check, prettier-format)은 편집 파일이 이 루트 밖(다른 worktree 등)에 있으면 파일 디렉토리부터 파일 시스템 루트까지 위로 설정 파일을 찾는다. `console-log-audit.js`는 이 함수를 쓰지 않고 stdin `cwd`에서 `git rev-parse --show-toplevel`로 저장소를 정한다.
+`PWD` 환경 변수는 쓰지 않는다. 파일 단위 훅(type-check, prettier-format)은 `resolveSearchScope`로 설정 파일 탐색 범위를 정한다. 편집 파일이 이 루트 아래면 루트까지, 루트 밖(다른 worktree 등)이면 그 파일이 속한 git 저장소의 최상위까지만 위로 찾는다. 루트 밖 파일이 git 저장소에 없으면 검사·포맷을 하지 않는다. 공유 디렉토리(`/tmp` 등)의 상위에 심어 둔 `tsconfig.json`·`node_modules/.bin/tsc`·`prettier.config.js`를 쓰지 않게 하기 위해서다. `console-log-audit.js`는 이 함수를 쓰지 않고 stdin `cwd`에서 `git rev-parse --show-toplevel`로 저장소를 정한다.
 
 ### deploy-harness.sh와의 관계
 
@@ -62,4 +62,7 @@ command 경로와 별개로, 스크립트가 프로젝트 루트를 알아야 �
 - `${PWD}` 같은 *shell 시점 작업 디렉토리* 변수는 사용하지 않는다. hook 실행 시점의 cwd가 프로젝트 루트라는 보장이 없다.
 - 절대 경로 하드코딩(`/Users/<user>/...`)도 금지 — 외부 프로젝트 배포 시 깨진다.
 - hook command에 도구 입력을 담은 환경 변수 인자를 넘기지 않는다. 스크립트 경로는 따옴표로 감싸 공백·메타문자를 안전하게 처리한다.
+- 훅은 저장소 안의 로컬 실행 파일과 설정을 사용자 권한으로 승인 없이 실행한다: type-check는 `node_modules/.bin/tsc`(실제 경로가 그 디렉토리의 `node_modules` 아래일 때만), prettier-format은 Prettier 설정 파일(`prettier.config.js` 등은 실행되는 코드)과 로컬 prettier를 쓴다. 신뢰하지 않는 저장소에서는 Claude Code의 프로젝트 신뢰 확인에 의존한다. `npx`는 `--no`로 실행해 패키지를 내려받지 않는다.
+- type-check의 최신 토큰과 console-log-audit의 알림 상태는 `os.tmpdir()/harness-hooks-<uid>/`(권한 0700, symlink이거나 다른 사용자 소유면 쓰지 않음)에 둔다. 상태 파일은 새 임시 파일(0600)에 쓴 뒤 rename하고, 읽을 때는 일반 파일만 읽는다.
+- console-log-audit는 매 턴 동기로 돌므로 대상 파일 200개, 파일 크기 1MB를 상한으로 둔다. symlink·FIFO 같은 일반 파일이 아닌 대상은 읽지 않는다.
 - `src/`와 루트 사본 두 곳의 `settings.json`을 *동일한 prefix*로 유지한다 (`diff -q src/.claude/settings.json .claude/settings.json` 빈 출력 + `${PWD}` grep 0건).

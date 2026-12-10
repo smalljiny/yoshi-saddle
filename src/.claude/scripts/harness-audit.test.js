@@ -1,9 +1,10 @@
 // harness-audit.test.js — settings.json 기준 훅 검사와 파싱 실패 처리 검증
 import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 import { getChecks, score } from './harness-audit.js'
 
 const HOOK_SCRIPTS = [
@@ -186,5 +187,42 @@ describe('harness-audit 훅 검사 (settings.json 기준)', () => {
       assert.match(c.fix, /settings\.json.*(parse|파싱)/i, c.id)
     }
     assert.equal(score(getChecks(root), 'hooks').overall_score, 0)
+  })
+})
+
+// 픽스처가 아니라 저장소에 커밋된 설정(src/.claude/settings.json)과 훅 스크립트를 그대로 검사한다.
+describe('커밋된 src/.claude/settings.json', () => {
+  const srcRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+  const settings = JSON.parse(readFileSync(join(srcRoot, '.claude/settings.json'), 'utf-8'))
+
+  test('hooks 범위 검사가 모두 통과한다', () => {
+    const failing = getChecks(srcRoot).filter(c => c.scopes.includes('hooks') && !c.pass).map(c => c.id)
+    assert.deepEqual(failing, [])
+  })
+
+  test('등록된 훅 스크립트 집합이 scripts/hooks/*.js(테스트 제외)와 같다', () => {
+    const registered = new Set()
+    for (const groups of Object.values(settings.hooks)) {
+      for (const group of groups) {
+        for (const hook of group.hooks) {
+          const m = /\.claude\/scripts\/hooks\/([\w.-]+\.js)/.exec(hook.command)
+          if (m) registered.add(m[1])
+        }
+      }
+    }
+    const onDisk = readdirSync(join(srcRoot, '.claude/scripts/hooks'))
+      .filter(name => name.endsWith('.js') && !name.endsWith('.test.js'))
+    assert.deepEqual([...registered].sort(), onDisk.sort())
+  })
+
+  test('훅 command에 인자가 없고 session-logger·type-check는 async다', () => {
+    for (const groups of Object.values(settings.hooks)) {
+      for (const group of groups) {
+        for (const hook of group.hooks) {
+          assert.match(hook.command, /^node "\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/scripts\/hooks\/[\w.-]+\.js"$/, hook.command)
+          if (/session-logger|type-check/.test(hook.command)) assert.equal(hook.async, true, hook.command)
+        }
+      }
+    }
   })
 })

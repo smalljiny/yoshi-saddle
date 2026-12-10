@@ -1,8 +1,8 @@
 // prettier-format.test.js — prettier 훅 실행 방식(셸 미사용·win32 npx-cli 직접 실행) 검증
 import { test, describe, before, after, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, realpathSync, mkdtempSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, realpathSync, mkdtempSync, symlinkSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -83,14 +83,14 @@ describe('findPrettierConfigDir', () => {
     mkdirSync(join(root, 'pkg/src'), { recursive: true })
     writeFileSync(join(root, '.prettierrc'), '{}')
     writeFileSync(join(root, 'pkg/prettier.config.js'), '')
-    assert.equal(findPrettierConfigDir(join(root, 'pkg/src/a.ts'), root), join(root, 'pkg'))
+    assert.equal(findPrettierConfigDir(join(root, 'pkg/src'), root), join(root, 'pkg'))
   })
 
   test('stopDir 위로는 찾지 않는다', () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), 'prettier-cfg-')))
     mkdirSync(join(root, 'pkg/src'), { recursive: true })
     writeFileSync(join(root, '.prettierrc'), '{}')
-    assert.equal(findPrettierConfigDir(join(root, 'pkg/src/a.ts'), join(root, 'pkg')), null)
+    assert.equal(findPrettierConfigDir(join(root, 'pkg/src'), join(root, 'pkg')), null)
   })
 })
 
@@ -126,6 +126,8 @@ describe('hook integration (fake prettier)', () => {
     if (npm.error || npm.status !== 0) {
       skipReason = `npm install 불가: ${npm.error?.message || npm.stderr}`
     }
+    // 루트 밖 파일은 그 파일의 git 저장소 안에서만 설정을 찾으므로 project를 저장소로 만든다(worktree 흉내)
+    execFileSync('git', ['init', '-q'], { cwd: project, stdio: 'ignore' })
   })
 
   after(() => {
@@ -240,6 +242,32 @@ describe('hook integration (fake prettier)', () => {
     assert.equal(run.status, 0)
     assert.deepEqual(JSON.parse(readFileSync(join(project, 'prettier-args.json'), 'utf8')), ['--write', target])
     assert.equal(existsSync(join(mainRoot, 'prettier-args.json')), false)
+  })
+
+  test('편집 파일이 CLAUDE_PROJECT_DIR 밖이고 git 저장소가 아니면 상위 설정이 있어도 실행하지 않는다', (t) => {
+    if (process.platform === 'win32') {
+      t.skip('symlink 권한')
+      return
+    }
+    if (skipReason) {
+      t.skip(skipReason)
+      return
+    }
+    const mainRoot = join(base, 'main-root')
+    mkdirSync(mainRoot, { recursive: true })
+    // git 저장소가 아닌 shared에 설정과 실행 가능한 (가짜) prettier를 두고, 그 아래 디렉토리의 파일을 편집한다.
+    // 예전처럼 파일 시스템 루트까지 찾았다면 shared에서 prettier가 실행되어 인자 파일이 남는다.
+    const shared = join(base, 'shared')
+    mkdirSync(join(shared, 'plain'), { recursive: true })
+    writeFileSync(join(shared, '.prettierrc'), '{}\n')
+    writeFileSync(join(shared, 'package.json'), JSON.stringify({ name: 'shared', version: '1.0.0', private: true }))
+    symlinkSync(join(project, 'node_modules'), join(shared, 'node_modules'))
+    const target = join(shared, 'plain/x.ts')
+    writeFileSync(target, 'const x=1\n')
+    const run = runHook(mainRoot, postToolUse(mainRoot, target), { CLAUDE_PROJECT_DIR: mainRoot })
+    assert.equal(run.status, 0)
+    assert.equal(run.stdout, '')
+    assert.equal(existsSync(join(shared, 'prettier-args.json')), false)
   })
 
   test('prettier의 stdout·stderr는 훅 출력에 나오지 않는다', (t) => {

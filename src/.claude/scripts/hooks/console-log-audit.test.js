@@ -4,12 +4,14 @@ import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, writeFileSync, rmSync, realpathSync, mkdtempSync, existsSync } from 'node:fs'
+import { mkdirSync, writeFileSync, rmSync, realpathSync, mkdtempSync, existsSync, symlinkSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), 'console-log-audit.js')
+const IS_WIN = process.platform === 'win32'
+const USER_DIR = `harness-hooks-${typeof process.getuid === 'function' ? process.getuid() : 'user'}`
 
 // 바깥 저장소·전역 설정 격리: GIT_* 환경 변수(훅 안에서 실행될 때의 GIT_DIR 등)를 지우고
 // 시스템 설정을 끈다. 부모 세션의 CLAUDE_PROJECT_DIR도 지운다. 전역 서명·훅 설정은 커밋 시 -c 로 무력화한다.
@@ -39,7 +41,7 @@ function stopInput(cwd, overrides = {}) {
 
 function stateFile(stateDir, sessionId = 'sess-audit') {
   const key = createHash('sha256').update(sessionId).digest('hex')
-  return join(stateDir, `harness-console-audit-${key}`)
+  return join(stateDir, USER_DIR, `harness-console-audit-${key}`)
 }
 
 describe('console-log-audit hook', () => {
@@ -189,6 +191,50 @@ describe('console-log-audit hook', () => {
     const result = runHook(stopInput(repo))
     assert.equal(result.status, 0)
     assert.equal(result.stdout, '')
+  })
+
+  test('1MB를 넘는 파일은 읽지 않는다', () => {
+    writeFileSync(join(repo, 'small.js'), `${LOG_CALL}'x')\n`)
+    writeFileSync(join(repo, 'big.js'), `${LOG_CALL}'x')\n` + '//'.padEnd(1024 * 1024 + 10, 'x') + '\n')
+
+    const text = contextOf(runHook(stopInput(repo)))
+    assert.match(text, /small\.js:1/)
+    assert.equal(text.includes('big.js'), false)
+  })
+
+  test('대상 파일이 200개를 넘으면 정렬 순서로 200개만 감사하고 건너뛴 수를 알린다', () => {
+    // 위반은 경계의 두 파일(정렬 순서 200번째·201번째)에만 둔다
+    for (let i = 0; i < 205; i += 1) {
+      const violating = i === 199 || i === 200
+      writeFileSync(join(repo, `f${String(i).padStart(3, '0')}.js`), violating ? `${LOG_CALL}'x')\n` : 'const a = 1\n')
+    }
+
+    const text = contextOf(runHook(stopInput(repo)))
+    assert.match(text, /f199\.js:1/)
+    assert.equal(text.includes('f200.js'), false)
+    assert.match(text, /5 more files were not audited/)
+  })
+
+  test('symlink는 따라가 읽지 않는다', { skip: IS_WIN && 'symlink 권한' }, () => {
+    const outside = join(stateDir, 'outside.js')
+    writeFileSync(outside, `${LOG_CALL}'x')\n`)
+    symlinkSync(outside, join(repo, 'link.js'))
+
+    const result = runHook(stopInput(repo))
+    assert.equal(result.status, 0)
+    assert.equal(result.stdout, '')
+  })
+
+  test('상태 디렉토리 자리에 symlink가 있으면 상태를 쓰지 않고 알리지 않는다', { skip: IS_WIN && 'symlink 권한' }, () => {
+    const elsewhere = join(stateDir, 'elsewhere')
+    mkdirSync(elsewhere)
+    symlinkSync(elsewhere, join(stateDir, USER_DIR))
+    writeFileSync(join(repo, 'a.js'), `${LOG_CALL}'x')\n`)
+
+    const result = runHook(stopInput(repo))
+    assert.equal(result.status, 0)
+    assert.equal(result.stdout, '')
+    assert.equal(existsSync(join(elsewhere, `harness-console-audit-${createHash('sha256').update('sess-audit').digest('hex')}`)), false)
   })
 
   for (const [label, makeInput] of [

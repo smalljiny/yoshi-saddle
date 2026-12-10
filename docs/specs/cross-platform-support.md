@@ -41,7 +41,7 @@
 - **prettier-format**: Windows의 `npx`는 `npx.cmd`라 셸 없이 spawn하면 실패하고, 셸을 켜면 파일명 인젝션 위험이 있다. 그래서 `process.execPath`로 `<node 설치 경로>/node_modules/npm/bin/npx-cli.js`를 직접 실행한다(없으면 조용히 건너뜀). 두 플랫폼 모두 `--no --`를 붙여 로컬에 prettier가 없으면 내려받지 않고 실패하며, 그 실패는 무시한다. 파일 경로는 args 원소 하나로 넘기고, `-`로 시작하는 경로는 prettier 옵션 주입이 되므로 포맷하지 않는다. npm이 `prettier.cmd`를 cmd.exe로 실행할 때의 인자 안전성은 npm의 cmd 이스케이프에 의존한다(`&`·`;`·`$`·`%PATH%`·`^`·`!`·괄호가 든 파일명을 통합 테스트로 확인).
 - **console-log-audit (Stop)**: cmd.exe는 `2>/dev/null`을 해석하지 못하므로 git을 셸 없이 실행하고 stderr는 stdio로 버린다. git 오류(HEAD 없음 등)는 빈 목록 + exit 0.
 - **cwd**: 훅은 `PWD`를 쓰지 않는다. Git Bash의 `PWD`는 POSIX 형식(`/c/...`)일 수 있기 때문이다. 프로젝트 루트는 `lib/hook-io.js`의 `resolveProjectRoot`가 `CLAUDE_PROJECT_DIR` → stdin `cwd` → `process.cwd()` 순서로 정한다(상세는 [`hook-command-paths.md`](hook-command-paths.md)).
-- **진입점 판정**: 테스트용으로 함수를 export하는 스크립트(`prettier-format.js`, `type-check.js`, `git-push-review.js`, `harness-audit.js`, `validate-path.js`)는 `argv[1]`과 모듈 경로를 realpath로 비교해 직접 실행 여부를 판정한다(실패 시 `path.resolve` 비교). symlink·junction 경유 실행에서도 `main()`이 돈다.
+- **진입점 판정**: 테스트용으로 함수를 export하는 스크립트(훅 스크립트는 `lib/hook-io.js`의 `isEntryPoint`를 공용으로 쓰고, `harness-audit.js`·`validate-path.js`는 각자 사본을 둔다)는 `argv[1]`과 모듈 경로를 realpath로 비교해 직접 실행 여부를 판정한다(실패 시 `path.resolve` 비교). symlink·junction 경유 실행에서도 `main()`이 돈다.
 - exit 0 Stop 훅의 stderr는 Claude Code 화면(트랜스크립트 포함)에 표시되지 않는다. 그래서 console-log-audit는 stderr가 아니라 stdout JSON(`hookSpecificOutput.additionalContext`)으로 모델에게 알린다. 실제 Stop 이벤트 동작을 확인하려면 출력을 파일로 남기는 임시 훅을 `.claude/settings.local.json`에 추가해 캡처한다.
 
 ### 상태줄

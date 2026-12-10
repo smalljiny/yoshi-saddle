@@ -7,19 +7,23 @@
  */
 
 import { execFileSync } from 'child_process'
-import { createHash } from 'crypto'
-import { readFileSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
+import { lstatSync, readFileSync, rmSync } from 'fs'
 import { join } from 'path'
-import { contextOutput, readHookInput } from './lib/hook-io.js'
+import {
+  contextOutput,
+  ensureStateDir,
+  readHookInput,
+  readRegularFile,
+  sha256,
+  writeFileAtomic,
+} from './lib/hook-io.js'
 
 const AUDITED_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx']
 const EXCLUDED_MARKERS = ['.test.', '.spec.']
 const NEEDLE = 'console' + '.log('
-
-function sha256(text) {
-  return createHash('sha256').update(text).digest('hex')
-}
+// Stop 훅은 매 턴 동기로 돈다. 큰 생성 파일·대량의 추적 안 된 파일로 턴 종료가 늦어지지 않게 상한을 둔다.
+export const MAX_FILES = 200
+export const MAX_FILE_BYTES = 1024 * 1024
 
 // git을 셸 없이 실행하고 stderr는 버린다. 실패하면 예외를 던진다.
 function git(cwd, args) {
@@ -58,39 +62,45 @@ function listTargets(top) {
   return [...new Set([...changed, ...untracked])].filter(isAudited).sort()
 }
 
-function findViolations(top, files) {
-  return files.flatMap(file => {
-    let content
-    try {
-      content = readFileSync(join(top, file), 'utf-8')
-    } catch {
-      return [] // 삭제된 파일 등 읽기 실패는 건너뛴다
-    }
-    return content
-      .split(/\r?\n/)
-      .flatMap((line, index) => (line.includes(NEEDLE) ? [`${file}:${index + 1}`] : []))
-  })
-}
-
-function formatMessage(violations) {
-  return [
-    '[console.log audit] console.log remains at:',
-    ...violations.map(v => `  ${v}`),
-    'Remove them or replace them with a proper logger before committing.',
-  ].join('\n')
-}
-
-function readState(path) {
+/** 일반 파일이고 MAX_FILE_BYTES 이하일 때만 내용을 읽는다(symlink·FIFO·큰 파일·삭제된 파일은 null). */
+function readAuditable(path) {
   try {
+    const stat = lstatSync(path)
+    if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return null
     return readFileSync(path, 'utf-8')
   } catch {
     return null
   }
 }
 
-/** 위반 목록이 마지막으로 알린 목록과 다르면 상태를 갱신하고 true. 목록이 비면 상태를 지운다. */
+function findViolations(top, files) {
+  return files.flatMap(file => {
+    const content = readAuditable(join(top, file))
+    if (content === null) return []
+    return content
+      .split(/\r?\n/)
+      .flatMap((line, index) => (line.includes(NEEDLE) ? [`${file}:${index + 1}`] : []))
+  })
+}
+
+function formatMessage(violations, skipped) {
+  return [
+    '[console.log audit] console.log remains at:',
+    // 출력은 2,000자에서 잘리므로 건너뛴 수 안내를 목록 앞에 둔다
+    ...(skipped > 0 ? [`(${skipped} more files were not audited: over the ${MAX_FILES}-file limit)`] : []),
+    ...violations.map(v => `  ${v}`),
+    'Remove them or replace them with a proper logger before committing.',
+  ].join('\n')
+}
+
+/**
+ * 위반 목록이 마지막으로 알린 목록과 다르면 상태를 갱신하고 true. 목록이 비면 상태를 지운다.
+ * 상태는 사용자 전용 디렉토리에 둔다. 디렉토리를 쓸 수 없으면 알리지 않는다(매 턴 같은 알림 방지).
+ */
 function shouldNotify(sessionId, violations) {
-  const statePath = join(tmpdir(), `harness-console-audit-${sha256(sessionId)}`)
+  const stateDir = ensureStateDir()
+  if (stateDir === null) return false
+  const statePath = join(stateDir, `harness-console-audit-${sha256(sessionId)}`)
   if (violations.length === 0) {
     try {
       rmSync(statePath, { force: true })
@@ -100,9 +110,9 @@ function shouldNotify(sessionId, violations) {
     return false
   }
   const hash = sha256(JSON.stringify(violations))
-  if (readState(statePath) === hash) return false
+  if (readRegularFile(statePath) === hash) return false
   try {
-    writeFileSync(statePath, hash, 'utf-8')
+    writeFileAtomic(statePath, hash)
   } catch {
     // 상태 저장 실패: 이번 알림은 낸다(다음 턴에 다시 알릴 수 있음)
   }
@@ -129,9 +139,11 @@ async function main() {
   const top = resolveRepoTop(cwd)
   if (top === null) process.exit(0)
 
-  const violations = findViolations(top, listTargets(top))
+  const targets = listTargets(top)
+  const violations = findViolations(top, targets.slice(0, MAX_FILES))
   if (shouldNotify(sessionId, violations)) {
-    process.stdout.write(contextOutput('Stop', formatMessage(violations)))
+    const skipped = Math.max(0, targets.length - MAX_FILES)
+    process.stdout.write(contextOutput('Stop', formatMessage(violations, skipped)))
   }
   process.exit(0) // 알림만 하고 세션 종료를 막지 않음
 }

@@ -8,7 +8,7 @@
 
 import { appendFileSync, mkdirSync, existsSync, readFileSync } from 'fs'
 import { join } from 'path'
-import { readHookInput, resolveProjectRoot } from './lib/hook-io.js'
+import { nonEmptyString, readHookInput, resolveProjectRoot } from './lib/hook-io.js'
 
 function getToday() {
   return new Date().toISOString().slice(0, 10) // YYYY-MM-DD
@@ -27,13 +27,9 @@ function getCurrentTopic(root) {
   }
 }
 
-function stringOrNull(value) {
-  return typeof value === 'string' && value !== '' ? value : null
-}
-
 function buildEntry(input, root) {
-  const filePath = stringOrNull(input.tool_input?.file_path)
-  const session = stringOrNull(input.session_id)
+  const filePath = nonEmptyString(input.tool_input?.file_path)
+  const session = nonEmptyString(input.session_id)
   const topic = getCurrentTopic(root)
   return {
     ts: new Date().toISOString(),
@@ -66,4 +62,4 @@ async function main() {
   process.exit(0)
 }
 
-main()
+main().catch(() => process.exit(0))

@@ -585,6 +585,7 @@ function main() {
 }
 
 // 직접 실행될 때만 main()을 호출한다 (테스트의 import 시 실행 방지).
+// 같은 가드가 .claude/scripts/hooks/lib/hook-io.js(isEntryPoint)와 .harness/scripts/validate-path.js 에도 있다 — 함께 수정한다.
 function isEntryPoint() {
   if (!process.argv[1]) return false;
   const self = fileURLToPath(import.meta.url);

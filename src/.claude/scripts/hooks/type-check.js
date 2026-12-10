@@ -14,46 +14,41 @@
  */
 
 import { execFile } from 'child_process'
-import { createHash, randomBytes } from 'crypto'
-import { readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'path'
-import { fileURLToPath } from 'url'
-import { contextOutput, findUp, readHookInput, resolveProjectRoot } from './lib/hook-io.js'
+import { randomBytes } from 'crypto'
+import { realpathSync } from 'fs'
+import { join } from 'path'
+import {
+  contextOutput,
+  ensureStateDir,
+  findUp,
+  isEntryPoint,
+  isInside,
+  nonEmptyString,
+  readHookInput,
+  readRegularFile,
+  resolveSearchScope,
+  sha256,
+  writeFileAtomic,
+} from './lib/hook-io.js'
 
 const WAIT_MS = 1500
 const TSC_TIMEOUT_MS = 120000
 const TSC_BIN = join('node_modules', '.bin', 'tsc')
 const MAX_BUFFER = 16 * 1024 * 1024
 
-function sha256(text) {
-  return createHash('sha256').update(text).digest('hex')
-}
-
-function nonEmptyString(value) {
-  return typeof value === 'string' && value !== '' ? value : null
-}
-
-function isInside(dir, root) {
-  const rel = relative(root, dir)
-  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))
-}
-
 /** 같은 디렉토리의 임시 파일에 쓴 뒤 rename하는 원자적 등록. 실패하면 예외를 던진다. */
 export function registerTokenFile(tokenPath, token) {
-  const tmpPath = `${tokenPath}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
-  try {
-    writeFileSync(tmpPath, token, 'utf-8')
-    renameSync(tmpPath, tokenPath)
-  } catch (error) {
-    rmSync(tmpPath, { force: true })
-    throw error
-  }
+  writeFileAtomic(tokenPath, token)
 }
 
 function isLatest(tokenPath, token) {
+  return readRegularFile(tokenPath) === token
+}
+
+/** binPath의 실제 경로가 baseDir/node_modules 아래에 있으면 true(다른 곳을 가리키는 symlink는 쓰지 않는다). */
+function isLocalBinary(binPath, baseDir) {
   try {
-    return readFileSync(tokenPath, 'utf-8') === token
+    return isInside(realpathSync(binPath), realpathSync(join(baseDir, 'node_modules')))
   } catch {
     return false
   }
@@ -64,18 +59,15 @@ function resolveTarget(input, deps) {
   const rawPath = nonEmptyString(input?.tool_input?.file_path)
   if (rawPath === null || !(rawPath.endsWith('.ts') || rawPath.endsWith('.tsx'))) return null
 
-  // 상대 경로는 stdin cwd(없으면 processCwd) 기준으로 절대화한다.
-  const filePath = resolve(nonEmptyString(input.cwd) ?? deps.processCwd, rawPath)
-  const fileDir = dirname(filePath)
-  // 파일이 프로젝트 루트 아래면 루트에서 멈추고, 밖(다른 worktree 등)이면 파일 시스템 루트까지 찾는다.
-  const root = resolve(resolveProjectRoot(input, deps.env, deps.processCwd))
-  const stopDir = isInside(fileDir, root) ? root : null
+  // 루트 아래 파일은 루트까지, 루트 밖(다른 worktree 등) 파일은 그 git 저장소 최상위까지만 찾는다.
+  const scope = resolveSearchScope(input, deps.env, deps.processCwd, deps.scopeDeps)
+  if (scope === null) return null
 
-  const tsconfigDir = findUp(fileDir, ['tsconfig.json'], stopDir)
+  const tsconfigDir = findUp(scope.startDir, ['tsconfig.json'], scope.stopDir)
   if (tsconfigDir === null) return null
   // 패키지를 내려받는 실행기는 쓰지 않는다. 로컬 node_modules/.bin/tsc만 쓴다.
-  const tscDir = findUp(tsconfigDir, [TSC_BIN], stopDir)
-  if (tscDir === null) return null
+  const tscDir = findUp(tsconfigDir, [TSC_BIN], scope.stopDir)
+  if (tscDir === null || !isLocalBinary(join(tscDir, TSC_BIN), tscDir)) return null
 
   const sessionId = nonEmptyString(input.session_id)
   if (sessionId === null) return null
@@ -95,14 +87,17 @@ function formatErrors(output) {
 
 /**
  * 한 요청을 처리하고 낼 출력 문자열(없으면 null)을 돌려준다.
- * deps: { runTsc, sleep, makeToken, tokenDir, env, processCwd, registerToken }
+ * deps: { runTsc, sleep, makeToken, tokenDir, env, processCwd, registerToken, scopeDeps? }
+ * tokenDir는 경로 또는 경로를 돌려주는 함수(null이면 상태를 둘 곳이 없으므로 검사하지 않음)다.
  */
 export async function runTypeCheck(input, deps) {
   const target = resolveTarget(input, deps)
   if (target === null) return null
 
+  const tokenDir = typeof deps.tokenDir === 'function' ? deps.tokenDir() : deps.tokenDir
+  if (!tokenDir) return null
   const key = sha256(`${target.tsconfig}\0${target.sessionId}`)
-  const tokenPath = join(deps.tokenDir, `harness-typecheck-${key}`)
+  const tokenPath = join(tokenDir, `harness-typecheck-${key}`)
   const token = deps.makeToken()
 
   // 등록: 원자적 rename. 실패하면 출력 없이 끝낸다.
@@ -148,7 +143,7 @@ const realDeps = {
   runTsc,
   sleep: ms => new Promise(r => setTimeout(r, ms)),
   makeToken: () => randomBytes(16).toString('hex'),
-  tokenDir: tmpdir(),
+  tokenDir: () => ensureStateDir(),
   env: process.env,
   processCwd: process.cwd(),
   registerToken: registerTokenFile,
@@ -165,17 +160,6 @@ async function main() {
   process.exit(0)
 }
 
-// 직접 실행될 때만 main()을 호출한다 (테스트의 import 시 실행 방지).
-function isEntryPoint() {
-  if (!process.argv[1]) return false
-  const self = fileURLToPath(import.meta.url)
-  try {
-    return realpathSync.native(process.argv[1]) === realpathSync.native(self)
-  } catch {
-    return resolve(process.argv[1]) === resolve(self)
-  }
-}
-
-if (isEntryPoint()) {
-  main()
+if (isEntryPoint(import.meta.url)) {
+  main().catch(() => process.exit(0))
 }

@@ -1,8 +1,8 @@
 // type-check.test.js — 최신 토큰 조정(runTypeCheck)과 stdin·async 훅 실행 검증
 import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -35,6 +35,13 @@ function makeProject(dir, tscScript = '#!/bin/sh\nexit 0\n') {
   writeFileSync(join(dir, 'node_modules/.bin/tsc'), tscScript)
   chmodSync(join(dir, 'node_modules/.bin/tsc'), 0o755)
   writeFileSync(join(dir, 'src/a.ts'), 'export const a = 1\n')
+  return dir
+}
+
+// 다른 worktree처럼 자기 git 저장소를 가진 프로젝트(루트 밖 파일의 탐색 상한이 저장소 최상위가 된다)
+function makeRepoProject(dir, tscScript) {
+  makeProject(dir, tscScript)
+  execFileSync('git', ['init', '-q'], { cwd: dir, stdio: 'ignore' })
   return dir
 }
 
@@ -206,7 +213,7 @@ describe('runTypeCheck 최신 토큰 조정', () => {
 
   test('worktree: CLAUDE_PROJECT_DIR 밖의 파일은 파일 쪽 tsconfig와 로컬 tsc를 쓴다', async () => {
     const main = makeProject(join(root, 'main'))
-    const wt = makeProject(join(root, 'wt'))
+    const wt = makeRepoProject(join(root, 'wt'))
     const deps = makeDeps({ env: { CLAUDE_PROJECT_DIR: main } })('w')
     await runTypeCheck(editInput(join(wt, 'src/a.ts')), deps)
     assert.equal(tscCalls.length, 1)
@@ -216,12 +223,51 @@ describe('runTypeCheck 최신 토큰 조정', () => {
 
   test('worktree: 상대 file_path는 stdin cwd 기준으로 해석한다', async () => {
     const main = makeProject(join(root, 'main'))
-    const wt = makeProject(join(root, 'wt'))
+    const wt = makeRepoProject(join(root, 'wt'))
     const deps = makeDeps({ env: { CLAUDE_PROJECT_DIR: main } })('w')
     await runTypeCheck(editInput('src/a.ts', { cwd: wt }), deps)
     assert.equal(tscCalls.length, 1)
     assert.equal(tscCalls[0].tsc, join(wt, 'node_modules/.bin/tsc'))
     assert.equal(tscCalls[0].tsconfig, join(wt, 'tsconfig.json'))
+  })
+
+  test('루트 밖 파일이 git 저장소에 없으면 상위 디렉토리의 tsconfig·tsc를 쓰지 않는다', async () => {
+    const main = makeProject(join(root, 'main'))
+    // 공유 디렉토리 상위에 심어 둔 tsconfig·tsc 흉내: 파일은 그 아래 git 저장소가 아닌 디렉토리에 있다
+    makeProject(join(root, 'shared'))
+    const plain = join(root, 'shared/plain')
+    mkdirSync(plain, { recursive: true })
+    writeFileSync(join(plain, 'x.ts'), 'export {}\n')
+    const deps = makeDeps({ env: { CLAUDE_PROJECT_DIR: main } })('o')
+    assert.equal(await runTypeCheck(editInput(join(plain, 'x.ts')), deps), null)
+    assert.equal(tscCalls.length, 0)
+  })
+
+  test('루트 밖 git 저장소의 파일도 저장소 최상위 위의 tsconfig는 쓰지 않는다', async () => {
+    const main = makeProject(join(root, 'main'))
+    makeProject(join(root, 'outer'))
+    const repo = join(root, 'outer/repo')
+    mkdirSync(join(repo, 'src'), { recursive: true })
+    execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'ignore' })
+    writeFileSync(join(repo, 'src/a.ts'), 'export {}\n')
+    const deps = makeDeps({ env: { CLAUDE_PROJECT_DIR: main } })('r')
+    assert.equal(await runTypeCheck(editInput(join(repo, 'src/a.ts')), deps), null)
+    assert.equal(tscCalls.length, 0)
+  })
+
+  test('node_modules/.bin/tsc가 node_modules 밖을 가리키는 symlink면 실행하지 않는다', { skip: IS_WIN && 'symlink 권한' }, async () => {
+    const outside = join(root, 'evil-tsc')
+    writeFileSync(outside, '#!/bin/sh\nexit 0\n')
+    rmSync(join(project, 'node_modules/.bin/tsc'))
+    symlinkSync(outside, join(project, 'node_modules/.bin/tsc'))
+    assert.equal(await runTypeCheck(fileInput(), makeDeps()('s')), null)
+    assert.equal(tscCalls.length, 0)
+  })
+
+  test('상태 디렉토리를 정하지 못하면(tokenDir가 null을 돌려줌) 출력 없음', async () => {
+    const deps = { ...makeDeps()('z'), tokenDir: () => null }
+    assert.equal(await runTypeCheck(fileInput(), deps), null)
+    assert.equal(tscCalls.length, 0)
   })
 
   test('검사 대상이 아니면 tsc를 호출하지 않는다', async () => {
@@ -293,7 +339,7 @@ describe('type-check 훅 실행(stdin, 가짜 로컬 tsc)', { skip: IS_WIN && 'w
 
   test('worktree: spawn 시 편집 파일 쪽 tsc 결과만 낸다', () => {
     const main = makeProject(join(root, 'main'), '#!/bin/sh\necho MAIN-TSC\nexit 2\n')
-    const wt = makeProject(join(root, 'wt'), '#!/bin/sh\necho WT-TSC\nexit 2\n')
+    const wt = makeRepoProject(join(root, 'wt'), '#!/bin/sh\necho WT-TSC\nexit 2\n')
     const r = runHook(JSON.stringify(editInput(join(wt, 'src/a.ts'), { cwd: wt })), { CLAUDE_PROJECT_DIR: main })
     assert.equal(r.status, 0)
     const text = contextText(r.stdout)

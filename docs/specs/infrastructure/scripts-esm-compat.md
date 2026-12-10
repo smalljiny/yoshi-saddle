@@ -76,7 +76,7 @@ Node가 `.js` 파일의 module system을 결정하는 순서:
 
 ### 함수를 export하는 CLI 스크립트
 
-`harness-audit.js`는 CLI 진입점이면서 테스트용으로 `getChecks`·`score`를 ESM `export`로 내보낸다. CommonJS의 `require.main === module` 가드 대신 `isEntryPoint()`가 `process.argv[1]`과 모듈 경로를 realpath로 비교해 직접 실행일 때만 CLI를 실행한다(realpath 실패 시 `path.resolve` 비교). 훅 스크립트(`prettier-format.js`, `type-check.js`, `git-push-review.js`)도 같은 가드를 쓴다. `parseArgs`는 내보내지 않는다.
+`harness-audit.js`는 CLI 진입점이면서 테스트용으로 `getChecks`·`score`를 ESM `export`로 내보낸다. CommonJS의 `require.main === module` 가드 대신 `isEntryPoint()`가 `process.argv[1]`과 모듈 경로를 realpath로 비교해 직접 실행일 때만 CLI를 실행한다(realpath 실패 시 `path.resolve` 비교). 훅 스크립트는 같은 판정을 `lib/hook-io.js`의 `isEntryPoint(import.meta.url)`로 함께 쓴다(`.harness/scripts/validate-path.js`는 디렉토리가 달라 자기 사본을 둔다). `parseArgs`는 내보내지 않는다.
 
 ### 외부 adopter 프로젝트의 custom CJS 스크립트
 
