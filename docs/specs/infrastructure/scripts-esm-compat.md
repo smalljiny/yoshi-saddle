@@ -74,9 +74,9 @@ Node가 `.js` 파일의 module system을 결정하는 순서:
 
 이 컨벤션은 `.harness/scripts/`와 `.claude/scripts/` 두 디렉토리 **하위 전체 `.js` 파일**에 적용된다. 신규 스크립트를 두 디렉토리 아래에 추가할 때는 ESM으로 작성한다 — CommonJS는 사용하지 않는다.
 
-### export 제거된 스크립트
+### 함수를 export하는 CLI 스크립트
 
-`harness-audit.js`는 CLI 단일 진입점이므로 `module.exports`와 `require.main === module` 가드가 모두 제거됐다. 향후 다른 Node 모듈에서 `score`·`getChecks`·`parseArgs`를 사용해야 하는 경우, `export` 구문을 추가하는 별도 변경이 필요하다.
+`harness-audit.js`는 CLI 진입점이면서 테스트용으로 `getChecks`·`score`를 ESM `export`로 내보낸다. CommonJS의 `require.main === module` 가드 대신 `isEntryPoint()`가 `process.argv[1]`과 모듈 경로를 realpath로 비교해 직접 실행일 때만 CLI를 실행한다(realpath 실패 시 `path.resolve` 비교). 훅 스크립트(`prettier-format.js`, `type-check.js`, `git-push-review.js`)도 같은 가드를 쓴다. `parseArgs`는 내보내지 않는다.
 
 ### 외부 adopter 프로젝트의 custom CJS 스크립트
 
