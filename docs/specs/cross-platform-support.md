@@ -20,7 +20,8 @@
 | `scripts/deploy-harness.sh` | rsync가 없으면 cp 대체 경로 (임시 stage에서 제외 → 대상에 `cp -af`). manifest helper를 `src/.harness/scripts/`에서 읽음 | rsync 경로 그대로 |
 | `src/.harness/scripts/deploy-manifest.js` | 매니페스트 경로를 항상 `/`로 기록·정규화 | 동일 (원래 `/`) |
 | `src/.harness/scripts/validate-path.js` | repo 루트를 realpath로 정규화한 뒤 포함 검사 | 동일 (symlink 루트도 정규화) |
-| `src/.claude/scripts/hooks/prettier-format.js` | `node <npx-cli.js> --no -- prettier --write <file>` — 셸 없이 실행. cwd는 Prettier 설정이 있는 디렉토리 | `npx --no -- prettier --write <file>`, cwd는 같음 |
+| `src/.claude/scripts/hooks/prettier-format.js` | `node <탐색 범위 안 node_modules/prettier의 bin JS> --write <file>` — 셸·npx 없이 실행. cwd는 Prettier 설정이 있는 디렉토리 | 동일 |
+| `src/.claude/scripts/hooks/type-check.js` | `.bin/tsc`는 sh 스크립트라 `node <node_modules/typescript의 bin JS> --noEmit -p <tsconfig>`로 실행 | `node_modules/.bin/tsc --noEmit -p <tsconfig>`를 셸 없이 실행 |
 | `src/.claude/scripts/hooks/console-log-audit.js` | `execFileSync('git', …)` + stdio로 stderr 무시. 저장소는 stdin `cwd`에서 `git rev-parse --show-toplevel`로 정함 | 동일 |
 | `src/.claude/scripts/status-line.sh` | jq가 없으면 실제로 실행되는 Python(`python3` → `python`)을 고름 | 동일 |
 | 루트 `.gitattributes` | `*.sh text eol=lf` — `core.autocrlf=true`에서도 LF 체크아웃 | 동일 |
@@ -38,7 +39,8 @@
 
 ### 훅
 
-- **prettier-format**: Windows의 `npx`는 `npx.cmd`라 셸 없이 spawn하면 실패하고, 셸을 켜면 파일명 인젝션 위험이 있다. 그래서 `process.execPath`로 `<node 설치 경로>/node_modules/npm/bin/npx-cli.js`를 직접 실행한다(없으면 조용히 건너뜀). 두 플랫폼 모두 `--no --`를 붙여 로컬에 prettier가 없으면 내려받지 않고 실패하며, 그 실패는 무시한다. 파일 경로는 args 원소 하나로 넘기고, `-`로 시작하는 경로는 prettier 옵션 주입이 되므로 포맷하지 않는다. npm이 `prettier.cmd`를 cmd.exe로 실행할 때의 인자 안전성은 npm의 cmd 이스케이프에 의존한다(`&`·`;`·`$`·`%PATH%`·`^`·`!`·괄호가 든 파일명을 통합 테스트로 확인).
+- **prettier-format**: 모든 플랫폼에서 `process.execPath`로 prettier 패키지의 bin JS 파일(`node_modules/prettier/package.json`의 `bin`)을 직접 실행한다. Windows의 `npx`·`prettier.cmd`는 셸 없이 spawn하면 실패하고 셸을 켜면 파일명 인젝션 위험이 있으며, `npx`는 탐색 범위 위의 `node_modules/.bin`까지 올라가 실행 파일을 고르기 때문이다. 패키지는 설정 디렉토리부터 탐색 상한(프로젝트 루트 또는 git 저장소 최상위)까지만 찾고, bin 파일의 실제 경로가 그 `node_modules` 안일 때만 쓴다. 없으면 조용히 건너뛴다. 파일 경로는 args 원소 하나로 넘기고, `-`로 시작하는 경로는 prettier 옵션 주입이 되므로 포맷하지 않는다(`&`·`;`·`$`·`%PATH%`·`^`·`!`·괄호가 든 파일명을 통합 테스트로 확인).
+- **type-check**: Windows의 `node_modules/.bin/tsc`는 sh 스크립트라 셸 없이 실행할 수 없다. 그래서 `node_modules/typescript/package.json`의 `bin.tsc`를 `process.execPath`로 실행한다(실제 경로가 `node_modules` 안일 때만). 다른 플랫폼은 `.bin/tsc`를 그대로 실행한다.
 - **console-log-audit (Stop)**: cmd.exe는 `2>/dev/null`을 해석하지 못하므로 git을 셸 없이 실행하고 stderr는 stdio로 버린다. git 오류(HEAD 없음 등)는 빈 목록 + exit 0.
 - **cwd**: 훅은 `PWD`를 쓰지 않는다. Git Bash의 `PWD`는 POSIX 형식(`/c/...`)일 수 있기 때문이다. 프로젝트 루트는 `lib/hook-io.js`의 `resolveProjectRoot`가 `CLAUDE_PROJECT_DIR` → stdin `cwd` → `process.cwd()` 순서로 정한다(상세는 [`hook-command-paths.md`](hook-command-paths.md)).
 - **진입점 판정**: 테스트용으로 함수를 export하는 스크립트(훅 스크립트는 `lib/hook-io.js`의 `isEntryPoint`를 공용으로 쓰고, `harness-audit.js`·`validate-path.js`는 각자 사본을 둔다)는 `argv[1]`과 모듈 경로를 realpath로 비교해 직접 실행 여부를 판정한다(실패 시 `path.resolve` 비교). symlink·junction 경유 실행에서도 `main()`이 돈다.

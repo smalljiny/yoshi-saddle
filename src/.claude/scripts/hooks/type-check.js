@@ -15,17 +15,17 @@
 
 import { execFile } from 'child_process'
 import { randomBytes } from 'crypto'
-import { realpathSync } from 'fs'
 import { join } from 'path'
 import {
   contextOutput,
   ensureStateDir,
   findUp,
   isEntryPoint,
-  isInside,
+  isLocalBinary,
   nonEmptyString,
   readHookInput,
   readRegularFile,
+  resolvePackageBin,
   resolveSearchScope,
   sha256,
   writeFileAtomic,
@@ -45,13 +45,20 @@ function isLatest(tokenPath, token) {
   return readRegularFile(tokenPath) === token
 }
 
-/** binPath의 실제 경로가 baseDir/node_modules 아래에 있으면 true(다른 곳을 가리키는 symlink는 쓰지 않는다). */
-function isLocalBinary(binPath, baseDir) {
-  try {
-    return isInside(realpathSync(binPath), realpathSync(join(baseDir, 'node_modules')))
-  } catch {
-    return false
+/**
+ * 로컬 tsc 실행 방법을 찾는다. 없으면 null.
+ * - win32 외: node_modules/.bin/tsc (실제 경로가 node_modules 안일 때만)
+ * - win32: .bin/tsc는 sh 스크립트라 셸 없이 실행할 수 없으므로 node로 typescript의 bin JS 파일을 실행한다.
+ */
+function findLocalTsc(tsconfigDir, stopDir, platform) {
+  if (platform === 'win32') {
+    const baseDir = findUp(tsconfigDir, [join('node_modules', 'typescript', 'package.json')], stopDir)
+    const binPath = baseDir === null ? null : resolvePackageBin(baseDir, 'typescript', 'tsc')
+    return binPath === null ? null : { tsc: binPath, viaNode: true }
   }
+  const tscDir = findUp(tsconfigDir, [TSC_BIN], stopDir)
+  if (tscDir === null || !isLocalBinary(join(tscDir, TSC_BIN), tscDir)) return null
+  return { tsc: join(tscDir, TSC_BIN), viaNode: false }
 }
 
 /** 검사 대상(파일·tsconfig·로컬 tsc·세션)을 정한다. 대상이 아니면 null. */
@@ -65,16 +72,17 @@ function resolveTarget(input, deps) {
 
   const tsconfigDir = findUp(scope.startDir, ['tsconfig.json'], scope.stopDir)
   if (tsconfigDir === null) return null
-  // 패키지를 내려받는 실행기는 쓰지 않는다. 로컬 node_modules/.bin/tsc만 쓴다.
-  const tscDir = findUp(tsconfigDir, [TSC_BIN], scope.stopDir)
-  if (tscDir === null || !isLocalBinary(join(tscDir, TSC_BIN), tscDir)) return null
+  // 패키지를 내려받는 실행기는 쓰지 않는다. 탐색 범위 안의 로컬 tsc만 쓴다.
+  const local = findLocalTsc(tsconfigDir, scope.stopDir, deps.platform ?? process.platform)
+  if (local === null) return null
 
   const sessionId = nonEmptyString(input.session_id)
   if (sessionId === null) return null
 
   return {
     tsconfig: join(tsconfigDir, 'tsconfig.json'),
-    tsc: join(tscDir, TSC_BIN),
+    tsc: local.tsc,
+    viaNode: local.viaNode,
     cwd: tsconfigDir,
     sessionId,
   }
@@ -87,7 +95,7 @@ function formatErrors(output) {
 
 /**
  * 한 요청을 처리하고 낼 출력 문자열(없으면 null)을 돌려준다.
- * deps: { runTsc, sleep, makeToken, tokenDir, env, processCwd, registerToken, scopeDeps? }
+ * deps: { runTsc, sleep, makeToken, tokenDir, env, processCwd, registerToken, scopeDeps?, platform? }
  * tokenDir는 경로 또는 경로를 돌려주는 함수(null이면 상태를 둘 곳이 없으므로 검사하지 않음)다.
  */
 export async function runTypeCheck(input, deps) {
@@ -111,7 +119,7 @@ export async function runTypeCheck(input, deps) {
   await deps.sleep(WAIT_MS)
   if (!isLatest(tokenPath, token)) return null
 
-  const result = await deps.runTsc({ tsc: target.tsc, tsconfig: target.tsconfig, cwd: target.cwd })
+  const result = await deps.runTsc({ tsc: target.tsc, viaNode: target.viaNode, tsconfig: target.tsconfig, cwd: target.cwd })
   if (result.timedOut) return null
 
   // 보고: tsc가 끝난 뒤에도 최신일 때만, 오류가 있을 때만 낸다.
@@ -120,12 +128,13 @@ export async function runTypeCheck(input, deps) {
   return contextOutput('PostToolUse', formatErrors(result.output))
 }
 
-/** tsc --noEmit -p <tsconfig>를 셸 없이 실행한다. 상한을 넘기면 SIGKILL로 끝내고 timedOut. */
-function runTsc({ tsc, tsconfig, cwd }) {
+/** tsc --noEmit -p <tsconfig>를 셸 없이 실행한다(viaNode면 node로 tsc JS 파일 실행). 상한을 넘기면 SIGKILL로 끝내고 timedOut. */
+function runTsc({ tsc, viaNode, tsconfig, cwd }) {
+  const args = ['--noEmit', '-p', tsconfig]
   return new Promise(resolvePromise => {
     execFile(
-      tsc,
-      ['--noEmit', '-p', tsconfig],
+      viaNode ? process.execPath : tsc,
+      viaNode ? [tsc, ...args] : args,
       { cwd, encoding: 'utf-8', timeout: TSC_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: MAX_BUFFER },
       (error, stdout, stderr) => {
         const output = `${stdout ?? ''}${stderr ?? ''}`

@@ -15,7 +15,7 @@ import {
   statSync,
   symlinkSync,
 } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 
@@ -198,7 +198,7 @@ describe('contextOutput / systemMessageOutput', () => {
   })
 })
 
-describe('isInside', () => {
+describe('isInside', { skip: IS_WIN && 'POSIX 경로 리터럴' }, () => {
   test('자기 자신과 하위는 true, 형제·상위·이름이 겹치는 형제는 false', () => {
     assert.equal(isInside('/a/b', '/a/b'), true)
     assert.equal(isInside('/a/b/c', '/a/b'), true)
@@ -209,32 +209,35 @@ describe('isInside', () => {
 })
 
 describe('resolveSearchScope', () => {
-  const edit = (filePath, extra = {}) => ({ cwd: '/work/root', tool_input: { file_path: filePath }, ...extra })
+  // 기대값은 플랫폼 경로로 만든다(win32의 path.resolve는 드라이브 문자와 \\를 쓴다)
+  const p = posixPath => resolve(posixPath)
+  const edit = (filePath, extra = {}) => ({ cwd: p('/work/root'), tool_input: { file_path: filePath }, ...extra })
+  const env = { CLAUDE_PROJECT_DIR: p('/work/root') }
   const noGit = { gitToplevel: () => null }
 
   test('루트 아래 파일은 파일 디렉토리부터 루트까지', () => {
-    const scope = resolveSearchScope(edit('/work/root/src/a.ts'), { CLAUDE_PROJECT_DIR: '/work/root' }, '/', noGit)
-    assert.deepEqual(scope, { filePath: '/work/root/src/a.ts', startDir: '/work/root/src', stopDir: '/work/root' })
+    const scope = resolveSearchScope(edit(p('/work/root/src/a.ts')), env, p('/'), noGit)
+    assert.deepEqual(scope, { filePath: p('/work/root/src/a.ts'), startDir: p('/work/root/src'), stopDir: p('/work/root') })
   })
 
   test('상대 file_path는 stdin cwd 기준으로 절대화한다', () => {
-    const scope = resolveSearchScope(edit('src/a.ts'), { CLAUDE_PROJECT_DIR: '/work/root' }, '/', noGit)
-    assert.equal(scope.filePath, '/work/root/src/a.ts')
+    const scope = resolveSearchScope(edit('src/a.ts'), env, p('/'), noGit)
+    assert.equal(scope.filePath, p('/work/root/src/a.ts'))
   })
 
   test('루트 밖 파일은 그 파일의 git 저장소 최상위까지', () => {
-    const gitToplevel = dir => (dir.startsWith('/work/wt') ? '/work/wt' : null)
-    const scope = resolveSearchScope(edit('/work/wt/src/a.ts'), { CLAUDE_PROJECT_DIR: '/work/root' }, '/', { gitToplevel })
-    assert.deepEqual(scope, { filePath: '/work/wt/src/a.ts', startDir: '/work/wt/src', stopDir: '/work/wt' })
+    const gitToplevel = dir => (isInside(dir, p('/work/wt')) ? p('/work/wt') : null)
+    const scope = resolveSearchScope(edit(p('/work/wt/src/a.ts')), env, p('/'), { gitToplevel })
+    assert.deepEqual(scope, { filePath: p('/work/wt/src/a.ts'), startDir: p('/work/wt/src'), stopDir: p('/work/wt') })
   })
 
   test('루트 밖 파일이 git 저장소에 없으면 null(공유 디렉토리 상위로 올라가지 않음)', () => {
-    assert.equal(resolveSearchScope(edit('/tmp/x/a.ts'), { CLAUDE_PROJECT_DIR: '/work/root' }, '/', noGit), null)
+    assert.equal(resolveSearchScope(edit(p('/tmp/x/a.ts')), env, p('/'), noGit), null)
   })
 
   test('file_path가 없으면 null', () => {
-    assert.equal(resolveSearchScope({ cwd: '/work/root' }, {}, '/', noGit), null)
-    assert.equal(resolveSearchScope(null, {}, '/', noGit), null)
+    assert.equal(resolveSearchScope({ cwd: p('/work/root') }, {}, p('/'), noGit), null)
+    assert.equal(resolveSearchScope(null, {}, p('/'), noGit), null)
   })
 
   test('실제 git 저장소: 루트 밖 파일의 최상위를 git으로 정한다', () => {

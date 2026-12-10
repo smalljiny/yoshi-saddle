@@ -1,5 +1,5 @@
 ---
-version: 25
+version: 26
 ---
 
 # 하네스 가이드
@@ -104,7 +104,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 |--------|-----|------|
 | 세션 시작 | SessionStart | dev-context.json 로드, 이전 컨텍스트 복원 |
 | `.ts`·`.tsx` 파일 편집 후 (`Edit\|Write`) | PostToolUse (async) | 프로젝트 타입 체크 (`tsconfig.json`과 로컬 `node_modules/.bin/tsc`가 있을 때만). 연속 편집은 마지막 요청 하나로 묶고, 오류가 있으면 다음 턴에 모델에 알림 |
-| JS/TS 파일(`.ts`·`.tsx`·`.js`·`.jsx`·`.mjs`·`.cjs`) 편집 후 (`Edit\|Write`) | PostToolUse | Prettier 포맷 (Prettier 설정 파일이 있을 때만) |
+| JS/TS 파일(`.ts`·`.tsx`·`.js`·`.jsx`·`.mjs`·`.cjs`) 편집 후 (`Edit\|Write`) | PostToolUse | Prettier 포맷 (Prettier 설정 파일과 로컬 `node_modules/prettier`가 있을 때만) |
 | 모든 도구 사용 후 | PostToolUse (async) | 세션 로그 기록 (sessions/<date>.jsonl) |
 | `git push` 전 (Bash) | PreToolUse | 체크리스트를 사용자에게만 표시 (모델 컨텍스트에는 넣지 않음) |
 | 턴 종료 | Stop | console.log 감사. 위반 목록이 바뀔 때만 모델에 알림 |

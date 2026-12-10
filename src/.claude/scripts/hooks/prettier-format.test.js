@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { buildPrettierInvocation, findPrettierConfigDir } from './prettier-format.js'
+import { buildPrettierInvocation, findPrettierBin, findPrettierConfigDir } from './prettier-format.js'
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), 'prettier-format.js')
 const META_NAME = 'a b&c;d$e.ts'
@@ -40,37 +40,53 @@ function runHook(cwd, input, env = {}) {
 }
 
 describe('buildPrettierInvocation', () => {
-  test('비-win32: npx --no -- prettier --write <file> (내려받지 않음)', () => {
-    const inv = buildPrettierInvocation({
-      platform: 'darwin', execPath: '/usr/local/bin/node', filePath: 'src/x.ts', exists: () => true,
-    })
-    assert.deepEqual(inv, { command: 'npx', args: ['--no', '--', 'prettier', '--write', 'src/x.ts'] })
-  })
-
-  test('win32: node 로 npx-cli.js 를 직접 실행', () => {
-    const execPath = 'C:\\Program Files\\nodejs\\node.exe'
-    const npxCli = join(dirname(execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js')
-    const inv = buildPrettierInvocation({
-      platform: 'win32', execPath, filePath: 'src\\x.ts', exists: p => p === npxCli,
-    })
-    assert.deepEqual(inv, { command: execPath, args: [npxCli, '--no', '--', 'prettier', '--write', 'src\\x.ts'] })
-  })
-
-  test('win32: npx-cli.js 가 없으면 null (조용히 건너뜀)', () => {
-    const inv = buildPrettierInvocation({
-      platform: 'win32', execPath: 'C:\\node\\node.exe', filePath: 'x.ts', exists: () => false,
-    })
-    assert.equal(inv, null)
+  test('node로 prettier bin JS 파일을 직접 실행한다(npx·셸 없음)', () => {
+    const inv = buildPrettierInvocation({ execPath: '/usr/local/bin/node', binPath: '/p/node_modules/prettier/bin.cjs', filePath: 'src/x.ts' })
+    assert.deepEqual(inv, { command: '/usr/local/bin/node', args: ['/p/node_modules/prettier/bin.cjs', '--write', 'src/x.ts'] })
   })
 
   test('셸 메타문자 파일명은 이어 붙지 않고 args 원소 하나로 전달', () => {
-    for (const platform of ['win32', 'darwin', 'linux']) {
-      const inv = buildPrettierInvocation({
-        platform, execPath: process.execPath, filePath: META_NAME, exists: () => true,
-      })
-      assert.equal(inv.args.at(-1), META_NAME)
-      assert.equal(inv.args.filter(a => a.includes(META_NAME)).length, 1)
-    }
+    const inv = buildPrettierInvocation({ execPath: process.execPath, binPath: '/b.cjs', filePath: META_NAME })
+    assert.equal(inv.args.at(-1), META_NAME)
+    assert.equal(inv.args.filter(a => a.includes(META_NAME)).length, 1)
+  })
+})
+
+describe('findPrettierBin', () => {
+  let root
+  afterEach(() => { if (root) rmSync(root, { recursive: true, force: true }) })
+
+  function fakePrettier(dir, bin = { prettier: 'bin/prettier.cjs' }) {
+    mkdirSync(join(dir, 'node_modules/prettier/bin'), { recursive: true })
+    writeFileSync(join(dir, 'node_modules/prettier/package.json'), JSON.stringify({ name: 'prettier', bin }))
+    writeFileSync(join(dir, 'node_modules/prettier/bin/prettier.cjs'), '')
+  }
+
+  test('설정 디렉토리부터 stopDir까지 node_modules/prettier의 bin 파일을 찾는다', () => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'prettier-bin-')))
+    mkdirSync(join(root, 'pkg'), { recursive: true })
+    fakePrettier(root)
+    assert.equal(findPrettierBin(join(root, 'pkg'), root), join(root, 'node_modules/prettier/bin/prettier.cjs'))
+  })
+
+  test('bin이 문자열이어도 찾는다', () => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'prettier-bin-')))
+    fakePrettier(root, 'bin/prettier.cjs')
+    assert.equal(findPrettierBin(root, root), join(root, 'node_modules/prettier/bin/prettier.cjs'))
+  })
+
+  test('stopDir 위의 node_modules/prettier는 쓰지 않는다', () => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'prettier-bin-')))
+    mkdirSync(join(root, 'repo'), { recursive: true })
+    fakePrettier(root)
+    assert.equal(findPrettierBin(join(root, 'repo'), join(root, 'repo')), null)
+  })
+
+  test('bin이 node_modules 밖을 가리키면 null', () => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'prettier-bin-')))
+    fakePrettier(root, { prettier: '../../../evil.cjs' })
+    writeFileSync(join(root, 'evil.cjs'), '')
+    assert.equal(findPrettierBin(root, root), null)
   })
 })
 
@@ -268,6 +284,45 @@ describe('hook integration (fake prettier)', () => {
     assert.equal(run.status, 0)
     assert.equal(run.stdout, '')
     assert.equal(existsSync(join(shared, 'prettier-args.json')), false)
+  })
+
+  test('탐색 범위(git 저장소 최상위) 위의 node_modules/prettier는 실행하지 않는다', (t) => {
+    if (skipReason) {
+      t.skip(skipReason)
+      return
+    }
+    // outer에 가짜 prettier가 설치돼 있고, 그 아래 git 저장소 repo에는 설정만 있다.
+    // npx처럼 위로 올라가 실행 파일을 고르면 repo에 인자 파일이 남는다.
+    const outer = join(base, 'outer')
+    const repo = join(outer, 'repo')
+    mkdirSync(repo, { recursive: true })
+    symlinkSync(join(project, 'node_modules'), join(outer, 'node_modules'), 'junction')
+    writeFileSync(join(repo, '.prettierrc'), '{}\n')
+    execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'ignore' })
+    const target = join(repo, 'x.ts')
+    writeFileSync(target, 'const x=1\n')
+    const mainRoot = join(base, 'main-root-2')
+    mkdirSync(mainRoot, { recursive: true })
+    const run = runHook(mainRoot, postToolUse(mainRoot, target), { CLAUDE_PROJECT_DIR: mainRoot })
+    assert.equal(run.status, 0)
+    assert.equal(existsSync(join(repo, 'prettier-args.json')), false)
+  })
+
+  test('프로젝트 루트 아래 파일도 루트 위의 node_modules/prettier는 실행하지 않는다', (t) => {
+    if (skipReason) {
+      t.skip(skipReason)
+      return
+    }
+    const outer = join(base, 'outer-root')
+    const proj = join(outer, 'proj')
+    mkdirSync(proj, { recursive: true })
+    symlinkSync(join(project, 'node_modules'), join(outer, 'node_modules'), 'junction')
+    writeFileSync(join(proj, '.prettierrc'), '{}\n')
+    const target = join(proj, 'x.ts')
+    writeFileSync(target, 'const x=1\n')
+    const run = runHook(proj, postToolUse(proj, target), { CLAUDE_PROJECT_DIR: proj })
+    assert.equal(run.status, 0)
+    assert.equal(existsSync(join(proj, 'prettier-args.json')), false)
   })
 
   test('prettier의 stdout·stderr는 훅 출력에 나오지 않는다', (t) => {

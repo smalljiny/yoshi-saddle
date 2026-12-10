@@ -264,6 +264,23 @@ describe('runTypeCheck 최신 토큰 조정', () => {
     assert.equal(tscCalls.length, 0)
   })
 
+  test('win32: .bin/tsc 대신 node로 typescript의 bin JS 파일을 실행한다', async () => {
+    mkdirSync(join(project, 'node_modules/typescript/bin'), { recursive: true })
+    writeFileSync(join(project, 'node_modules/typescript/package.json'), JSON.stringify({ name: 'typescript', bin: { tsc: './bin/tsc', tsserver: './bin/tsserver' } }))
+    writeFileSync(join(project, 'node_modules/typescript/bin/tsc'), '')
+    const deps = { ...makeDeps()('w32'), platform: 'win32' }
+    await runTypeCheck(fileInput(), deps)
+    assert.equal(tscCalls.length, 1)
+    assert.equal(tscCalls[0].tsc, join(project, 'node_modules/typescript/bin/tsc'))
+    assert.equal(tscCalls[0].viaNode, true)
+  })
+
+  test('win32: typescript 패키지가 없으면 tsc를 실행하지 않는다', async () => {
+    const deps = { ...makeDeps()('w32n'), platform: 'win32' }
+    assert.equal(await runTypeCheck(fileInput(), deps), null)
+    assert.equal(tscCalls.length, 0)
+  })
+
   test('상태 디렉토리를 정하지 못하면(tokenDir가 null을 돌려줌) 출력 없음', async () => {
     const deps = { ...makeDeps()('z'), tokenDir: () => null }
     assert.equal(await runTypeCheck(fileInput(), deps), null)

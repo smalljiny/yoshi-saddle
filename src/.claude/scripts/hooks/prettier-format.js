@@ -6,9 +6,8 @@
  */
 
 import { spawnSync } from 'child_process'
-import { existsSync } from 'fs'
-import { dirname, join } from 'path'
-import { findUp, isEntryPoint, readHookInput, resolveSearchScope } from './lib/hook-io.js'
+import { join } from 'path'
+import { findUp, isEntryPoint, readHookInput, resolvePackageBin, resolveSearchScope } from './lib/hook-io.js'
 
 const SUPPORTED_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']
 
@@ -33,27 +32,23 @@ export function findPrettierConfigDir(startDir, stopDir) {
   return findUp(startDir, PRETTIER_CONFIGS, stopDir)
 }
 
+/**
+ * 설정 디렉토리부터 stopDir까지 위로 node_modules/prettier를 찾아 그 bin JS 파일 경로를 돌려준다.
+ * 실제 경로가 그 node_modules 안일 때만 쓰고, 없으면 null(포맷하지 않음).
+ * npx는 쓰지 않는다: npx는 탐색 범위(stopDir) 위의 node_modules/.bin까지 올라가 실행 파일을 고르고,
+ * 로컬에 없으면 패키지를 내려받을 수 있다.
+ */
+export function findPrettierBin(configDir, stopDir) {
+  const baseDir = findUp(configDir, [join('node_modules', 'prettier', 'package.json')], stopDir)
+  return baseDir === null ? null : resolvePackageBin(baseDir, 'prettier', 'prettier')
+}
 
 /**
- * prettier 실행 방법을 만든다. 파일 경로는 항상 args 원소 하나로 전달되며 훅 자신의 spawn 은
- * 셸을 거치지 않는다.
- * - `--no`: 로컬에 prettier가 없으면 레지스트리에서 내려받지 않고 실패한다(동기 훅이 편집마다
- *   패키지를 받아 실행하지 않도록). 실패는 조용히 무시된다.
- * - win32 외: `npx --no -- prettier --write <file>`
- * - win32: npx 는 npx.cmd 라 셸 없이 spawn 하면 EINVAL/ENOENT 이고, 셸을 켜면 파일명
- *   인젝션 위험이 있다. node 로 npx-cli.js 를 직접 실행한다. 없으면 null (조용히 건너뜀).
- *   이후 npm exec 가 prettier.cmd 를 cmd.exe 로 실행할 때의 인자 안전성은 npm 의 cmd
- *   이스케이프(@npmcli/promise-spawn)에 의존한다 (통합 테스트로 메타문자 파일명 확인).
+ * prettier 실행 방법: node로 prettier의 bin JS 파일을 직접 실행한다(모든 플랫폼 공통).
+ * 셸·.cmd·npx를 거치지 않으므로 파일명 메타문자가 해석되지 않는다. 파일 경로는 args 원소 하나다.
  */
-export function buildPrettierInvocation({ platform, execPath, filePath, exists }) {
-  if (platform !== 'win32') {
-    return { command: 'npx', args: ['--no', '--', 'prettier', '--write', filePath] }
-  }
-  const npxCli = join(dirname(execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js')
-  if (!exists(npxCli)) {
-    return null
-  }
-  return { command: execPath, args: [npxCli, '--no', '--', 'prettier', '--write', filePath] }
+export function buildPrettierInvocation({ execPath, binPath, filePath }) {
+  return { command: execPath, args: [binPath, '--write', filePath] }
 }
 
 async function main() {
@@ -79,15 +74,11 @@ async function main() {
     process.exit(0)
   }
 
-  const invocation = buildPrettierInvocation({
-    platform: process.platform,
-    execPath: process.execPath,
-    filePath,
-    exists: existsSync,
-  })
-  if (!invocation) {
+  const binPath = findPrettierBin(configDir, scope.stopDir)
+  if (binPath === null) {
     process.exit(0)
   }
+  const invocation = buildPrettierInvocation({ execPath: process.execPath, binPath, filePath })
 
   spawnSync(invocation.command, invocation.args, {
     cwd: configDir,

@@ -165,6 +165,34 @@ export function resolveSearchScope(input, env, processCwd, deps = { gitToplevel 
   return { filePath, startDir: realDir, stopDir: top }
 }
 
+/** binPath의 실제 경로가 baseDir/node_modules 아래에 있으면 true(다른 곳을 가리키는 symlink는 쓰지 않는다). */
+export function isLocalBinary(binPath, baseDir) {
+  try {
+    return isInside(realpathSync(binPath), realpathSync(join(baseDir, 'node_modules')))
+  } catch {
+    return false
+  }
+}
+
+/**
+ * baseDir/node_modules/<pkg>/package.json의 bin 항목(문자열 또는 { [binName]: 경로 })이 가리키는 JS 파일 경로.
+ * 실제 경로가 baseDir/node_modules 안일 때만 돌려주고, 없거나 밖이면 null.
+ * node로 직접 실행할 진입 파일을 찾는 데 쓴다(.bin 셸 스크립트·.cmd·npx를 거치지 않는다).
+ */
+export function resolvePackageBin(baseDir, pkg, binName) {
+  const pkgDir = join(baseDir, 'node_modules', pkg)
+  let manifest
+  try {
+    manifest = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf-8'))
+  } catch {
+    return null
+  }
+  const bin = typeof manifest?.bin === 'string' ? manifest.bin : manifest?.bin?.[binName]
+  if (typeof bin !== 'string' || bin === '') return null
+  const binPath = resolve(pkgDir, bin)
+  return isLocalBinary(binPath, baseDir) ? binPath : null
+}
+
 /**
  * 훅 상태 파일을 두는 사용자 전용 디렉토리(base/harness-hooks-<uid>, 권한 0700)를 돌려준다.
  * 이미 있으면 symlink가 아닌 자기 소유 디렉토리일 때만 쓰고(권한이 넓으면 0700으로 좁힘),

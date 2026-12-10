@@ -12,6 +12,7 @@ import { join } from 'path'
 import {
   contextOutput,
   ensureStateDir,
+  gitToplevel,
   readHookInput,
   readRegularFile,
   sha256,
@@ -119,14 +120,6 @@ function shouldNotify(sessionId, violations) {
   return true
 }
 
-function resolveRepoTop(cwd) {
-  try {
-    return git(cwd, ['rev-parse', '--show-toplevel']).trim() || null
-  } catch {
-    return null
-  }
-}
-
 async function main() {
   const input = await readHookInput()
   if (input === null || input.stop_hook_active === true) process.exit(0)
@@ -136,7 +129,7 @@ async function main() {
     process.exit(0)
   }
 
-  const top = resolveRepoTop(cwd)
+  const top = gitToplevel(cwd)
   if (top === null) process.exit(0)
 
   const targets = listTargets(top)
