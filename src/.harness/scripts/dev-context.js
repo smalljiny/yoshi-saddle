@@ -71,6 +71,7 @@ const TOPIC_FIELDS = new Map([
   ['specReview', { write: true, validate: pathRule }],
   ['planReview', { write: true, validate: pathRule }],
   ['refDoc', { write: true, validate: pathRule }],
+  ['localDir', { write: true, validate: pathRule }],
   ['currentStory', { write: true, validate: currentStoryRule }],
   ['reviewBaseline', { write: true, validate: reviewBaselineRule }],
   ['baseBranch', { write: true, validate: branchNameRule }],
@@ -405,6 +406,8 @@ switch (subcommand) {
       plan: null,
       planReview: null,
       currentStory: null,
+      // 리뷰·Story 보고서를 두는 로컬(git-ignored) 폴더. 토픽 이름 규칙은 위에서 검사했다.
+      localDir: 'docs/_local/topics/' + topic,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }
@@ -530,7 +533,7 @@ switch (subcommand) {
       'Available invocation forms:',
       '  read --field=current_topic',
       '  read --field=config.<namespace>.<key>',
-      '  read --topic=<topic> --field=<phase|status|spec|specReview|plan|planReview|currentStory>',
+      '  read --topic=<topic> --field=<phase|status|spec|specReview|plan|planReview|localDir|currentStory>',
       '',
       'For the base branch, use: resolve-base [--topic=<topic>] [--explicit=<branch>] [--pin]',
     ].join('\n'))

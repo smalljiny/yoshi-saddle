@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const SCRIPT = join(__dirname, 'dev-context.js')
 
-const SPEC_PATH = 'docs/_local/backlog/t/spec.md'
+const SPEC_PATH = 'docs/topics/t/spec.md'
 
 // spec §3.4 종료 코드
 const EXIT_ERROR = 1
@@ -544,15 +544,16 @@ describe('non-object topic entries (spec §3.5)', () => {
 describe('topic field table (spec §3.3)', () => {
   const READ_FIELDS = [
     'phase', 'status', 'createdAt', 'updatedAt', 'spec', 'plan', 'specReview',
-    'planReview', 'refDoc', 'currentStory', 'reviewBaseline', 'baseBranch',
+    'planReview', 'refDoc', 'localDir', 'currentStory', 'reviewBaseline', 'baseBranch',
   ]
   // Story 7 값 규칙에서도 통과할 값(spec §1.1 호출자 쓰기 필드 + baseBranch)
   const WRITE_VALUES = {
-    spec: 'docs/_local/backlog/t/x.md',
-    plan: 'docs/_local/backlog/t/x.md',
-    specReview: 'docs/_local/backlog/t/x.md',
-    planReview: 'docs/_local/backlog/t/x.md',
-    refDoc: 'docs/_local/backlog/t/x.md',
+    spec: 'docs/topics/t/x.md',
+    plan: 'docs/topics/t/x.md',
+    specReview: 'docs/topics/t/x.md',
+    planReview: 'docs/topics/t/x.md',
+    refDoc: 'docs/topics/t/x.md',
+    localDir: 'docs/_local/topics/t',
     currentStory: 'S2',
     reviewBaseline: 'spec-review-261204101826.md',
     baseBranch: 'develop',
@@ -640,7 +641,7 @@ describe('topic field table (spec §3.3)', () => {
 })
 
 describe('topic field write value rules (spec §3.3, goal 4)', () => {
-  const PATH_FIELDS = ['spec', 'plan', 'specReview', 'planReview', 'refDoc']
+  const PATH_FIELDS = ['spec', 'plan', 'specReview', 'planReview', 'refDoc', 'localDir']
   const WRITABLE_FIELDS = [...PATH_FIELDS, 'currentStory', 'reviewBaseline', 'baseBranch']
 
   // 거부 케이스: exit 2, 한 줄 메시지, 파일 불변
@@ -662,10 +663,10 @@ describe('topic field write value rules (spec §3.3, goal 4)', () => {
   }
 
   describe('path fields use resolveSafePath', () => {
-    expectValidValue('spec', 'docs/_local/backlog/t/spec.md')
+    expectValidValue('spec', 'docs/topics/t/spec.md')
     // 빈 값은 저장소 루트로 해석되어 통과한다(spec §3.3: 경로 규칙만 적용, 빈 값 별도 거부 없음).
     expectValidValue('refDoc', '')
-    // 다섯 필드가 같은 규칙을 쓰므로 전체 거부 값은 spec에서, 나머지 필드는 plan T7.1의 네 유형만 확인한다.
+    // 여섯 필드가 같은 규칙을 쓰므로 전체 거부 값은 spec에서, 나머지 필드는 plan T7.1의 네 유형만 확인한다.
     for (const value of ['../../etc/passwd', '/etc/passwd', '-rf', 'docs/a b.md', 'docs/x\ny.md', '["x"]']) {
       expectInvalidValue('spec', value)
     }
@@ -679,6 +680,14 @@ describe('topic field write value rules (spec §3.3, goal 4)', () => {
       const r = expectExit(EXIT_USAGE, ['set-field', '--topic=t', '--field=spec', '--value=docs/x\ny.md'])
       assert.ok(r.stderr.includes('docs/x\\ny.md'), r.stderr)
     })
+  })
+
+  describe('localDir uses the same path rule', () => {
+    expectValidValue('localDir', 'docs/_local/topics/demo')
+    // 공통 거부 값은 PATH_FIELDS 반복이 확인하고, 여기서는 상위 경로 탈출 변형만 더 본다.
+    for (const value of ['../outside', 'docs/../../x', '/tmp/x']) {
+      expectInvalidValue('localDir', value)
+    }
   })
 
   describe('currentStory', () => {
