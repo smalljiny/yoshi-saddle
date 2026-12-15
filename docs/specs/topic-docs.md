@@ -53,7 +53,7 @@
 | `base-not-configured` | 기준 브랜치를 정할 수 없음 |
 | `branch-mismatch` | 체크아웃 브랜치가 기준 브랜치와 다름(detached HEAD 포함) |
 | `outside-topic-dir` | 문서 경로가 `docs/topics/<topic>/` 아래의 정규화된 상대 경로가 아님 |
-| `doc-missing` | `commit`: 대상 문서(`spec`·`plan`)가 작업 트리에 없음(HEAD에만 있어도 삭제를 커밋하지 않는다). `check`: 문서가 작업 트리에도 `<ref>`에도 없음 |
+| `doc-missing` | `commit`: 대상 문서(`spec`·`plan`)가 작업 트리에 없음(HEAD에만 있어도 삭제를 커밋하지 않는다). `check`는 이 코드를 쓰지 않고 `not-committed`로 보고한다 |
 | `fetch-failed` | 원격 기준 브랜치를 가져오지 못함 |
 | `unrelated-local-commits` | push 전 로컬 커밋 중 `docs/topics/` 밖을 바꾼 것이 있음 |
 | `push-rejected` | push가 거절됨 |
@@ -98,7 +98,7 @@ PR diff에는 세 토픽 문서가 삭제로만 나타난다. 확정 커밋이 �
 
 **`retire`** (stdin: 커밋 메시지)
 
-- 폴더의 추적 파일에 커밋되지 않은 수정·추가(스테이징 포함)가 있으면 아무것도 지우지 않고 파일마다 `uncommitted-changes`를 보고한다. 삭제만 스테이징된 상태(이전 실행의 커밋 실패)는 이어 간다.
+- 폴더의 추적 파일에 커밋되지 않은 수정·추가가 작업 트리나 인덱스(스테이징)에 있으면 아무것도 지우지 않고 파일마다 `uncommitted-changes`를 보고한다. 삭제만 스테이징된 상태(이전 실행의 커밋 실패)는 이어 간다.
 - `HEAD`에 추적되는 `docs/topics/<topic>/` 파일이 있으면 `git rm -r`로 지우는 경로 한정 커밋을 만들고 push한다. 추적되는 파일이 없으면 커밋하지 않는다.
 - 삭제 뒤 폴더에 추적되지 않은 파일이 남으면 `untracked-left`로 알린다(커밋·push 결과는 그대로 보고한다).
 - hub에서 `--discard-unfinished`로 버린 토픽의 추적 문서를 정리할 때 쓴다.

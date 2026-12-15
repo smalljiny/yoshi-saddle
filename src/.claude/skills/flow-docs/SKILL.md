@@ -1,5 +1,5 @@
 ---
-version: 8
+version: 9
 name: flow-docs
 description: Reconcile spec with implementation, update existing docs/specs/ files (or create new ones), carry still-valid decisions into them, and commit them together with the deletion of the topic's tracked documents. Run before /flow-pr.
 origin: harness
@@ -137,7 +137,7 @@ Compare its contents against the collected changed files to identify discrepanci
 If any item is a goal-change item, output {{msg:GOAL_CHANGE_STOP}} and stop immediately without showing the approval prompt.
 
 If no goal-level changes exist, ask {{msg:SPEC_APPLY_CONFIRM}} as a plain-text question. Answer-required ID: `SPEC_APPLY_CONFIRM`. Apply the answer-required check; if it stops, do not write `spec.md` and do not continue to Step 5.
-- `y`: apply all listed discrepancies to `spec.md` and save. Note: corrections only (typos, missing details, wording) do not require re-running `specReview`, `planReview`, or `implementation-plan.md`. When the spec came from the pre-deletion commit (source 2), the tracked spec no longer exists: apply the discrepancies to the `docs/specs/` documents written in Step 6 instead, as part of their update. The same holds for source 3. With source 1, the edited `spec.md` is deleted in Step 8 without being committed: its corrections reach the repository only through the `docs/specs/` update in Step 6, so carry them there.
+- `y`: apply all listed discrepancies to `spec.md` and save. Note: corrections only (typos, missing details, wording) do not require re-running `specReview`, `planReview`, or `implementation-plan.md`. When the spec came from `HEAD` or the pre-deletion commit (source 2 or 3), the tracked spec no longer exists in the working tree: apply the discrepancies to the `docs/specs/` documents written in Step 6 instead, as part of their update. With source 1, the edited `spec.md` is deleted in Step 8 without being committed: its corrections reach the repository only through the `docs/specs/` update in Step 6, so carry them there.
 - `n`: skip spec update and proceed to Step 5
 
 **If no discrepancies**: output {{msg:NO_DISCREPANCY}} and proceed to Step 5 automatically.
@@ -213,11 +213,12 @@ Full rewrite format (present tense, no migration guides, change history, Open Qu
 For full rewrites where the scope is large, invoke the `doc-updater` agent (reads spec, plan, and `git diff`) to produce the initial draft instead of drafting directly. When the spec came from source 2 or 3 of Step 4, the spec and plan files are not in the working tree, and `doc-updater` has no shell to run `git show`. Before the delegation, read `localDir` (`node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir`); when it is not exactly `docs/_local/topics/<topic>`, do not delegate and draft the rewrite directly. Otherwise write the two documents there with the revision `<rev>` Step 4 used (`HEAD` for source 2, `D^` for source 3) and the `spec`/`plan` field values as single-quoted shell words:
 
 ```bash
+mkdir -p 'docs/_local/topics/<topic>'
 git show '<rev>:<spec>' > 'docs/_local/topics/<topic>/flow-docs-spec.md'
 git show '<rev>:<plan>' > 'docs/_local/topics/<topic>/flow-docs-plan.md'
 ```
 
-When either command exits non-zero, do not delegate and draft the rewrite directly. Otherwise put `Spec file: docs/_local/topics/<topic>/flow-docs-spec.md` as the third line and `Plan file: docs/_local/topics/<topic>/flow-docs-plan.md` as the fourth line of the delegation prompt. `/flow-done` deletes these files with the local folder. Immediately before the delegation, run:
+When any of these commands exits non-zero, remove both copies (`rm -f -- 'docs/_local/topics/<topic>/flow-docs-spec.md' 'docs/_local/topics/<topic>/flow-docs-plan.md'`, so no empty file the redirection created is left), do not delegate, and draft the rewrite directly. Otherwise put `Spec file: docs/_local/topics/<topic>/flow-docs-spec.md` as the third line and `Plan file: docs/_local/topics/<topic>/flow-docs-plan.md` as the fourth line of the delegation prompt. `/flow-done` deletes these files with the local folder. Immediately before the delegation, run:
 
 ```bash
 node .harness/scripts/lang.js resolve --kind=conversation

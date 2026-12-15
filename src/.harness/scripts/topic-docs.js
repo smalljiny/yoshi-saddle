@@ -108,7 +108,12 @@ function retireCmd({ root, args, readStdin }) {
   const topic = validateTopic(requireString(args, 'topic'))
   const dir = `${TRACKED_ROOT}${topic}`
   // 추적 파일의 미커밋 수정·추가가 있으면 지우지 않고 알린다(삭제만 스테이징된 이전 실행은 이어 간다)
-  const edited = splitZ(gitOk(root, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=d', 'HEAD', '--', dir]))
+  // 작업 트리(HEAD 대비)와 인덱스(--cached) 양쪽을 본다. 스테이징만 된 수정도 미커밋 편집이다
+  const diffArgs = ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=d']
+  const edited = [...new Set([
+    ...splitZ(gitOk(root, [...diffArgs, 'HEAD', '--', dir])),
+    ...splitZ(gitOk(root, [...diffArgs, '--cached', 'HEAD', '--', dir])),
+  ])].sort()
   if (edited.length > 0) return result(null, false, edited.map(p => problem('uncommitted-changes', p)))
   const published = publish(root, topic, () => {
     if (gitOk(root, ['ls-tree', '-r', '-z', '--name-only', 'HEAD', '--', dir]) === '') return null

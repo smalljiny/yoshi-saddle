@@ -1,8 +1,8 @@
-// topic-docs.js 테스트 — commit(c1–c17), check(k1–k6), retire(x1–x5)
+// topic-docs.js 테스트 — commit(c1–c17), check(k1–k6), retire(x1–x7)
 // 각 테스트는 OS 임시 디렉토리에 bare 원격과 hub를 새로 만들고 끝나면 지운다.
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync } from 'node:fs'
+import { chmodSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   TOPIC, TRACKED_DIR, SPEC, DECISIONS, PLAN,
@@ -400,5 +400,36 @@ describe('topic-docs retire', () => {
     assert.equal(r.json.committed, headSha(fx.hub))
     assert.equal(r.json.pushed, true)
     assert.equal(git(fx.hub, 'ls-files', '--', TRACKED_DIR), '')
+  })
+
+  it('x6: reports uncommitted-changes when a staged edit is reverted in the working tree', () => {
+    commitAllDocs()
+    git(fx.hub, 'push', '-q', 'origin', 'main')
+    write(fx.hub, SPEC, '# spec staged\n')
+    git(fx.hub, 'add', SPEC)
+    write(fx.hub, SPEC, '# spec\n')
+    const before = headSha(fx.hub)
+    const r = run(fx.hub, ['retire', `--topic=${TOPIC}`], { input: 'docs(topic): retire demo\n' })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.json.ok, false)
+    assert.equal(r.json.committed, null)
+    assert.deepEqual(r.json.problems, [{ code: 'uncommitted-changes', detail: SPEC }])
+    assert.equal(headSha(fx.hub), before)
+  })
+
+  it('x7: reports uncommitted-changes and keeps the staged edit when the file is then deleted from the working tree', () => {
+    commitAllDocs()
+    git(fx.hub, 'push', '-q', 'origin', 'main')
+    write(fx.hub, SPEC, '# spec staged\n')
+    git(fx.hub, 'add', SPEC)
+    rmSync(join(fx.hub, SPEC))
+    const before = headSha(fx.hub)
+    const r = run(fx.hub, ['retire', `--topic=${TOPIC}`], { input: 'docs(topic): retire demo\n' })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.json.ok, false)
+    assert.equal(r.json.committed, null)
+    assert.deepEqual(r.json.problems, [{ code: 'uncommitted-changes', detail: SPEC }])
+    assert.equal(headSha(fx.hub), before)
+    assert.equal(remoteMain(fx), before)
   })
 })
