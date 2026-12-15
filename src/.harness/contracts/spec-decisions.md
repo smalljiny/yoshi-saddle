@@ -9,7 +9,7 @@
 <dirname(spec)>/spec-decisions.md
 ```
 
-The file lives in the topic folder next to `spec.md` (`docs/_local/backlog/<topic>/` or `docs/_local/active/<topic>/`). `/flow-plan` moves the whole topic folder, so the record moves with the spec.
+The file lives in the tracked topic folder next to `spec.md`: `docs/topics/<topic>/spec-decisions.md`. It is committed to the base branch together with the spec when the spec is confirmed, and `/flow-docs` deletes it with the rest of the tracked topic folder after carrying its decisions into the reference document.
 
 ## Required Format
 
@@ -96,7 +96,7 @@ The line count of a file is the number of pieces obtained by splitting its conte
 ## Report Counting
 
 - The decision of a review report is read only from its header field: from the first line up to the first `## ` heading, the value (trimmed) of the first line matching `^- Decision: (.*)$`. The same text elsewhere (Checklist, Notes, Required Fixes, code blocks) is not the decision. A file with no Decision in its header counts toward no decision.
-- The `count` condition counts the `spec-review-*.md` files in the topic folder whose header Decision is exactly `NOT READY`. When a valid Reset exists, count only files whose filename timestamp is later than the report named by the last valid Reset.
+- The `count` condition counts the `spec-review-*.md` files in the topic's local folder (dev-context `localDir`, `docs/_local/topics/<topic>/`) whose header Decision is exactly `NOT READY`. When a valid Reset exists, count only files whose filename timestamp is later than the report named by the last valid Reset.
 - The number of Required Fixes items in a report is the number of `^- ` lines outside code blocks (a fenced code block closes only at a fence of the same character that is at least as long as the opening fence) from the `## Required Fixes` heading up to the next `## ` heading or the end of the file.
 
 ## Missing File
@@ -105,6 +105,6 @@ When a topic has no `spec-decisions.md` (for example, a topic started before thi
 
 - `Initial spec lines` is the `spec.md` line count at that moment.
 - Round numbers start at 1.
-- Existing review reports are not recorded retroactively, but they are included in the `count` condition.
+- Existing review reports in the topic's local folder are not recorded retroactively, but they are included in the `count` condition.
 
 In this case, the file is created when the first NOT READY report is reflected; Step 4 does not create it before requesting a review. A topic that passes Step 3 under this contract already has the file.

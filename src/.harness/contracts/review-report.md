@@ -1,13 +1,15 @@
 # Contract: Review Report
 
 - **Producer**: Claude `/flow-review` command
-- **Consumers**: `/flow-done` (archive), user (review history)
+- **Consumers**: `/flow-review` resolution check, user (review history). `/flow-done` deletes the local topic folder with the reports in it.
 
 ## File Naming
 
 ```
-docs/_local/active/<topic>/review-report-<YYMMDDHHmmss>.md
+docs/_local/topics/<topic>/review-report-<YYMMDDHHmmss>.md
 ```
+
+The directory is the topic's local folder (dev-context `localDir`). It is gitignored and is not committed.
 
 Timestamp format matches sibling contracts (`spec-review`, `plan-review`): 2-digit year, `YYMMDDHHmmss`.
 

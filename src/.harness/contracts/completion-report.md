@@ -9,7 +9,7 @@
 <topic dir>/story-reports/<story_id>.json
 ```
 
-- `<topic dir>` is the folder that holds the topic's `implementation-plan.md` (for example `docs/_local/active/<topic>/`).
+- `<topic dir>` is the topic's local folder: the dev-context `localDir` value (`docs/_local/topics/<topic>/`). It is gitignored. The plan itself lives in the tracked topic folder `docs/topics/<topic>/`.
 - `<story_id>` has the form `S<N>`. It maps to the plan heading `### [ ] Story N` or `### [x] Story N` (for example `S2` ↔ `### [ ] Story 2`).
 - The delegation prompt gives the exact report path. Write to that path.
 
@@ -46,6 +46,6 @@
 - Copy `attempt` unchanged from the delegation prompt. Do not generate or edit it. A report with another attempt ID is rejected (`attempt-mismatch`).
 - Write the report when the Story work ends, whether it succeeded or failed. On failure set `result` to `failed` and put a non-empty reason in `failureReason`. Without the file the Story stops; a text-only failure report does not replace it.
 - List one `tasks` entry for every Task ID of the Story and no other IDs. When `result` is `complete`, every entry has `done: true`.
-- `changedFiles` uses repository-root relative paths. Include deleted paths. For a rename, list both the old path and the new path. Do not list the report file or other gitignored paths.
+- `changedFiles` uses repository-root relative paths. Include deleted paths. For a rename, list both the old path and the new path. Do not list the report file or other gitignored paths. Do not list paths in the tracked topic folder (`docs/topics/<topic>/`): plan progress marks are committed with the next Story commit, not as Story changes. `verify` rejects them as `phantom-change`.
 - `testRuns`: `tdd` and `refactor` Stories list one or more runs, and at least one run has `exitCode: 0`. Other Story types list zero or more runs. `/flow-impl` re-runs every `command` from the repository root when files change after verification, so record each command exactly as it can be re-run: one non-blank plain command with no control character (newline, carriage return, escape) and no shell metacharacter (`;`, `&`, `|`, `<`, `>`, backtick, `$`, `(`, `)`, `\`) — no pipes, redirects, substitutions, or variables. `verify` rejects any other form (`unsafe-test-command`). On a `complete` report every run has `exitCode: 0` (`test-run-failed` otherwise). Prefer the verification command written as a backtick literal on a Completion Criteria line of the Story; `/flow-impl` runs those without asking and asks the user before running any other command. `prompt` Stories leave `testRuns` empty (`prompt-test-run` otherwise).
 - In `story-reports/`, the implementer writes only `<story_id>.json`, with only the fields above. The other files in `story-reports/` (`<id>.baseline.json`, `<id>.verified.json`, `<id>.final.json`, `<id>.precommit.json`, `attempts/`) belong to `story-check.js` and `/flow-impl`. Do not create or edit them.

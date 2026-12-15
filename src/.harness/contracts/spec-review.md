@@ -6,9 +6,10 @@
 ## File Naming
 
 ```
-docs/_local/backlog/<topic>/spec-review-<YYMMDDHHmmss>.md
-docs/_local/active/<topic>/spec-review-<YYMMDDHHmmss>.md
+docs/_local/topics/<topic>/spec-review-<YYMMDDHHmmss>.md
 ```
+
+The review directory is the topic's local folder (dev-context `localDir`, `docs/_local/topics/<topic>/`). It is gitignored; the spec itself lives in the tracked topic folder `docs/topics/<topic>/`.
 
 The latest review file is determined by descending filename sort (most recent timestamp first).
 
