@@ -144,3 +144,21 @@ Next: create the PR with /flow-pr.
 ```text
 The base branch is not configured. Set config.git.baseBranch with /flow-setup git, then run this again.
 ```
+
+## INVALID_TOPIC
+
+```text
+Invalid topic name: {topic}. Only letters, digits, hyphens, and underscores are allowed.
+```
+
+## SPEC_NOT_FOUND
+
+```text
+Spec not found ({spec}): it is not in the working tree, in the commit that deleted it, or in HEAD. Continuing without spec reconciliation.
+```
+
+## TOPIC_DOCS_DELETED
+
+```text
+Deleted the topic documents in the same commit: {topic_dir}
+```

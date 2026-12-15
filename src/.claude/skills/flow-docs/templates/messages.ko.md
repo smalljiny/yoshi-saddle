@@ -144,3 +144,21 @@ docs/specs/{name}.md가 이미 존재합니다.
 ```text
 기준 브랜치가 설정되지 않았습니다. /flow-setup git으로 config.git.baseBranch를 설정한 뒤 다시 실행하세요.
 ```
+
+## INVALID_TOPIC
+
+```text
+토픽 이름이 올바르지 않습니다: {topic}. 영문자, 숫자, 하이픈, 밑줄만 쓸 수 있습니다.
+```
+
+## SPEC_NOT_FOUND
+
+```text
+스펙을 찾지 못했습니다({spec}). 작업 트리, 스펙을 지운 커밋, HEAD 어디에도 없습니다. 스펙 대조 없이 진행합니다.
+```
+
+## TOPIC_DOCS_DELETED
+
+```text
+같은 커밋에서 토픽 문서를 삭제했습니다: {topic_dir}
+```
