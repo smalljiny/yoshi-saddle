@@ -23,6 +23,13 @@
 #             새 worktree 를 만들 때 존재를 확인한 base 를 토픽에 기록(고정)한다.
 #   --main    메인 리포 경로 (기본: 이 스크립트에서 git 루트 자동 탐지)
 #
+# 토픽 문서(docs/topics/<topic>/ 의 스펙·계획·결정 기록)는 base 체크아웃이 제공하므로 복사하지 않는다.
+# 새 worktree 를 만들기 전에 세 문서가 base 에 커밋돼 있고 main 작업 트리와 같은지 확인한다.
+# 복사하는 것은 dev-context.json 과 로컬 토픽 폴더(docs/_local/topics/<topic>/)뿐이다.
+#
+# 종료 코드: 0 성공 · 1 자기 동기화 전 링크 발견 · 2 인자·base 오류 · 3 base 미설정·토픽 미등록·
+#            토픽 문서가 base 에 커밋되지 않음·커밋 확인 실행 실패(topic-docs.js check 출력을 stderr 로)
+#
 # 각 주입 단계는 대상이 이미 있으면 skip 한다(멱등). 재실행하면 누락분만 채운다.
 set -euo pipefail
 
@@ -114,6 +121,23 @@ else
     echo "If the topic already records this base, fix the record first: node .harness/scripts/dev-context.js set-field --topic=$TOPIC --field=baseBranch --value=<branch>" >&2
     exit 2
   fi
+  # 토픽 문서는 base 체크아웃으로 받으므로 base 에 커밋돼 있어야 한다. 확인하지 못하면 만들지 않는다.
+  # stdout(JSON 한 줄)과 stderr 를 따로 받는다(node 경고가 JSON 판정을 깨지 않게).
+  CK_ERR="$(mktemp)"
+  if CHECK_OUT="$(cd "$MAIN" && DEV_CONTEXT_PATH="$MAIN/docs/_local/dev-context.json" node "$MAIN/.harness/scripts/topic-docs.js" check --topic="$TOPIC" --ref="$V" 2>"$CK_ERR")"; then CHECK_RC=0; else CHECK_RC=$?; fi
+  CHECK_ERR="$(cat "$CK_ERR")"
+  rm -f "$CK_ERR"
+  if [ "$CHECK_RC" -ne 0 ]; then
+    [ -n "$CHECK_OUT" ] && printf '%s\n' "$CHECK_OUT" >&2
+    [ -n "$CHECK_ERR" ] && printf '%s\n' "$CHECK_ERR" >&2
+    echo "topic-docs check failed to run (exit $CHECK_RC); the worktree was not created." >&2
+    exit 3
+  fi
+  if ! printf '%s' "$CHECK_OUT" | node -e 'let s="";process.stdin.on("data",d=>{s+=d}).on("end",()=>{try{process.exit(JSON.parse(s).ok===true?0:1)}catch{process.exit(1)}})'; then
+    printf '%s\n' "$CHECK_OUT" >&2
+    echo "topic documents of '$TOPIC' are not committed to '$V'. Commit them to the base branch (confirm the spec and plan), then provision again." >&2
+    exit 3
+  fi
   git -C "$MAIN" worktree add "$WT" -b "$BRANCH" "$V"
   # worktree 를 만든 뒤에만 base 를 토픽에 고정한다(생성 실패 시 기록을 남기지 않는다.
   # 이미 기록이 있으면 resolve-base 가 쓰지 않는다).
@@ -194,20 +218,18 @@ else
 fi
 
 # --- 5. docs/_local per-worktree 실디렉토리 (blocker-1: codex workspace-write 가
-#         worktree 밖 symlink 쓰기 차단) + 토픽 산출물 핸드오프 copy ---
-mkdir -p "$WT/docs/_local/backlog" "$WT/docs/_local/active" "$WT/docs/_local/done"
-# 토픽이 있는 stage 를 탐지해 그 디렉토리를 통째로 copy (spec:confirmed=backlog, plan+=active)
-SRC_STAGE=""
-for stage in active backlog done; do
-  if [ -d "$MAIN/docs/_local/$stage/$TOPIC" ]; then SRC_STAGE="$stage"; break; fi
-done
-if [ -n "$SRC_STAGE" ]; then
-  if [ ! -d "$WT/docs/_local/$SRC_STAGE/$TOPIC" ]; then
-    cp -R "$MAIN/docs/_local/$SRC_STAGE/$TOPIC" "$WT/docs/_local/$SRC_STAGE/$TOPIC"
+#         worktree 밖 symlink 쓰기 차단) + 로컬 토픽 폴더(리뷰 보고서 등) copy ---
+# 토픽 문서(docs/topics/<topic>/)는 base 체크아웃이 제공하므로 복사하지 않는다.
+mkdir -p "$WT/docs/_local/topics"
+if [ -d "$MAIN/docs/_local/topics/$TOPIC" ]; then
+  if [ ! -e "$WT/docs/_local/topics/$TOPIC" ]; then
+    cp -R "$MAIN/docs/_local/topics/$TOPIC" "$WT/docs/_local/topics/$TOPIC"
+    echo "[5] local topic folder copied: docs/_local/topics/$TOPIC"
+  else
+    echo "[5] local topic folder exists — skip"
   fi
-  echo "[5] handoff copied: docs/_local/$SRC_STAGE/$TOPIC"
 else
-  echo "[5] WARN: topic dir not found in main docs/_local/{active,backlog,done}/$TOPIC" >&2
+  echo "[5] no local topic folder in main — skip"
 fi
 # dev-context.json per-worktree (current_topic 격리). main 에 없으면(/flow-spec 전) 방어적 skip.
 if [ ! -f "$WT/docs/_local/dev-context.json" ] && [ -f "$MAIN/docs/_local/dev-context.json" ]; then

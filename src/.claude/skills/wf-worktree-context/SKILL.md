@@ -1,7 +1,7 @@
 ---
-version: 14
+version: 15
 name: wf-worktree-context
-description: Provision an isolated sibling git worktree for a confirmed topic and inject the git-untracked harness context (shared tooling symlinks, .harness copy, per-worktree docs/_local, spec/plan handoff copy, env, dev-context isolation), then tear it down with a docs/_local/done sync-back. Use when a topic moves to worktree-rooted implementation so /flow-* runs isolated from the main hub's dev-context, or when removing such a worktree. Not for browser/cmux control — pane targeting stays with the caller.
+description: Provision an isolated sibling git worktree for a confirmed topic and inject the git-untracked harness context (shared tooling symlinks, .harness copy, per-worktree docs/_local, local topic folder copy, env, dev-context isolation; topic documents come from the base checkout after a commit check), then tear it down with a docs/_local/done sync-back. Use when a topic moves to worktree-rooted implementation so /flow-* runs isolated from the main hub's dev-context, or when removing such a worktree. Not for browser/cmux control — pane targeting stays with the caller.
 origin: harness
 ---
 
@@ -31,8 +31,9 @@ Boundary: 이 스킬은 worktree 프로비저닝·teardown 만 한다. `git work
 | `.claude`·`.codex`·`.agents`·`.mcp.json`·`AGENTS.md`·`CLAUDE.md`·`.serena` | symlink→main (자동) | 큰 공유 툴링. 읽기 전용/cwd 기준 경로라 symlink 안전. **자동 적응**: `git worktree add` 가 git-tracked 항목을 이미 체크아웃하므로, tracked 컨텍스트(예: 커밋된 `CLAUDE.md`)는 `link()` 의 존재 검사가 skip 하고 gitignored/absent 항목만 symlink 된다. main 에 없는 항목도 self-skip |
 | `.harness` | copy | 🔴blocker-2: `.harness/scripts/dev-context.js` 가 `join(__dirname, '../../docs/_local/dev-context.json')` 로 경로 계산 → symlink 면 node 가 `__dirname` 을 main 으로 해석해 worktree 실행이 main dev-context 를 읽어 격리 붕괴. copy 면 실경로. tracked 면 worktree add 가 실파일로 제공 → skip |
 | `.secrets` | copy | 값 변경 격리. never-tracked → 있으면 copy(멱등·guard) |
-| `docs/_local/{backlog,active,done}` | per-worktree 실디렉토리 | 🔴blocker-1: codex `workspace-write` 샌드박스가 worktree 밖으로 나가는 symlink 쓰기를 차단. plan-review·adversarial 산출물을 여기 씀 |
-| `docs/_local/<stage>/<topic>/` (spec·spec-review·plan…) | copy 핸드오프 | docs/_local 이 symlink 가 아니라 main→worktree copy. 토픽이 있는 stage 자동 탐지 |
+| `docs/topics/<topic>/` (spec·implementation-plan·spec-decisions) | 체크아웃 제공 (복사 없음) | git 추적 문서라 base 체크아웃에 들어 있다. 새 worktree 를 만들기 전에 `topic-docs.js check --topic --ref=<base>` 로 스펙·계획(결정 기록은 있을 때)이 base 에 커밋돼 있고 main 작업 트리와 같은지 확인하고, 아니면 worktree 를 만들지 않고 종료 코드 3 으로 멈춘다(확인 출력은 stderr). 확인 명령이 실행되지 못해도 같은 종료 코드로 멈추고 실행 실패를 안내한다. 이미 있는 worktree 의 재실행은 확인하지 않는다 |
+| `docs/_local/topics/` | per-worktree 실디렉토리 | 🔴blocker-1: codex `workspace-write` 샌드박스가 worktree 밖으로 나가는 symlink 쓰기를 차단. plan-review·adversarial·Story 보고서를 여기 씀 |
+| `docs/_local/topics/<topic>/` (spec-review·plan-review…) | copy | main 의 로컬 토픽 폴더를 worktree 에 없을 때만 복사한다. main 에 없으면 빈 `docs/_local/topics/` 만 둔다 |
 | `docs/_local/dev-context.json` | per-worktree | flow 상태 격리. main 사본으로 init(상대경로 그대로 해석). main 에 없으면(`/flow-spec` 전) skip + WARN. `current_topic` 은 실행마다 대상 토픽으로 쓴다. base 결정(`resolve-base`)과 `current_topic` 쓰기는 `DEV_CONTEXT_PATH` 로 상태 파일을 고정한다. 격리 프로브만 이 변수를 지우고 스크립트 위치로 상태 파일을 찾는다(blocker-2 회귀 검출) |
 | `node_modules` | 재생성 | `pnpm install`. `package.json` 없으면 skip |
 
@@ -59,7 +60,9 @@ bash .claude/skills/wf-worktree-context/scripts/provision.sh <topic>
 # Options: --base <branch> (order: topic record → --base → config.git.baseBranch; stops when none is set) --main <path>
 ```
 
-스크립트가 수행: worktree 생성 → 하네스 원본 저장소면 1b self-sync → symlink/copy 주입(tracked 자동 skip) → 토픽 산출물+dev-context 핸드오프와 `current_topic` 기록 → 공용 exclude 보정(주입분만) → `pnpm install`(package.json 있으면) → 알려진 stale lockfile drift revert → 격리 프로브+git status 출력.
+스크립트가 수행: (새 worktree 일 때) 토픽 문서 커밋 확인 → worktree 생성 → 하네스 원본 저장소면 1b self-sync → symlink/copy 주입(tracked 자동 skip) → 로컬 토픽 폴더+dev-context 복사와 `current_topic` 기록 → 공용 exclude 보정(주입분만) → `pnpm install`(package.json 있으면) → 알려진 stale lockfile drift revert → 격리 프로브+git status 출력.
+
+종료 코드 3 이면서 stderr 에 `not-committed`·`field-not-set`·`outside-topic-dir` 문제가 있으면 토픽 문서가 base 에 커밋되지 않은 것이다. 스펙·계획 확정 커밋(`/flow-spec`·`/flow-plan`)으로 base 에 올린 뒤 다시 실행한다.
 
 ### Step 3 — 검증
 
