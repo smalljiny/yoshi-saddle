@@ -160,7 +160,7 @@ describe('topic document lifecycle end to end', () => {
     assert.deepEqual(changedPaths(hub, 'HEAD'), [PLAN, FEATURE].sort())
   })
 
-  test('the reference document commit deletes the tracked folder and the topic diff cancels it out', () => {
+  test('the reference document commit deletes the tracked folder and the PR diff shows only deletions', () => {
     // 마지막 Story의 진행 표시는 커밋되지 않은 채 남아 있고, 삭제 커밋이 함께 지운다(git rm -f)
     appendLine(hub, PLAN, LAST_MARK)
     write(hub, REF_DOC, '# demo reference\n')

@@ -1,5 +1,5 @@
 ---
-version: 8
+version: 9
 ---
 # Git Workflow
 
@@ -111,7 +111,7 @@ node .harness/scripts/dev-context.js set-field \
 - push가 거절되면(원격이 앞섬) rebase·merge를 자동으로 하지 않고 알린다.
 - 기준 브랜치에 push하지 않은 로컬 커밋 중 `docs/topics/` 밖을 바꾼 커밋이 있으면 push하지 않고 멈춘다(`unrelated-local-commits`).
 
-구현 중 계획의 진행 표시는 Story 커밋 뒤에 고쳐 다음 Story 커밋에 실리고(마지막 Story 표시는 커밋되지 않는다), `/flow-docs`가 참조 문서 갱신 커밋에서 토픽 폴더를 지운다. 그래서 PR diff에서 토픽 문서는 추가·삭제가 상쇄된다.
+구현 중 계획의 진행 표시는 Story 커밋 뒤에 고쳐 다음 Story 커밋에 실리고(마지막 Story 표시는 커밋되지 않는다), `/flow-docs`가 참조 문서 갱신 커밋에서 토픽 폴더를 지운다. 확정 문서는 토픽 브랜치를 만들기 전에 기준 브랜치에 있으므로 PR diff에는 세 문서의 삭제만 나타나고, 병합 뒤 기준 브랜치에 `docs/topics/<topic>/`가 남지 않는다.
 
 ## PR Workflow
 

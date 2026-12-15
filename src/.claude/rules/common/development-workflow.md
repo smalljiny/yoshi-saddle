@@ -1,5 +1,5 @@
 ---
-version: 15
+version: 16
 ---
 # Development Workflow
 
@@ -130,7 +130,7 @@ PR         →  계획·스펙은 삭제 직전 커밋에서 git show로 읽음,
               dev-context.json에서 토픽 제거 (/flow-done은 docs/specs/를 변경하지 않음)
 ```
 
-PR diff에서 토픽 문서는 추가와 삭제가 상쇄되고, 병합 뒤 기준 브랜치에는 `docs/topics/<topic>/`가 남지 않는다. 옛 구조(`backlog/`·`active/`)의 토픽은 `dev-context.js migrate-layout`으로 옮긴다(`.harness/harness-guide.md` > 업그레이드: 토픽 문서 구조 이전).
+확정 문서는 토픽 브랜치를 만들기 전에 기준 브랜치에 있으므로 PR diff에는 세 문서의 삭제만 나타나고, 병합 뒤 기준 브랜치에는 `docs/topics/<topic>/`가 남지 않는다. 옛 구조(`backlog/`·`active/`)의 토픽은 `dev-context.js migrate-layout`으로 옮긴다(`.harness/harness-guide.md` > 업그레이드: 토픽 문서 구조 이전).
 
 ## Shell Portability
 
