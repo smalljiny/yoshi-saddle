@@ -31,6 +31,7 @@ harness 구성 요소의 설계 계약과 동작 명세. 각 파일은 단일 �
 | [doc-format-unification.md](doc-format-unification.md) | 산출물 형식 단일 원본(`.harness/contracts/`·`pr-body.md`), 영어 고정 제목·체크 항목 이름, 형식 복제본 대신 contract 필수 읽기, Codex spec-review 구 한국어 제목 별칭과 섹션 중복 판정 |
 | [wf-task-tracking.md](wf-task-tracking.md) | implementation 에이전트(tdd-specialist·refactor-cleaner·prompt-engineer)의 Task 도구 진행 표시 패턴. Task 완료는 완료 보고서로 판정 |
 | [story-completion-check.md](story-completion-check.md) | `/flow-impl`의 Story 완료 확인 — 완료 보고서 계약, `story-check.js` 서브커맨드와 문제 코드, 커밋 전 재시험과 명령 승인, 확인된 커밋, `- **Done**: <sha>` 기록과 재개 판정 |
+| [topic-docs.md](topic-docs.md) | 토픽 문서 git 추적 — 추적 폴더 `docs/topics/<topic>/`와 로컬 폴더 `docs/_local/topics/<topic>/`(`localDir`), 단계별 커밋·삭제 동작, `topic-docs.js`(`commit`·`check`·`retire`), `story-check --tracked-dir`, `migrate-layout`, teardown 가드, 설계 결정 |
 | [worktree-provisioning.md](worktree-provisioning.md) | 토픽 sibling worktree 프로비저닝 — 하네스 원본 저장소의 1b self-sync, base 결정(`resolve-base`: 토픽 기록→`--base`→`config.git.baseBranch`, 기본값 없음, 생성 시 토픽에 고정), `current_topic` 고정과 `DEV_CONTEXT_PATH`, 입력 검증, `flow-worktree` S3 판정과 T3 머지 확인, `provision.test.sh` 케이스 |
 
 ### workflows/ — 단계별 워크플로우 (커맨드)
@@ -43,7 +44,7 @@ harness 구성 요소의 설계 계약과 동작 명세. 각 파일은 단일 �
 | [workflows/review.md](workflows/review.md) | `/flow-review` | 리뷰 워크플로우. code-reviewer·security-reviewer 병렬 실행, adversarial-review 활성화 조건, review-report 형식 |
 | [workflows/docs.md](workflows/docs.md) | `/flow-docs` | 참조 문서 생성·갱신 흐름. git diff 기반 파일 수집, `docs/specs/<name>.md` 업데이트, `refDoc` 필드 기록 |
 | [workflows/pr.md](workflows/pr.md) | `/flow-pr` | PR 발행 흐름. first-run(`gh pr create`)·re-entry(`gh pr edit`) 분기, PR body 템플릿, 브랜치 설정 |
-| [workflows/done.md](workflows/done.md) | `/flow-done` | 완료 워크플로우. 산출물 아카이브, 토픽 제거. 게이트: `pr:created`. 참조 문서 생성은 `/flow-docs` 1차 책임 |
+| [workflows/done.md](workflows/done.md) | `/flow-done` | 완료 워크플로우. 아카이브 없이 로컬 토픽 폴더 삭제, 토픽 제거. 게이트: `pr:created`. 참조 문서 생성은 `/flow-docs` 1차 책임 |
 
 ### infrastructure/ — 배포 인프라
 

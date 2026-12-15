@@ -53,7 +53,7 @@ code-reviewer가 이미 호출되는 두 시점에서 plan `**Commit**` 필드�
 | `/flow-impl` Step 6 (post-implementation review) | 현재 Story 1건의 `**Commit**` 필드 |
 | `/flow-review` 시작 | plan 내 모든 Story `**Commit**` 필드 일괄 |
 
-검사 입력은 항상 `docs/_local/active/<topic>/implementation-plan.md`의 Story `**Commit**` 필드다. 커밋 이력(`git log`)은 사용하지 않는다 — `/flow-impl` Step 6는 Step 8 커밋 전에 실행되므로 `git log -1`은 이전 Story의 커밋을 반환하는 시점 충돌이 발생한다. plan 필드는 contract(`.harness/contracts/implementation-plan.md`)에 의해 실제 커밋 메시지와 동일함이 보장되므로 동등한 검사 대상이며, 커밋 전에 위반이 감지되면 사용자가 plan을 수정해 잘못된 메시지가 git history에 남지 않는다.
+검사 입력은 항상 `docs/topics/<topic>/implementation-plan.md`의 Story `**Commit**` 필드다. 커밋 이력(`git log`)은 사용하지 않는다 — `/flow-impl` Step 6는 Step 8 커밋 전에 실행되므로 `git log -1`은 이전 Story의 커밋을 반환하는 시점 충돌이 발생한다. plan 필드는 contract(`.harness/contracts/implementation-plan.md`)에 의해 실제 커밋 메시지와 동일함이 보장되므로 동등한 검사 대상이며, 커밋 전에 위반이 감지되면 사용자가 plan을 수정해 잘못된 메시지가 git history에 남지 않는다.
 
 ### WARNING 출력 형식
 

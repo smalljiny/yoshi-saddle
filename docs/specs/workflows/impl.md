@@ -15,7 +15,7 @@
 5. 커밋 대상 확정과 재시험
 6. Completion Criteria 판정
 7. 확인된 커밋
-8. 계획 문서에 완료 기록
+8. 계획 문서에 완료 기록 (Story 커밋 뒤 수정, 다음 Story 커밋에 실림)
 
 어느 단계든 실패하면 완료를 기록하기 전에 정지한다. 배치 실행이면 배치 전체가 멈춘다.
 
@@ -49,6 +49,17 @@ Claude Task 도구(`TaskCreate`·`TaskUpdate`)는 진행 표시용이다. Task �
     ├── story-check.js                     보고서 대조·재시험 기록·커밋 확인 CLI
     └── story-check-lib.js                 공용 도우미
 ```
+
+### 토픽 폴더 변수
+
+`/flow-impl`은 Step 1에서 두 폴더를 읽는다.
+
+| 변수 | 값 | 용도 |
+|---|---|---|
+| `<topic_dir>` | `localDir` (`docs/_local/topics/<topic>`) | `story-reports/` 보고서·기준선·`final.json` |
+| `<tracked_dir>` | 추적 폴더 `docs/topics/<topic>` | 계획 문서 위치. `story-check.js`에 `--tracked-dir`로 전달 |
+
+`localDir`이 없으면(옛 폴더 구조) 안내를 출력하고 어떤 Story도 실행하지 않고 정지한다. `<tracked_dir>`이 `^docs/topics/[A-Za-z0-9_-]+$`에 맞지 않으면 `TRACKED_DIR_UNEXPECTED`로 정지한다. 두 정지 모두 배치 상태를 정리하지 않아 다음 호출에서 재개 질문이 뜬다.
 
 ### implementation-plan.md 포맷
 
@@ -209,7 +220,7 @@ Story가 완료되면 같은 Edit에서 헤더를 `### [x] Story N`으로 바꾸
 위임 프롬프트는 다음 순서로 구성한다.
 
 1. `Language:` 줄
-2. Story ID, `attempt`, 보고서 경로(`<topic dir>/story-reports/<id>.json`)
+2. Story ID, `attempt`, 보고서 경로(`<topic_dir>/story-reports/<id>.json`, 로컬 폴더)
 3. 완료 보고서 계약 Load 지시
 
 구현 주체는 성공해도 실패해도 작업 끝에 보고서를 쓴다. `config`·`infra` Story는 메인 세션이 쓴다. 실패의 처리는 보고서 파일 유무로 갈린다.
@@ -264,9 +275,11 @@ Step 7은 계획 문서를 고치지 않는다.
 
 커밋은 한 번의 Bash 호출 안에서 `precommit` → `git --literal-pathspecs commit -F - -- <finalFiles>` → `postcommit` 순서로 실행한다. 각 단계는 `STORY_COMMIT_STEP=` 마커로 결과를 알린다. `postcommit`이 실패해도 이미 만든 커밋은 되돌리지 않고 정지한다.
 
+`precommit`이 `finalFiles`를 스테이징한 뒤 `git status`로 추적 폴더 `<tracked_dir>`의 변경 경로를 조사해 있으면 함께 스테이징한다. 이전 Story의 진행 표시(Step 9의 계획 수정)가 이 경로로 이번 Story 커밋에 실린다. 스테이징이 실패하면(`tracked-add-failed`) 커밋하지 않고 정지한다. 커밋 확인 질문에는 `finalFiles`와 함께 추적 폴더 경로가 표시된다.
+
 **Step 9 — 계획 문서에 완료 기록 (한 번의 Edit)**
 
-다음 네 가지를 한 번의 Edit으로 바꾼다.
+`<tracked_dir>`의 계획 문서를 Story 커밋 뒤에 고친다. Done 줄이 이 커밋의 SHA를 담으므로 같은 커밋에 넣을 수 없다. 수정은 다음 Story의 Step 8 커밋에 실리고, 마지막 Story의 표시는 `/flow-docs`의 폴더 삭제 커밋과 함께 사라진다. 다음 네 가지를 한 번의 Edit으로 바꾼다.
 
 - Story 헤더를 `[x]`로 바꾼다.
 - `- **Done**: <full sha>`(또는 `skipped`) 줄을 넣는다.
@@ -394,6 +407,7 @@ Step 5부터 커밋 실패까지의 구간에서 정지하면 Story 변경이 �
   - 실패한 Story를 자동으로 다시 시도하거나 건너뛰지 않는다. 대조 실패 시 구현 에이전트에 자동으로 다시 맡기지 않는다.
   - 모든 Story가 끝나도 `/flow-review`를 자동으로 부르지 않는다.
 - **완료 판정**
+  - 추적 폴더(`docs/topics/<topic>/`)는 Story 변경 판정 대상에서 제외하며, 계획 문서는 그 폴더에 있다.
   - 계획 문서가 Story 완료의 원천이다. `currentStory`는 계획 문서에서 다시 계산하고, 값이 다르면 계획 문서를 따른다.
   - Task 완료는 보고서 `tasks`로 판정한다. Task 도구 상태는 세션 단위의 진행 표시이며, 완료 판정에 쓰지 않는다.
   - 사용자의 기존 변경이 섞인 파일(`baseline-overlap`)과 바뀐 민감 파일(`sensitive-path`)은 커밋하지 않고 정지한다.

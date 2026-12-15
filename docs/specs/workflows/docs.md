@@ -4,13 +4,13 @@
 
 ## 개요
 
-`/flow-docs`는 `/flow-review`와 `/flow-pr` 사이에 위치한 독립 단계이다. 이 커맨드가 `docs/specs/<name>.md` 참조 문서를 **최초 생성**하는 책임을 진다. `/flow-done`의 문서 생성 경로(Step 4.1–4.5)는 이 단계를 건너뛴 경우의 폴백이다. 다음 세 단계로 동작한다:
+`/flow-docs`는 `/flow-review`와 `/flow-pr` 사이에 위치한 독립 단계이다. 이 커맨드가 `docs/specs/<name>.md` 참조 문서를 생성·갱신하는 책임을 진다. 다음 세 단계로 동작한다:
 
-1. **스펙 정합성 확인**: `git diff <base>...HEAD`로 실제 변경 내용을 파악하고 스펙과 비교해 불일치를 도출. 사용자 승인 후 `spec.md`를 수정한다.
+1. **스펙 정합성 확인**: `git diff <base>...HEAD`로 실제 변경 내용을 파악하고 스펙과 비교해 불일치를 도출. 사용자 승인 후 스펙 내용을 수정본으로 반영한다.
 2. **업데이트 대상 식별**: 변경 파일과 수정된 스펙을 분석해 기존 `docs/specs/` 파일 중 수정이 필요한 후보를 추론하고 사용자가 최종 승인한다.
-3. **문서 업데이트**: 승인된 파일을 부분 수정(섹션 단위) 또는 전체 재작성으로 갱신하고, 기존 파일이 없는 내용은 신규 생성한다. 완료 후 대표 문서를 선정해 `refDoc`에 기록하고 단일 커밋을 생성한다.
+3. **문서 업데이트**: 승인된 파일을 부분 수정(섹션 단위) 또는 전체 재작성으로 갱신하고, 기존 파일이 없는 내용은 신규 생성한다. 스펙과 결정 기록에서 아직 유효한 결정은 참조 문서의 `## Decisions` 절(`Decision | Rationale` 표)로 옮긴다. 완료 후 대표 문서를 선정해 `refDoc`에 기록하고, 같은 커밋에서 추적 토픽 폴더 `docs/topics/<topic>/`를 삭제한다.
 
-`docs/specs/` 파일은 git-tracked 영구 문서다. `spec.md`는 `docs/_local/`에 위치해 git-ignored이므로 이 커밋에 포함되지 않는다.
+`docs/specs/` 파일은 git-tracked 영구 문서다. 토픽 문서(스펙·계획·결정 기록)는 이 커밋에서 삭제되고 git 이력에 남는다.
 
 ## 구조
 
@@ -54,10 +54,15 @@ docs/
    git diff --name-only
    git diff --cached --name-only
    ```
-   세 소스를 병합·중복 제거한 뒤 `config.docs.sourceFilter`(prefix 목록)로 필터링한다. `sourceFilter`가 비어 있거나 미설정이면 필터를 적용하지 않는다. 세 소스가 모두 비면 사용자로부터 base 브랜치를 입력받아 재수집한다. 입력값은 토픽 `baseBranch`와 같은 브랜치 이름 규칙으로 검사하며 토픽 기록은 바꾸지 않는다. `doc-updater` 위임 프롬프트의 `Base branch:` 줄에는 diff에 실제로 쓴 base를 넣는다. `config.docs.sourceFilter` 스키마는 `dev-context-config.md` 참조.
+   세 소스를 병합·중복 제거한 뒤 `docs/topics/<topic>/` 아래 경로를 모두 제거하고(토픽 자신의 스펙·계획·결정 기록은 문서화 대상이 아니라 입력이다), `config.docs.sourceFilter`(prefix 목록)로 필터링한다. `sourceFilter`가 비어 있거나 미설정이면 필터를 적용하지 않는다. 세 소스가 모두 비면 사용자로부터 base 브랜치를 입력받아 재수집한다. 입력값은 토픽 `baseBranch`와 같은 브랜치 이름 규칙으로 검사하며 토픽 기록은 바꾸지 않는다. `doc-updater` 위임 프롬프트의 `Base branch:` 줄에는 diff에 실제로 쓴 base를 넣는다. `config.docs.sourceFilter` 스키마는 `dev-context-config.md` 참조.
 
-4. **스펙 정합성 확인**: `docs/_local/active/<topic>/spec.md`와 수집된 변경 내용을 비교해 불일치를 도출한다.
-   - 불일치 있음: 목록을 표시하고 일괄 승인 시 `spec.md`에 반영. 수정이 구현 목표를 변경하는 경우 즉시 중단한다.
+4. **스펙 정합성 확인**: 다음 순서의 첫 출처에서 스펙을 읽어 수집된 변경 내용과 비교해 불일치를 도출한다.
+   1. `spec` 필드 경로(보통 `docs/topics/<topic>/spec.md`)의 파일이 있으면 그 파일
+   2. 폴더가 이미 삭제된 재진입이면 `git log -1 --format=%H --diff-filter=D -- '<spec>'`로 삭제 커밋 `D`를 찾아 `git show 'D^:<spec>'`
+   3. 삭제가 스테이징만 되고 커밋이 실패했으면 `HEAD`의 `git show 'HEAD:<spec>'`
+
+   결정 기록과 계획도 같은 출처에서 읽는다.
+   - 불일치 있음: 목록을 표시하고 일괄 승인 시 스펙 수정본을 반영한다. 수정이 구현 목표를 변경하는 경우 즉시 중단한다.
    - 불일치 없음: "불일치 없음" 메시지 출력 후 다음 단계로 자동 진행.
 
 5. **`docs/specs/` 후보 추론**: 변경 파일과 (수정된) 스펙을 분석해 기존 `docs/specs/` 파일 중 업데이트 대상 후보를 추론하고 사용자가 최종 승인한다. 기존 파일에 매핑되지 않는 내용은 신규 파일 생성 후보로 표시한다.
@@ -68,7 +73,9 @@ docs/
 
 7. **대표 문서 선정 + `refDoc` 기록**: 업데이트 파일이 1개이면 자동 선정. 2개 이상이면 사용자가 선택하며 신규 생성 파일이 있으면 우선 제안한다. 선정된 경로를 `dev-context.js set-field --field=refDoc`으로 기록한다.
 
-8. **단일 커밋**: 업데이트된 모든 `docs/specs/*.md` 파일을 `git add`하고 HEREDOC 패턴으로 커밋한다. amend 금지. 커밋 메시지: first-run은 `docs: add <representative-name> reference`, re-entry는 `docs: update <representative-name> reference`.
+   **결정 이전**: 스펙과 결정 기록에서 아직 유효한 결정(기각 행 포함)을 선택해 선택한 문서의 `## Decisions` 절에 `Decision | Rationale` 표로 쓴다. 절이 있으면 중복 없이 병합하고, 없으면 문서 끝에 추가하며, 선택한 결정이 없으면 절을 만들지 않는다. 새 결정은 만들지 않는다.
+
+8. **단일 커밋**: 업데이트된 모든 `docs/specs/*.md` 파일을 `git add`하고, 추적 폴더 `docs/topics/<topic>`가 있으면 `git rm -r -q -f --ignore-unmatch -- 'docs/topics/<topic>'`과 `rm -rf`로 지워(마지막 Story의 진행 표시처럼 커밋되지 않은 변경과 추적되지 않는 파일 포함) 같은 커밋에 넣는다. 폴더가 이미 없으면(삭제 커밋 뒤 재진입) 건너뛴다. HEREDOC 패턴으로 커밋한다. amend 금지. 커밋 메시지: first-run은 `docs: add <representative-name> reference`, re-entry는 `docs: update <representative-name> reference`.
 
 9. **상태 전환**: `update-state --phase=docs --status=generated`. 완료 메시지에 업데이트 파일 목록과 대표 문서 경로를 함께 표시한다.
 
@@ -82,8 +89,8 @@ docs/
 ## 제약사항
 
 - `docs/specs/` 외 문서(`docs/guides/`, `docs/adr/` 등) 자동 업데이트는 지원하지 않음 — 별도 토픽으로 확장.
-- git-tracked 파일이므로 `/flow-done`의 아카이브 대상이 아님 — `docs/_local/`과 구별.
-- `spec.md`는 git-ignored(`docs/_local/`)이므로 이 커밋에 포함되지 않는다.
+- 참조 문서 변경과 토픽 폴더 삭제는 한 커밋이다. `git add`·`git rm`·`rm`·`git commit` 중 하나라도 실패하면 상태를 전환하지 않고 정지하며, 재실행으로 이어 간다.
+- 로컬 폴더 `docs/_local/topics/<topic>/`는 이 단계에서 건드리지 않는다. `/flow-done`이 삭제한다.
 - heading 불일치 시 퍼지 매칭 없이 즉시 전체 재작성으로 전환한다.
 - `refDoc`은 단일 대표 경로만 지원한다. `/flow-pr`의 PR body 계약이 단일 경로를 요구하므로 복수 경로 확장은 범위 밖이다.
 - 스펙 수정이 구현 목표를 변경하면 `/flow-docs`를 즉시 중단하고 `/flow-plan` 또는 `/flow-review`부터 재검토해야 한다.
