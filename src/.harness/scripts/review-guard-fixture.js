@@ -7,9 +7,12 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 export const TOPIC = 'demo'
-export const TOPIC_DIR = `docs/_local/active/${TOPIC}`
-export const SPEC_PATH = `${TOPIC_DIR}/spec.md`
-export const PLAN_PATH = `${TOPIC_DIR}/implementation-plan.md`
+// 로컬 폴더(리뷰 보고서 디렉토리, 토픽의 localDir). git이 무시한다
+export const TOPIC_DIR = `docs/_local/topics/${TOPIC}`
+// 추적 폴더: spec·plan이 있고 git에 커밋된다
+export const TRACKED_DIR = `docs/topics/${TOPIC}`
+export const SPEC_PATH = `${TRACKED_DIR}/spec.md`
+export const PLAN_PATH = `${TRACKED_DIR}/implementation-plan.md`
 
 const SPEC_ITEMS = [
   'Clarity of Intent', 'Non-goals Defined', 'Architecture Sufficient for Planning',
@@ -26,6 +29,7 @@ export function makeRepo() {
   const id = `review-guard-test-${Date.now()}-${Math.random().toString(36).slice(2)}`
   const root = join(realpathSync(tmpdir()), id)
   mkdirSync(join(root, TOPIC_DIR), { recursive: true })
+  mkdirSync(join(root, TRACKED_DIR), { recursive: true })
   writeFileSync(join(root, SPEC_PATH), '# spec\n', 'utf8')
   writeFileSync(join(root, PLAN_PATH), '# plan\n', 'utf8')
   return root
@@ -35,9 +39,9 @@ export function removeRepo(root) {
   rmSync(root, { recursive: true, force: true })
 }
 
-// 토픽 기본값(spec·plan 경로)에 extra 필드를 더한 토픽 객체
+// 토픽 기본값(spec·plan 추적 경로, localDir)에 extra 필드를 더한 토픽 객체
 export function topicData(extra = {}) {
-  return { phase: 'plan', status: 'reviewing', spec: SPEC_PATH, plan: PLAN_PATH, ...extra }
+  return { phase: 'plan', status: 'reviewing', spec: SPEC_PATH, plan: PLAN_PATH, localDir: TOPIC_DIR, ...extra }
 }
 
 export function writeContext(root, topics) {
@@ -88,8 +92,9 @@ export function git(root, ...args) {
 }
 
 // 임시 git 저장소: dev-context.js·validate-path.js 사본과 커밋된 README·.gitignore, 미추적 notes.txt.
+// 추적 폴더의 spec·plan은 커밋한다(commitTracked=false면 미추적으로 둔다 — 첫 확정 커밋 전 상태).
 // ignoreLocal=false면 docs/_local/을 무시하지 않는 배포(--skip-gitignore)를 흉내 낸다.
-export function makeGitRepo({ ignoreLocal = true } = {}) {
+export function makeGitRepo({ ignoreLocal = true, commitTracked = true } = {}) {
   const root = makeRepo()
   const scripts = join(root, '.harness/scripts')
   mkdirSync(scripts, { recursive: true })
@@ -99,7 +104,7 @@ export function makeGitRepo({ ignoreLocal = true } = {}) {
   writeFileSync(join(root, '.gitignore'), ignoreLocal ? 'docs/_local/\n' : '', 'utf8')
   writeFileSync(join(root, 'README.md'), '# fixture\n', 'utf8')
   git(root, 'init', '-q')
-  git(root, 'add', '.gitignore', 'README.md', '.harness')
+  git(root, 'add', '.gitignore', 'README.md', '.harness', ...(commitTracked ? [TRACKED_DIR] : []))
   git(root, 'commit', '-qm', 'init')
   writeFileSync(join(root, 'notes.txt'), 'untracked\n', 'utf8')
   return root
@@ -140,11 +145,12 @@ export function armFilter(root) {
   writeFileSync(join(root, 'README.md'), '# changed\n', 'utf8')
 }
 
-// root의 linked worktree(<root>-wt)를 만들고 토픽 디렉토리·spec·plan을 둔다. 반환: 절대 경로
+// root의 linked worktree(<root>-wt)를 만들고 로컬·추적 토픽 디렉토리와 spec·plan을 둔다. 반환: 절대 경로
 export function makeWorktree(root) {
   const wt = `${root}-wt`
   git(root, 'worktree', 'add', '-q', wt)
   mkdirSync(join(wt, TOPIC_DIR), { recursive: true })
+  mkdirSync(join(wt, TRACKED_DIR), { recursive: true })
   writeFileSync(join(wt, SPEC_PATH), '# spec\n', 'utf8')
   writeFileSync(join(wt, PLAN_PATH), '# plan\n', 'utf8')
   return wt

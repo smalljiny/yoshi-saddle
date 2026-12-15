@@ -133,12 +133,15 @@ export function latestBaselineName(fileNames) {
 
 // ---------- 리뷰 디렉토리 ----------
 
-// 실행 종류의 리뷰 디렉토리(저장소 상대): 등록된 spec/plan 파일의 디렉토리
+// 실행 종류의 리뷰 디렉토리(저장소 상대): 토픽의 로컬 폴더(localDir). 두 종류가 같은 디렉토리를 쓴다
+// kind는 종류 검사용으로만 받는다
 export function reviewDirFor(topicData, kind) {
   assertKind(kind)
-  const target = ownString(topicData, kind)
-  if (!isSafeRelPath(target)) throw new GuardError(`topic has no valid registered ${kind} path`)
-  return posix.dirname(toPosix(target))
+  const localDir = ownString(topicData, 'localDir')
+  if (!isSafeRelPath(localDir)) throw new GuardError('topic has no valid localDir; run dev-context.js migrate-layout')
+  const normalized = posix.normalize(toPosix(localDir)).replace(/\/+$/, '')
+  if (normalized === '' || normalized === '.') throw new GuardError('topic has no valid localDir; run dev-context.js migrate-layout')
+  return normalized
 }
 
 // 리뷰 디렉토리 파일 이름(정렬). 없으면 missingOk일 때 [], 아니면 예외

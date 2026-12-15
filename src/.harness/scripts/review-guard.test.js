@@ -5,11 +5,11 @@ import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
-  nextReportName, acceptReport, formatTimestamp, parseTimestamp,
+  nextReportName, acceptReport, formatTimestamp, parseTimestamp, inputHashes,
   latestBaselineName, latestReportName, listReviewDir, readVerifiedRecord, recordHash,
 } from './review-guard-lib.js'
 import {
-  makeRepo, removeRepo, topicData, touch, buildReport, TOPIC_DIR, SPEC_PATH,
+  makeRepo, removeRepo, topicData, touch, buildReport, TOPIC_DIR, TRACKED_DIR, SPEC_PATH,
 } from './review-guard-fixture.js'
 
 // 로컬 시각 2026-11-30 12:00:00
@@ -99,9 +99,30 @@ describe('nextReportName', () => {
     assert.throws(() => name('code'), /kind/)
   })
 
-  test('등록 경로가 저장소 밖(..)이면 예외', () => {
-    const td = topicData({ spec: '../outside/spec.md' })
-    assert.throws(() => nextReportName({ repoRoot: root, topicData: td, kind: 'spec', now: NOW }), /registered spec path/)
+  test('localDir이 저장소 밖(..)이면 예외', () => {
+    const td = topicData({ localDir: '../outside' })
+    assert.throws(() => nextReportName({ repoRoot: root, topicData: td, kind: 'spec', now: NOW }), /localDir/)
+  })
+})
+
+describe('inputHashes', () => {
+  let root
+  beforeEach(() => { root = makeRepo() })
+  afterEach(() => removeRepo(root))
+
+  // localDir은 정상이고 spec 경로만 ..를 담는다. 가리키는 파일은 실제로 있으므로 거부 사유는 경로 규칙이다.
+  test('spec 경로에 ..가 있으면 파일이 있어도 read-only input 예외', () => {
+    touch(root, SPEC_PATH)
+    const repoName = root.split('/').pop()
+    const td = topicData({ spec: `docs/../../${repoName}/${SPEC_PATH}` })
+    assert.throws(() => inputHashes(root, td, 'spec'), /read-only input not found: topics\.spec/)
+  })
+
+  test('정상 spec 경로는 해시를 돌려준다', () => {
+    touch(root, SPEC_PATH)
+    const [entry] = inputHashes(root, topicData(), 'spec')
+    assert.equal(entry.path, SPEC_PATH)
+    assert.match(entry.sha256, /^[0-9a-f]{64}$/)
   })
 })
 
@@ -198,7 +219,7 @@ describe('acceptReport', () => {
 
   describe('대상 줄', () => {
     test('spec: - Spec:이 등록 경로와 다름', () => {
-      const r = accept('spec', buildReport('spec', { header: ['- Spec: docs/_local/active/other/spec.md'] }))
+      const r = accept('spec', buildReport('spec', { header: ['- Spec: docs/topics/other/spec.md'] }))
       assert.equal(r.ok, false)
       assert.ok(hasReason(r, /- Spec:/))
     })
@@ -208,7 +229,7 @@ describe('acceptReport', () => {
       assert.ok(hasReason(r, /- Spec:/))
     })
     test('plan: - Plan:이 등록 경로와 다름', () => {
-      const header = ['- Plan: docs/_local/active/demo/other-plan.md', `- Spec: ${SPEC_PATH}`]
+      const header = [`- Plan: ${TRACKED_DIR}/other-plan.md`, `- Spec: ${SPEC_PATH}`]
       const r = accept('plan', buildReport('plan', { header }))
       assert.equal(r.ok, false)
       assert.ok(hasReason(r, /- Plan:/))
@@ -219,7 +240,7 @@ describe('acceptReport', () => {
       assert.ok(hasReason(r, /- Spec:/))
     })
     test('plan: - Spec:이 다른 토픽 스펙', () => {
-      const header = [`- Plan: ${topicData().plan}`, '- Spec: docs/_local/active/other/spec.md']
+      const header = [`- Plan: ${topicData().plan}`, '- Spec: docs/topics/other/spec.md']
       const r = accept('plan', buildReport('plan', { header }))
       assert.equal(r.ok, false)
       assert.ok(hasReason(r, /- Spec:/))
@@ -292,7 +313,7 @@ describe('listReviewDir', () => {
     try {
       assert.deepEqual(listReviewDir(root, 'nope', { missingOk: true }), [])
       assert.throws(() => listReviewDir(root, 'nope'), /review directory not found/)
-      assert.deepEqual(listReviewDir(root, TOPIC_DIR), ['implementation-plan.md', 'spec.md'])
+      assert.deepEqual(listReviewDir(root, TRACKED_DIR), ['implementation-plan.md', 'spec.md'])
     } finally {
       removeRepo(root)
     }
