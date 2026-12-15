@@ -1,5 +1,6 @@
 // story-check-fixture.js — story-check 테스트 공용 fixture (운영 코드가 import하지 않는다)
-// 임시 git 저장소를 만들고, 토픽 디렉토리(docs/_local/, gitignore 대상)에 계획 문서와 보고서를 둔다.
+// 임시 git 저장소를 만들고, 추적 토픽 폴더(docs/topics/)에 계획 문서를, 로컬 토픽 폴더(docs/_local/, gitignore 대상)에
+// 보고서를 둔다.
 import { mkdirSync, writeFileSync, rmSync, realpathSync, readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -7,8 +8,9 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { main } from './story-check.js'
 
-export const TOPIC_DIR = 'docs/_local/active/demo'
-export const PLAN_PATH = `${TOPIC_DIR}/implementation-plan.md`
+export const TOPIC_DIR = 'docs/_local/topics/demo'
+export const TRACKED_DIR = 'docs/topics/demo'
+export const PLAN_PATH = `${TRACKED_DIR}/implementation-plan.md`
 export const REPORTS_DIR = `${TOPIC_DIR}/story-reports`
 export const CONTRACT_PATH = join(dirname(fileURLToPath(import.meta.url)), '../contracts/completion-report.md')
 export const NOW = new Date(Date.UTC(2026, 11, 5, 13, 41, 43))
@@ -21,7 +23,7 @@ export function git(root, ...args) {
   return r.stdout
 }
 
-// 커밋된 README·src/old.js·src/keep.js와 docs/_local/ 무시 규칙을 가진 임시 저장소. 반환: 절대 경로
+// 커밋된 README·src/old.js·src/keep.js·추적 계획 문서와 docs/_local/ 무시 규칙을 가진 임시 저장소. 반환: 절대 경로
 export function makeRepo() {
   const id = `story-check-test-${Date.now()}-${Math.random().toString(36).slice(2)}`
   const root = join(realpathSync(tmpdir()), id)
@@ -31,8 +33,10 @@ export function makeRepo() {
   writeFileSync(join(root, 'README.md'), '# fixture\n', 'utf8')
   writeFileSync(join(root, 'src/old.js'), 'export const old = 1\n', 'utf8')
   writeFileSync(join(root, 'src/keep.js'), 'export const keep = 1\n', 'utf8')
+  mkdirSync(join(root, TRACKED_DIR), { recursive: true })
+  writeFileSync(join(root, PLAN_PATH), '# Implementation Plan: demo\n', 'utf8')
   git(root, 'init', '-q')
-  git(root, 'add', '.gitignore', 'README.md', 'src')
+  git(root, 'add', '.gitignore', 'README.md', 'src', PLAN_PATH)
   git(root, 'commit', '-qm', 'init')
   return root
 }

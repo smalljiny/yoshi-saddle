@@ -129,15 +129,17 @@ function pathKind(abs) {
   }
 }
 
+// path가 dirs 중 하나 자체이거나 그 아래 경로인가
+export const isUnderAny = (path, dirs) => dirs.some(d => path === d || path.startsWith(`${d}/`))
+
 // 현재 작업 트리 상태 맵: 경로 → { xy, staged, hash }. extraPaths(기준선에만 있는 경로 등)는
-// status에 없으면 깨끗한 상태(xy '  ')로 함께 해시한다. excludeDir 아래 경로(story-reports/ 등
-// 스크립트 기록)는 docs/_local/이 무시되지 않는 저장소에서도 Story 변경으로 보지 않도록 뺀다
-export function workingState(root, extraPaths = [], excludeDir = null) {
+// status에 없으면 깨끗한 상태(xy '  ')로 함께 해시한다. excludeDirs 아래 경로는 뺀다 — story-reports/ 등
+// 스크립트 기록(docs/_local/이 무시되지 않는 저장소 대비)과, 진행 표시가 바뀌는 추적 토픽 폴더
+export function workingState(root, extraPaths = [], excludeDirs = []) {
   const raw = runGit(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'])
-  const inExcluded = p => excludeDir !== null && (p === excludeDir || p.startsWith(`${excludeDir}/`))
-  const entries = parseStatusZ(raw).filter(e => !inExcluded(e.path))
+  const entries = parseStatusZ(raw).filter(e => !isUnderAny(e.path, excludeDirs))
   const listed = new Map(entries.map(e => [e.path, e.xy]))
-  const clean = extraPaths.filter(p => !listed.has(p))
+  const clean = extraPaths.filter(p => !listed.has(p) && !isUnderAny(p, excludeDirs))
   const all = [...listed.keys(), ...clean]
   const hashes = hashPaths(root, all)
   return Object.fromEntries(all.map(p => {
@@ -159,9 +161,9 @@ export function changedPaths(baseFiles, state) {
   return Object.fromEntries(changed.map(p => [p, Object.hasOwn(state, p) ? state[p].hash : DELETED]))
 }
 
-// 기준선 기록 뒤 현재 순변경을 계산한다. 반환: { path → hash }
-export function currentChanges(root, baseFiles, excludeDir = null) {
-  return changedPaths(baseFiles, workingState(root, Object.keys(baseFiles), excludeDir))
+// 기준선 기록 뒤 현재 순변경을 계산한다. excludeDirs는 workingState와 같다. 반환: { path → hash }
+export function currentChanges(root, baseFiles, excludeDirs = []) {
+  return changedPaths(baseFiles, workingState(root, Object.keys(baseFiles), excludeDirs))
 }
 
 // cwd가 저장소 최상위인지 확인한다(status 경로는 최상위 기준이고 해시는 cwd 기준이다)

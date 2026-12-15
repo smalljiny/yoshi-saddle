@@ -487,7 +487,7 @@ describe('edge cases', () => {
     writeReport(root, 'S2', fullReport(attempt, ['src/foo.js', PLAN_PATH]))
     const base = readJson(root, `${REPORTS_DIR}/S2.baseline.json`)
     assert.equal(Object.keys(base.files).some(p => p.includes('story-reports')), false)
-    // 계획 문서는 기준선에 이미 미추적이고 그대로이므로 바뀐 경로가 아니다
+    // 계획 문서는 기준선에 이미 바뀐 상태로 있고 그대로이므로 바뀐 경로가 아니다
     assert.deepEqual(verify(root, 'S2').out.problems, [{ code: 'phantom-change', detail: PLAN_PATH }])
   })
 
