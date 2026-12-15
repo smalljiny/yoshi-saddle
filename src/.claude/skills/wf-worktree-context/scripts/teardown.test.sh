@@ -185,7 +185,8 @@ branch_before_result() {
 }
 # no_stage_dirs — main docs/_local 에 옛 단계 폴더(done·backlog·active)가 없다.
 no_stage_dirs() {
-  absent "$REPO/docs/_local/done" && absent "$REPO/docs/_local/backlog" && absent "$REPO/docs/_local/active"
+  local d="$REPO/docs/_local"
+  absent "$d/done" && absent "$d/backlog" && absent "$d/active"
 }
 
 IS_ROOT=""

@@ -1,5 +1,5 @@
 ---
-version: 14
+version: 15
 ---
 # Development Workflow
 
@@ -17,23 +17,26 @@ This rule extends the feature implementation workflow from git-workflow.md.
 
 - Start a new topic with `/flow-spec <topic>`
 - Load the brainstorming skill to write a spec draft collaboratively
-- Save draft to `docs/_local/backlog/<topic>/spec.md`
+- Save draft to the tracked topic folder `docs/topics/<topic>/spec.md` (with `spec-decisions.md`); review reports go to the local folder `docs/_local/topics/<topic>/` (`localDir`, git-ignored)
 - **Register topic** in `dev-context.json` at `spec:drafting` immediately after saving
 - Transition to `spec:reviewing` before requesting a review (records `reviewBaseline` for the new round)
-- Run the review loop with the engine in `config.review.engine` (`codex`·`antigravity`·`claude`) until READY. Automatic runs go through the `adapter-review-cli` skill, which verifies the result and publishes only a verified report; manual runs show the engine's command, e.g. `codex "spec-review 스킬로 docs/_local/backlog/<topic>/spec.md를 리뷰해줘"`
+- Run the review loop with the engine in `config.review.engine` (`codex`·`antigravity`·`claude`) until READY. Automatic runs go through the `adapter-review-cli` skill, which verifies the result and publishes only a verified report; manual runs show the engine's command, e.g. `codex "spec-review 스킬로 docs/topics/<topic>/spec.md를 리뷰해줘"`
 - NOT READY → rollback to `spec:drafting`, fix and re-review
 - Spec is confirmed (`spec:confirmed`) when this round's published report (chosen by `review-guard.js select`) has decision `READY` or `READY WITH NOTE`
+- **Confirmation commit**: after `spec:confirmed`, `spec.md` and `spec-decisions.md` are committed to the base branch and pushed (`topic-docs.js commit --kind=spec`, path-limited). The draft is never committed during review. A re-run resumes a confirmed-but-uncommitted or committed-but-unpushed spec
 
 ### 2. Plan (`/flow-plan`)
 
 - **Gate**: topic must be `spec:confirmed` — checked via `dev-context.js read --field=phase/status`
-- Run with a topic argument or select from backlog list
-- Moves `backlog/<topic>/` → `active/<topic>/`, updates paths in `dev-context.json`
-- **planner** agent auto-activates with `docs/_local/active/<topic>/spec.md` as input
-- Deliverable: `docs/_local/active/<topic>/implementation-plan.md`
+- Run with a topic argument or select from the topics in `docs/topics/` whose spec is confirmed
+- No folder move: the spec stays in `docs/topics/<topic>/`
+- **planner** agent auto-activates with `docs/topics/<topic>/spec.md` as input
+- Deliverable: `docs/topics/<topic>/implementation-plan.md` (tracked); plan-review reports go to `docs/_local/topics/<topic>/`
 - After planner completes: transition to `plan:ready`, then `plan:reviewing`
 - Run plan-review with the engine in `config.review.engine` (automatic: `adapter-review-cli`; manual: the engine's command)
 - NOT READY → `plan:ready`, re-plan; READY → `plan:confirmed` (set by the adapter's publish in automatic runs, by the plan-review skill in manual runs)
+- **Confirmation commit**: at `plan:confirmed`, `/flow-plan` commits `implementation-plan.md` to the base branch and pushes it (`topic-docs.js commit --kind=plan`). After a manual review, re-run `/flow-plan` to make this commit
+- The hub runs `/flow-spec` and `/flow-plan` on the base branch; `/flow-worktree start` needs `plan:confirmed` or later and the committed documents
 
 ### 3. Implement Stories (`/flow-impl`)
 
@@ -42,7 +45,7 @@ This rule extends the feature implementation workflow from git-workflow.md.
 - First Story: transitions to `impl:in-progress`
 - 1. **tdd-specialist** auto-called → RED-GREEN-REFACTOR cycle
 - 2. Immediately after implementation, **code-reviewer** auto-called → instant feedback + fixes
-- 3. Commit
+- 3. Commit — the plan's progress marks (`**Done**`, checkboxes) are written after the Story commit and ride the next Story commit (the last Story's marks are removed with the folder by the `/flow-docs` deletion commit); `story-check` leaves `docs/topics/<topic>/` out of the Story change check
 
 ### 4. Final Review (`/flow-review`)
 
@@ -63,20 +66,20 @@ Must pass before completing:
 ### 6. Docs (`/flow-docs`)
 
 - **Gate**: topic must be `review:in-progress` — blocks if not met
-- Reconciles spec with implementation, updates existing `docs/specs/` files (or creates new ones), and commits
+- Reconciles spec with implementation, updates existing `docs/specs/` files (or creates new ones), carries still-valid decisions into them, and deletes `docs/topics/<topic>/` in the same commit
 - On completion: transitions to `docs:generated`
 
 ### 7. PR (`/flow-pr`)
 
 - **Gate**: topic must be `docs:generated` — blocks if not met
 - Pushes the current branch to `pushRemote` and creates a GitHub Pull Request
-- PR title and body come from the plan `**Commit**` field + `.harness/templates/pr-body.md`
+- PR title and body come from the plan `**Commit**` field + `.harness/templates/pr-body.md`; the plan and spec are read with `git show` from the commit before the `/flow-docs` deletion, and the Spec link points to the `docs/specs/` document
 - On completion: transitions to `pr:created`
 
 ### 8. Done (`/flow-done`)
 
 - **Gate**: topic must be `pr:created` — blocks if not met
-- Moves **all** artifacts to `docs/_local/done/<topic>/` — no deletions: spec.md, spec-review-*.md, spec-decisions.md, plan-review-*.md, implementation-plan.md, review-report-*.md
+- Deletes the local topic folder `docs/_local/topics/<topic>/` (review reports, `story-reports/`, `review-report-*`) — no `done/` archive; the spec, plan, and decision record stay in git history
 - Removes topic from `dev-context.json` via `remove-topic`
 - Switches `current_topic` to next active topic (or null if none remain)
 - Reference document generation is handled by `/flow-docs` — `/flow-done` does not regenerate or modify `docs/specs/`
@@ -84,37 +87,50 @@ Must pass before completing:
 ## Topic Management
 
 ```
-/flow-topic                   현재 active 토픽과 backlog 목록 확인
-/flow-topic switch <name>     다른 active 토픽으로 전환 (backlog 토픽은 /flow-plan 필요)
+/flow-topic                   현재 토픽·등록 토픽과 docs/topics/의 미등록 토픽 목록 확인
+/flow-topic switch <name>     다른 등록 토픽으로 전환 (미등록 토픽은 그 상태를 가진 체크아웃에서 진행)
 ```
 
 Topic registration happens at `/flow-spec` (not `/flow-plan`). Running `/flow-topic <name>` directly is deprecated.
 
 ## Document Lifecycle
 
+토픽 문서는 두 폴더에 둔다. 단계 폴더(`backlog/`·`active/`·`done/`)와 그 사이의 이동은 없다 — 단계는 `dev-context.json` 상태가 표현한다.
+
+- **추적 폴더** `docs/topics/<topic>/` — `spec.md`, `spec-decisions.md`, `implementation-plan.md`. 확정 때 기준 브랜치에 커밋·push한다.
+- **로컬 폴더** `docs/_local/topics/<topic>/` (`localDir`, git-ignored) — `spec-review-*`, `plan-review-*`, `story-reports/`, `review-report-*`.
+
 ```
-스펙 초안  →  docs/_local/backlog/<topic>/spec.md        (git-ignored)
-              dev-context.json: phase=spec, status=drafting
-              /flow-spec 리뷰 루프 → status=reviewing → confirmed
+스펙 초안  →  docs/topics/<topic>/spec.md, spec-decisions.md   (추적, 리뷰 중 커밋하지 않음)
+              리뷰 보고서 → docs/_local/topics/<topic>/        (git-ignored)
+              dev-context.json: phase=spec, status=drafting → reviewing → confirmed
+              확정 커밋: spec.md·spec-decisions.md → 기준 브랜치 커밋 + push
 
-플랜 수립  →  docs/_local/active/<topic>/                (backlog/에서 이동)
-              implementation-plan.md 생성
+플랜 수립  →  docs/topics/<topic>/implementation-plan.md      (폴더 이동 없음)
               dev-context.json: phase=plan, status=ready → reviewing → confirmed (review engine)
+              확정 커밋: implementation-plan.md → 기준 브랜치 커밋 + push (/flow-plan)
+              이후 /flow-worktree start 가능 (커밋된 문서를 base 체크아웃에서 받음)
 
-구현 중    →  docs/_local/active/<topic>/                (git-ignored)
+구현 중    →  토픽 브랜치. 계획 진행 표시는 다음 Story 커밋에 실림 (마지막 Story 표시는 커밋되지 않음)
+              Story 보고서 → docs/_local/topics/<topic>/story-reports/
               dev-context.json: phase=impl, status=in-progress
 
-리뷰       →  dev-context.json: phase=review, status=in-progress
+리뷰       →  review-report-* → docs/_local/topics/<topic>/
+              dev-context.json: phase=review, status=in-progress
 
-문서       →  docs/specs/<confirmed-name>.md             (git-tracked, /flow-docs가 생성·갱신)
+문서       →  docs/specs/<confirmed-name>.md 생성·갱신 + 유효한 결정 이전
+              같은 커밋에서 docs/topics/<topic>/ 삭제 (/flow-docs)
               dev-context.json: phase=docs, status=generated
 
-PR         →  GitHub PR 생성, 브랜치 push
+PR         →  계획·스펙은 삭제 직전 커밋에서 git show로 읽음, Spec 링크는 docs/specs/ 문서
+              GitHub PR 생성, 브랜치 push
               dev-context.json: phase=pr, status=created
 
-완료       →  docs/_local/done/<topic>/                  (git-ignored, 모든 산출물 보존)
+완료       →  docs/_local/topics/<topic>/ 삭제 (아카이브 없음, 이력은 git)
               dev-context.json에서 토픽 제거 (/flow-done은 docs/specs/를 변경하지 않음)
 ```
+
+PR diff에서 토픽 문서는 추가와 삭제가 상쇄되고, 병합 뒤 기준 브랜치에는 `docs/topics/<topic>/`가 남지 않는다. 옛 구조(`backlog/`·`active/`)의 토픽은 `dev-context.js migrate-layout`으로 옮긴다(`.harness/harness-guide.md` > 업그레이드: 토픽 문서 구조 이전).
 
 ## Shell Portability
 
@@ -177,11 +193,11 @@ grep -rn 'from "lodash"' src --include='*.ts'
 |-------|---------|
 | `spec:drafting` | `/flow-spec` registers topic |
 | `spec:reviewing` | `/flow-spec` before the review request |
-| `spec:confirmed` | `/flow-spec` after READY decision |
+| `spec:confirmed` | `/flow-spec` after READY decision (then commits `spec.md`·`spec-decisions.md` to the base branch and pushes) |
 | `plan:ready` | `/flow-plan` after planner |
 | `plan:reviewing` | `/flow-plan` before the plan-review request |
-| `plan:confirmed` | plan-review READY (automatic: adapter publish; manual: plan-review skill; on resume: `/flow-plan` re-entry) |
+| `plan:confirmed` | plan-review READY (automatic: adapter publish; manual: plan-review skill; on resume: `/flow-plan` re-entry); `/flow-plan` then commits `implementation-plan.md` to the base branch and pushes |
 | `impl:in-progress` | `/flow-impl` first Story |
 | `review:in-progress` | `/flow-review` on start |
-| `docs:generated` | `/flow-docs` after commit |
+| `docs:generated` | `/flow-docs` after the commit that updates `docs/specs/` and deletes `docs/topics/<topic>/` |
 | `pr:created` | `/flow-pr` after PR creation |

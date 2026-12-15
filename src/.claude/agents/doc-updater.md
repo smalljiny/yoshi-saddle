@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 name: doc-updater
 description: Expert in synchronizing documentation with code changes. Use after implementation is complete. Invoked by /flow-docs for large full rewrites of reference documents.
 tools: Read, Write, Edit, Grep, Glob
@@ -93,8 +93,12 @@ When new patterns, rules, or important design decisions emerge:
 docs/
 ├── guides/          How to apply to new projects, component authoring guides
 ├── specs/           Completed feature specifications (permanent reference)
-└── _local/          Work-in-progress documents (git-ignored)
-    └── <topic>/
-        ├── spec.md
-        └── implementation-plan.md
+├── topics/          In-progress topic documents (git-tracked; deleted when docs/specs/ is updated)
+│   └── <topic>/
+│       ├── spec.md
+│       ├── spec-decisions.md
+│       └── implementation-plan.md
+└── _local/          Local working files (git-ignored)
+    └── topics/
+        └── <topic>/ Review reports, story-reports/, review-report-* (deleted on topic completion)
 ```

@@ -189,7 +189,8 @@ check "C worktree state copy has baseBranch integ" topic_base_is "$WT/docs/_loca
 # --- (p1) 세 문서가 base 에 커밋됨 → 체크아웃으로 받고 로컬 폴더만 복사 ---
 check "p1 topic docs checked out" test -f "$WT/docs/topics/$TOPIC/spec.md" -a -f "$WT/docs/topics/$TOPIC/implementation-plan.md" -a -f "$WT/docs/topics/$TOPIC/spec-decisions.md"
 check "p1 local topic folder copied" same_file_c "$FIX/docs/_local/topics/$TOPIC/spec-review-260101000000.md" "$WT/docs/_local/topics/$TOPIC/spec-review-260101000000.md"
-check "p1 no old stage folders" test ! -e "$WT/docs/_local/backlog" -a ! -e "$WT/docs/_local/active" -a ! -e "$WT/docs/_local/done"
+WT_LOCAL="$WT/docs/_local"
+check "p1 no old stage folders" test ! -e "$WT_LOCAL/backlog" -a ! -e "$WT_LOCAL/active" -a ! -e "$WT_LOCAL/done"
 # --- (p6) 격리 확인·status clean ---
 check "p6 isolation probe is the target topic" probe_is "$WORK/c/out" "$TOPIC"
 check "p6 worktree status clean" test -z "$(git -C "$WT" status --porcelain)"

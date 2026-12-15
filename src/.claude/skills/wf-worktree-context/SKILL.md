@@ -1,5 +1,5 @@
 ---
-version: 16
+version: 17
 name: wf-worktree-context
 description: Provision an isolated sibling git worktree for a confirmed topic and inject the git-untracked harness context (shared tooling symlinks, .harness copy, per-worktree docs/_local, local topic folder copy, env, dev-context isolation; topic documents come from the base checkout after a commit check), then tear it down once the topic is gone from the worktree dev-context. Use when a topic moves to worktree-rooted implementation so /flow-* runs isolated from the main hub's dev-context, or when removing such a worktree. Not for browser/cmux control — pane targeting stays with the caller.
 origin: harness
@@ -17,7 +17,7 @@ Boundary: 이 스킬은 worktree 프로비저닝·teardown 만 한다. `git work
 
 ## When to Activate
 
-- 토픽이 `spec:confirmed`·`plan:confirmed` 이후로 worktree-rooted 구현에 들어갈 때
+- 토픽이 `plan:confirmed` 이후로 worktree-rooted 구현에 들어갈 때 (스펙·계획 확정 커밋이 base 에 있어야 한다)
 - 병렬 토픽을 각자 worktree(dev-context 격리)로 진행할 때
 - worktree 작업이 끝나(`pr:created`·`/flow-done` 후) worktree 를 제거할 때 — teardown 이 worktree dev-context 에서 토픽이 제거됐는지 먼저 확인
 
@@ -44,7 +44,7 @@ Boundary: 이 스킬은 worktree 프로비저닝·teardown 만 한다. `git work
 
 ### Step 1 — 전제 확인
 
-토픽이 dev-context 에 등록되고 확정 단계인지 확인한다. `phase:status` 가 `spec:confirmed` 이상이면 진행한다.
+토픽이 dev-context 에 등록되고 계획이 확정됐는지 확인한다. `phase:status` 가 `plan:confirmed` 이상(`plan:confirmed`·`impl:in-progress`·`review:in-progress`·`docs:generated`·`pr:created`)이면 진행하고, `spec:*`·`plan:ready`·`plan:reviewing` 이면 main hub 에서 `/flow-plan` 으로 계획을 확정·커밋한 뒤 다시 실행한다.
 
 ```bash
 node .harness/scripts/dev-context.js read --topic=<topic> --field=phase
@@ -77,7 +77,7 @@ bash .claude/skills/wf-worktree-context/scripts/provision.sh <topic>
 
 ## Operating Rule
 
-worktree 프로비저닝 후 그 토픽의 `/flow-*` 는 **worktree-rooted 세션에서만** 실행한다. main hub 세션에서 그 토픽의 `/flow-plan`·`/flow-impl` 등을 돌리면 main dev-context 를 건드려 격리가 깨진다. main hub 는 `/flow-spec`(탐색적·리뷰 루프성) 까지만 담당하고, plan 이후는 worktree 세션이 소유한다.
+worktree 프로비저닝 후 그 토픽의 `/flow-*` 는 **worktree-rooted 세션에서만** 실행한다. main hub 세션에서 그 토픽의 `/flow-plan`·`/flow-impl` 등을 돌리면 main dev-context 를 건드려 격리가 깨진다. main hub 는 `/flow-spec`·`/flow-plan`(스펙·계획 작성, 리뷰 루프, base 브랜치 확정 커밋) 까지 담당하고, 계획 확정 뒤 `/flow-impl` 부터는 worktree 세션이 소유한다.
 
 ## Procedure — Teardown
 

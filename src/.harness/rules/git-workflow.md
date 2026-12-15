@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 ---
 # Git Workflow
 
@@ -101,13 +101,25 @@ node .harness/scripts/dev-context.js set-field \
 **branchType**: 기본값은 `feature`. `hotfix`/`release` 브랜치는 현재 미구현이며 별도 토픽에서 확장한다.
 브랜치 패턴은 `config.git.branchPattern`으로 override 가능하다.
 
+## Topic Document Commits
+
+토픽 문서(`docs/topics/<topic>/`의 `spec.md`·`spec-decisions.md`·`implementation-plan.md`)의 확정 커밋은 토픽 브랜치가 아니라 **기준 브랜치에 직접** 들어가고 바로 push된다. 스펙은 `spec:confirmed` 때(`/flow-spec`), 계획은 `plan:confirmed` 때(`/flow-plan`) `topic-docs.js commit`이 커밋한다.
+
+- hub의 체크아웃 브랜치가 토픽의 기준 브랜치(`resolve-base`)와 같아야 한다. 다르면 멈춘다.
+- 커밋은 경로를 지정해 만들어 hub의 다른 변경을 섞지 않는다.
+- 커밋·push가 실패하면 멈춘다. 상태 전이는 되돌리지 않고, 재실행이 "확정됐지만 커밋되지 않음"·"커밋됐지만 push되지 않음"을 감지해 이어 간다.
+- push가 거절되면(원격이 앞섬) rebase·merge를 자동으로 하지 않고 알린다.
+- 기준 브랜치에 push하지 않은 로컬 커밋 중 `docs/topics/` 밖을 바꾼 커밋이 있으면 push하지 않고 멈춘다(`unrelated-local-commits`).
+
+구현 중 계획의 진행 표시는 Story 커밋 뒤에 고쳐 다음 Story 커밋에 실리고(마지막 Story 표시는 커밋되지 않는다), `/flow-docs`가 참조 문서 갱신 커밋에서 토픽 폴더를 지운다. 그래서 PR diff에서 토픽 문서는 추가·삭제가 상쇄된다.
+
 ## PR Workflow
 
 PR 생성은 `/flow-docs → /flow-pr → /flow-done` 순서로 진행한다:
 
-1. **`/flow-docs`** — 구현 완료 후 참조 문서(`docs/specs/<name>.md`) 생성 + commit
+1. **`/flow-docs`** — 구현 완료 후 참조 문서(`docs/specs/<name>.md`) 생성·갱신 + 추적 토픽 폴더(`docs/topics/<topic>/`) 삭제를 한 commit으로
 2. **`/flow-pr`** — push + PR 제목·body 작성(`.harness/templates/pr-body.md` 기반) + `gh pr create` 실행
-3. **`/flow-done`** — PR 생성 완료 후 artifact archive + topic 제거
+3. **`/flow-done`** — PR 생성 완료 후 로컬 토픽 폴더(`docs/_local/topics/<topic>/`) 삭제 + topic 제거 (아카이브 없음)
 
 **`/flow-pr` 실행 전 체크리스트:**
 - [ ] working tree clean (uncommitted 변경 없음)
