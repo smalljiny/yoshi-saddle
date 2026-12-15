@@ -390,3 +390,18 @@ Required Fix {fix_id}를 기각할까요?
 ```text
   지운 폴더에 git이 추적하지 않는 파일이 남았습니다(필요 없으면 직접 지우세요): {path}
 ```
+
+## SPEC_FILE_MISSING
+
+```text
+확정된 스펙 docs/topics/{topic}/spec.md가 작업 트리에는 없지만 HEAD에는 커밋돼 있습니다.
+분할로 폐기된 부모로 보지 않으며, 아무것도 커밋하거나 지우지 않았습니다.
+git restore --staged --worktree -- 'docs/topics/{topic}'로 되살린 뒤 /flow-spec {topic}을 다시 실행하세요.
+```
+
+## SPEC_NOT_TRACKED_LAYOUT
+
+```text
+{topic}의 스펙이 추적 토픽 폴더에 있지 않습니다(spec 필드: {spec}).
+먼저 node .harness/scripts/dev-context.js migrate-layout을 실행한 뒤 /flow-spec {topic}을 다시 실행하세요.
+```

@@ -53,11 +53,12 @@
 | `base-not-configured` | 기준 브랜치를 정할 수 없음 |
 | `branch-mismatch` | 체크아웃 브랜치가 기준 브랜치와 다름(detached HEAD 포함) |
 | `outside-topic-dir` | 문서 경로가 `docs/topics/<topic>/` 아래의 정규화된 상대 경로가 아님 |
-| `doc-missing` | 문서가 작업 트리에도 HEAD 트리에도 없음 |
+| `doc-missing` | `commit`: 대상 문서(`spec`·`plan`)가 작업 트리에 없음(HEAD에만 있어도 삭제를 커밋하지 않는다). `check`: 문서가 작업 트리에도 `<ref>`에도 없음 |
 | `fetch-failed` | 원격 기준 브랜치를 가져오지 못함 |
 | `unrelated-local-commits` | push 전 로컬 커밋 중 `docs/topics/` 밖을 바꾼 것이 있음 |
 | `push-rejected` | push가 거절됨 |
 | `untracked-left` | `retire` 뒤 추적되지 않은 파일이 폴더에 남음 |
+| `uncommitted-changes` | `retire`: 폴더의 추적 파일에 커밋되지 않은 수정·추가가 있어 지우지 않음 |
 | `field-not-set`, `ref-not-found`, `not-committed` | `check`가 필드 미설정·ref 없음·ref에 커밋되지 않았거나 작업 트리와 다름을 보고 |
 
 ## Behavior
@@ -92,11 +93,12 @@ PR diff에는 세 토픽 문서가 삭제로만 나타난다. 확정 커밋이 �
 
 **`check [--ref=<branch>]`**
 
-- 스펙·계획(결정 기록은 `<ref>`에 있을 때)이 `<ref>`에 커밋돼 있고 작업 트리와 같은지(추적되지 않은 변경 없음, `git diff` 없음) 확인한다. 기본 `<ref>`는 `resolve-base`(기록 고정 없음)의 기준 브랜치다.
+- 스펙·계획(결정 기록은 작업 트리나 `<ref>`에 있을 때)이 `<ref>`에 커밋돼 있고 작업 트리와 같은지(추적되지 않은 변경 없음, `git diff` 없음) 확인한다. 기본 `<ref>`는 `resolve-base`(기록 고정 없음)의 기준 브랜치다.
 - 쓰기 없이 판정만 한다. `/flow-worktree start`가 사용한다.
 
 **`retire`** (stdin: 커밋 메시지)
 
+- 폴더의 추적 파일에 커밋되지 않은 수정·추가(스테이징 포함)가 있으면 아무것도 지우지 않고 파일마다 `uncommitted-changes`를 보고한다. 삭제만 스테이징된 상태(이전 실행의 커밋 실패)는 이어 간다.
 - `HEAD`에 추적되는 `docs/topics/<topic>/` 파일이 있으면 `git rm -r`로 지우는 경로 한정 커밋을 만들고 push한다. 추적되는 파일이 없으면 커밋하지 않는다.
 - 삭제 뒤 폴더에 추적되지 않은 파일이 남으면 `untracked-left`로 알린다(커밋·push 결과는 그대로 보고한다).
 - hub에서 `--discard-unfinished`로 버린 토픽의 추적 문서를 정리할 때 쓴다.

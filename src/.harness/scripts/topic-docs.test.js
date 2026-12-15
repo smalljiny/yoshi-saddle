@@ -1,4 +1,4 @@
-// topic-docs.js 테스트 — commit(c1–c16), check(k1–k6), retire(x1–x3)
+// topic-docs.js 테스트 — commit(c1–c17), check(k1–k6), retire(x1–x5)
 // 각 테스트는 OS 임시 디렉토리에 bare 원격과 hub를 새로 만들고 끝나면 지운다.
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
@@ -228,6 +228,21 @@ describe('topic-docs commit', () => {
     assert.equal(headSha(fx.hub), before)
   })
 
+  it('c17: reports doc-missing and makes no commit when a committed spec.md is deleted from the working tree', () => {
+    commitAllDocs()
+    git(fx.hub, 'push', '-q', 'origin', 'main')
+    git(fx.hub, 'rm', '-q', SPEC)
+    const before = headSha(fx.hub)
+    const r = run(fx.hub, commitArgs('spec'), { input: MSG })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.json.ok, false)
+    assert.equal(r.json.committed, null)
+    assert.equal(r.json.pushed, false)
+    assert.deepEqual(r.json.problems, [{ code: 'doc-missing', detail: SPEC }])
+    assert.equal(headSha(fx.hub), before)
+    assert.equal(remoteMain(fx), before)
+  })
+
   it('c15: records a spec-decisions.md removed with git rm in the commit', () => {
     writeSpecDocs()
     git(fx.hub, 'add', TRACKED_DIR)
@@ -358,5 +373,32 @@ describe('topic-docs retire', () => {
     assert.equal(r.json.pushed, true)
     assert.deepEqual(r.json.problems, [{ code: 'untracked-left', detail: leftover }])
     assert.equal(remoteMain(fx), headSha(fx.hub))
+  })
+
+  it('x4: reports uncommitted-changes and makes no commit when a tracked file in the folder has local edits', () => {
+    commitAllDocs()
+    git(fx.hub, 'push', '-q', 'origin', 'main')
+    write(fx.hub, SPEC, '# spec edited\n')
+    const before = headSha(fx.hub)
+    const r = run(fx.hub, ['retire', `--topic=${TOPIC}`], { input: 'docs(topic): retire demo\n' })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.json.ok, false)
+    assert.equal(r.json.committed, null)
+    assert.equal(r.json.pushed, false)
+    assert.deepEqual(r.json.problems, [{ code: 'uncommitted-changes', detail: SPEC }])
+    assert.equal(headSha(fx.hub), before)
+    assert.equal(git(fx.hub, 'show', `HEAD:${SPEC}`), '# spec\n')
+  })
+
+  it('x5: resumes a retire whose deletion is only staged (an earlier commit failed)', () => {
+    commitAllDocs()
+    git(fx.hub, 'push', '-q', 'origin', 'main')
+    git(fx.hub, 'rm', '-r', '-q', TRACKED_DIR)
+    const r = run(fx.hub, ['retire', `--topic=${TOPIC}`], { input: 'docs(topic): retire demo\n' })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.json.ok, true)
+    assert.equal(r.json.committed, headSha(fx.hub))
+    assert.equal(r.json.pushed, true)
+    assert.equal(git(fx.hub, 'ls-files', '--', TRACKED_DIR), '')
   })
 })

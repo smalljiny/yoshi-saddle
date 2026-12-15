@@ -390,3 +390,18 @@ The topic stays registered. Fix the problem below, then run /flow-spec {topic} a
 ```text
   Untracked file left in the removed folder (delete it yourself if no longer needed): {path}
 ```
+
+## SPEC_FILE_MISSING
+
+```text
+The confirmed spec docs/topics/{topic}/spec.md is missing from the working tree but is still committed on HEAD.
+It is not treated as a retired split parent, and nothing was committed or removed.
+Restore it with git restore --staged --worktree -- 'docs/topics/{topic}', then run /flow-spec {topic} again.
+```
+
+## SPEC_NOT_TRACKED_LAYOUT
+
+```text
+The spec of {topic} is not in the tracked topic folder (spec field: {spec}).
+Run node .harness/scripts/dev-context.js migrate-layout first, then run /flow-spec {topic} again.
+```

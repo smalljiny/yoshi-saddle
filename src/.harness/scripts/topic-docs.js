@@ -88,7 +88,8 @@ function commitCmd({ root, args, readStdin }) {
   const docPath = readTopicField(root, topic, KIND_FIELDS[kind])
   if (docPath === '') throw new TopicDocsError(`topic field ${KIND_FIELDS[kind]} is not set`)
   if (!isInTopicDir(docPath, topic)) return result(null, false, [problem('outside-topic-dir', docPath)])
-  if (!presentIn(root, 'HEAD', docPath)) return result(null, false, [problem('doc-missing', docPath)])
+  // 주 문서는 작업 트리에 있어야 한다. HEAD에만 있으면(작업 트리에서 지워짐) 삭제를 확정 커밋으로 올리지 않는다
+  if (!existsSync(join(root, docPath))) return result(null, false, [problem('doc-missing', docPath)])
   const paths = commitTargets(root, kind, docPath)
   return publish(root, topic, () => {
     if (!hasChanges(root, paths)) return null
@@ -106,6 +107,9 @@ function commitCmd({ root, args, readStdin }) {
 function retireCmd({ root, args, readStdin }) {
   const topic = validateTopic(requireString(args, 'topic'))
   const dir = `${TRACKED_ROOT}${topic}`
+  // 추적 파일의 미커밋 수정·추가가 있으면 지우지 않고 알린다(삭제만 스테이징된 이전 실행은 이어 간다)
+  const edited = splitZ(gitOk(root, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=d', 'HEAD', '--', dir]))
+  if (edited.length > 0) return result(null, false, edited.map(p => problem('uncommitted-changes', p)))
   const published = publish(root, topic, () => {
     if (gitOk(root, ['ls-tree', '-r', '-z', '--name-only', 'HEAD', '--', dir]) === '') return null
     const message = requireMessage(readStdin)

@@ -1,5 +1,5 @@
 ---
-version: 14
+version: 15
 name: flow-spec
 description: Write a spec for a new topic. Registers the topic in dev-context.json, writes a spec draft using the brainstorming skill, runs the review loop with the engine selected by config.review.engine, and confirms the spec before planning.
 origin: harness
@@ -88,7 +88,7 @@ node .harness/scripts/review-guard.js select --topic=<topic> --kind=spec
 
 | `phase:status` | `select` result | Action |
 |----------------|-----------------|--------|
-| `spec:confirmed` | not run | Output {{msg:SPEC_ALREADY_CONFIRMED}}. When `docs/topics/<topic>/spec.md` is absent from the working tree (an approved split already made the parent's retire commit), skip Step 6.5 and the Step 7 question: run the Step 7 **Retire the parent** procedure (it pushes a retire commit not yet pushed) and stop after it. Otherwise run Step 6.5 (commit the confirmed spec; it resumes from the step left undone), then go to Step 7 only when Step 6.5 succeeds |
+| `spec:confirmed` | not run | Output {{msg:SPEC_ALREADY_CONFIRMED}}, then apply the first matching case in order. (1) The `spec` field (`node .harness/scripts/dev-context.js read --topic=<topic> --field=spec`) is not exactly `docs/topics/<topic>/spec.md`: output {{msg:SPEC_NOT_TRACKED_LAYOUT}} (`{spec}` is the field value, or `-` when it is empty) and stop; do not run Step 6.5, Step 7, or `remove-topic`. (2) `docs/topics/<topic>/spec.md` is absent from the working tree and `git cat-file -e 'HEAD:docs/topics/<topic>/spec.md'` exits 0 (the spec is still committed, so no retire commit exists): output {{msg:SPEC_FILE_MISSING}} and stop without committing, retiring, or removing the topic. (3) The file is absent from both the working tree and `HEAD` (an approved split already made the parent's retire commit): skip Step 6.5 and the Step 7 question, run the Step 7 **Retire the parent** procedure (it pushes a retire commit not yet pushed), and stop after it. (4) Otherwise run Step 6.5 (commit the confirmed spec; it resumes from the step left undone), then go to Step 7 only when Step 6.5 succeeds |
 | `spec:reviewing` | `report` is a path | Jump to Step 5 with this `report` and `decision` (reflect this round's review) |
 | `spec:reviewing` | `report` is `null` | Jump to Step 4 (resume: the round is already open) |
 | `spec:drafting` + spec file exists | not run | Jump to Step 4 (new round) |
@@ -375,7 +375,7 @@ Answer-required IDs: `SPLIT_RECOMMENDATION_LINE`, the `{recommendation}` value m
   After the sub-topic runs, run **Retire the parent** below. Git history keeps the parent spec, so the folder is not moved or archived.
 - If split recommended and user declines: show the same next step — output {{msg:NEXT_PLAN}}.
 
-**Retire the parent** (Step 7 after an approved split, and the Step 1 re-entry row when the parent's `spec.md` is gone): remove the parent's tracked folder with a commit on the base branch, then remove the parent topic from `dev-context.json` so topic discovery and re-entry no longer pick it.
+**Retire the parent** (Step 7 after an approved split, and case (3) of the Step 1 `spec:confirmed` row, when the parent's `spec.md` is gone from both the working tree and `HEAD`): remove the parent's tracked folder with a commit on the base branch, then remove the parent topic from `dev-context.json` so topic discovery and re-entry no longer pick it.
 
 1. Write the message from the English template `docs: retire <topic> spec after split` in the commit language (as in Step 6.5), and pass it on stdin with a quoted HEREDOC, following the delimiter and column rules of Step 6.5:
 

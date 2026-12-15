@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 name: flow-docs
 description: Reconcile spec with implementation, update existing docs/specs/ files (or create new ones), carry still-valid decisions into them, and commit them together with the deletion of the topic's tracked documents. Run before /flow-pr.
 origin: harness
@@ -122,13 +122,13 @@ Validate the user-provided branch name with the branch name rule before using it
 Read the spec from the first source that exists, and keep which source was used:
 
 1. **Tracked file**: the path in the `spec` field (`node .harness/scripts/dev-context.js read --topic=<topic> --field=spec`, normally `docs/topics/<topic>/spec.md`). When the file exists, Read it.
-2. **Pre-deletion commit** (re-entry after an earlier run deleted the folder): find the commit that deleted the spec and read the spec from its parent, with `<spec>` the `spec` field value written as one single-quoted shell word:
+2. **HEAD** (an earlier run deleted the folder but its commit failed, so the deletion is only staged): when `git cat-file -e 'HEAD:<spec>'` exits 0, with `<spec>` the `spec` field value written as one single-quoted shell word, use the output of `git show 'HEAD:<spec>'` as the spec, and read `spec-decisions.md` and the plan from `HEAD` the same way. Check `HEAD` before source 3: while `HEAD` still holds the spec, no deletion commit of this topic exists, and an older deletion commit of the same path belongs to an earlier topic with the same name.
+3. **Pre-deletion commit** (re-entry after an earlier run deleted the folder): find the commit that deleted the spec and read the spec from its parent:
    ```bash
    git log -1 --format=%H --diff-filter=D -- '<spec>'
    ```
    When this prints a SHA `D`, run `git show 'D^:<spec>'` (with `D` replaced by that SHA) and use its output as the spec. Read `spec-decisions.md` and the plan from the same commit the same way when Step 6 needs them.
-3. **HEAD** (an earlier run deleted the folder but its commit failed, so the deletion is only staged): when `git cat-file -e 'HEAD:<spec>'` exits 0, use the output of `git show 'HEAD:<spec>'` as the spec, and read `spec-decisions.md` and the plan from `HEAD` the same way.
-4. **None**: when sources 1–3 yield no spec — the `spec` field is empty (skip sources 2 and 3 then), or the file is absent and neither a deletion commit nor a `HEAD` copy is found, or `git show` exits non-zero. Output {{msg:SPEC_NOT_FOUND}} (`{spec}` is the `spec` field value, or `-` when it is empty), skip the reconciliation below, and continue to Step 5 without a spec.
+4. **None**: when sources 1–3 yield no spec — the `spec` field is empty (skip sources 2 and 3 then), or the file is absent and neither a `HEAD` copy nor a deletion commit is found, or `git show` exits non-zero. Output {{msg:SPEC_NOT_FOUND}} (`{spec}` is the `spec` field value, or `-` when it is empty), skip the reconciliation below, and continue to Step 5 without a spec.
 
 Compare its contents against the collected changed files to identify discrepancies — things implemented but not described in the spec, or spec items that were not implemented.
 
@@ -210,7 +210,14 @@ Full rewrite format (present tense, no migration guides, change history, Open Qu
 [Optional: still-valid decisions carried over from the topic, as a Decision | Rationale table]
 ```
 
-For full rewrites where the scope is large, invoke the `doc-updater` agent (reads spec, plan, and `git diff`) to produce the initial draft instead of drafting directly. When the spec came from source 2 or 3 of Step 4, the spec and plan files are not in the working tree: put `Spec source: <command>` as the third line of the delegation prompt, where `<command>` is the `git show` command Step 4 used for the spec, followed by the same command for the plan path (the `plan` field value). Immediately before the delegation, run:
+For full rewrites where the scope is large, invoke the `doc-updater` agent (reads spec, plan, and `git diff`) to produce the initial draft instead of drafting directly. When the spec came from source 2 or 3 of Step 4, the spec and plan files are not in the working tree, and `doc-updater` has no shell to run `git show`. Before the delegation, read `localDir` (`node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir`); when it is not exactly `docs/_local/topics/<topic>`, do not delegate and draft the rewrite directly. Otherwise write the two documents there with the revision `<rev>` Step 4 used (`HEAD` for source 2, `D^` for source 3) and the `spec`/`plan` field values as single-quoted shell words:
+
+```bash
+git show '<rev>:<spec>' > 'docs/_local/topics/<topic>/flow-docs-spec.md'
+git show '<rev>:<plan>' > 'docs/_local/topics/<topic>/flow-docs-plan.md'
+```
+
+When either command exits non-zero, do not delegate and draft the rewrite directly. Otherwise put `Spec file: docs/_local/topics/<topic>/flow-docs-spec.md` as the third line and `Plan file: docs/_local/topics/<topic>/flow-docs-plan.md` as the fourth line of the delegation prompt. `/flow-done` deletes these files with the local folder. Immediately before the delegation, run:
 
 ```bash
 node .harness/scripts/lang.js resolve --kind=conversation

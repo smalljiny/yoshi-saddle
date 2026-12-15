@@ -29,7 +29,12 @@ const VALID_TRANSITIONS = {
 
 // 쓰기 값 규칙(spec §3.3). 통과하면 null, 위반하면 한 줄 사유를 돌려준다.
 function pathRule(value) {
-  const r = resolveSafePath(REPO_ROOT, value)
+  return pathRuleAt(REPO_ROOT, value)
+}
+
+// root 기준 값 규칙. migrate-layout --root는 이전 대상 루트로 검사한다
+function pathRuleAt(root, value) {
+  const r = resolveSafePath(root, value)
   return r.ok ? null : quoteForMessage(r.reason)
 }
 
@@ -416,7 +421,7 @@ async function migrateLayout(args) {
   const ctx = readContext()
   let plan
   try {
-    plan = planMigration(root, ctx, { isValidTopicName, pathRule, isPlainObject })
+    plan = planMigration(root, ctx, { isValidTopicName, pathRule: (value) => pathRuleAt(root, value), isPlainObject })
   } catch (e) {
     fail(EXIT_ERROR, `${MIGRATE_LAYOUT}: cannot read topic folders: ${oneLineCause(e)}`)
   }

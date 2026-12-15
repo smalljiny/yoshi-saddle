@@ -175,7 +175,7 @@ Step 5에서 "참조 파일이 없다"는 지적의 파일이 미병합 PR에 �
 | `spec:drafting` + spec 파일 존재 | 실행 안 함 | Step 4 (새 회차) |
 | `spec:reviewing` | `report`가 `null` | Step 4 (재개: 회차가 이미 열려 있음) |
 | `spec:reviewing` | `report`가 경로 | Step 5 (이 `report`·`decision`으로 리뷰 반영) |
-| `spec:confirmed` | 실행 안 함 | Step 6.5 (확정 스펙 커밋·재개) 성공 후 Step 7 (분할 추천). 분할 승인 뒤 부모 `spec.md`가 이미 없으면 Step 6.5·분할 질문 없이 부모 폐기만 이어 간다 |
+| `spec:confirmed` | 실행 안 함 | 순서대로 첫 경우를 적용한다. (1) `spec` 필드가 `docs/topics/<topic>/spec.md`가 아니면(옛 구조) `migrate-layout` 안내 후 정지. (2) `spec.md`가 작업 트리에 없지만 `HEAD`에 커밋돼 있으면 되살리라고 안내하고 정지(커밋·폐기·토픽 제거 없음). (3) 작업 트리와 `HEAD` 모두에 없으면(분할 승인 뒤 폐기 커밋이 이미 있음) Step 6.5·분할 질문 없이 부모 폐기만 이어 간다. (4) 그 밖에는 Step 6.5 (확정 스펙 커밋·재개) 성공 후 Step 7 (분할 추천) |
 
 `select`는 이름이 `reviewBaseline` 뒤이고, 파일이 존재하며, `specReview` 포인터와 같은 보고서 하나만 돌려준다. `select`가 비-0으로 끝나거나 `"ok":false`를 출력하면 명령 실패를 알리고 정지한다. `decision`이 `READY`·`READY WITH NOTE`·`NOT READY`가 아니면(`null` 포함) 판정 없음을 알리고 정지한다.
 

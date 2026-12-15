@@ -59,7 +59,7 @@ Claude Task 도구(`TaskCreate`·`TaskUpdate`)는 진행 표시용이다. Task �
 | `<topic_dir>` | `localDir` (`docs/_local/topics/<topic>`) | `story-reports/` 보고서·기준선·`final.json` |
 | `<tracked_dir>` | 추적 폴더 `docs/topics/<topic>` | 계획 문서 위치. `story-check.js`에 `--tracked-dir`로 전달 |
 
-`localDir`이 없으면(옛 폴더 구조) 안내를 출력하고 어떤 Story도 실행하지 않고 정지한다. `<tracked_dir>`이 `^docs/topics/[A-Za-z0-9_-]+$`에 맞지 않으면 `TRACKED_DIR_UNEXPECTED`로 정지한다. 두 정지 모두 배치 상태를 정리하지 않아 다음 호출에서 재개 질문이 뜬다.
+`localDir`이 없으면(옛 폴더 구조) 안내를 출력하고 어떤 Story도 실행하지 않고 정지한다. `<tracked_dir>`이 현재 토픽의 `docs/topics/<topic>`과 정확히 같지 않으면 `TRACKED_DIR_UNEXPECTED`로 정지한다(`story-check`는 별도로 `^docs/topics/[A-Za-z0-9_-]+$` 형식을 검사한다). 두 정지 모두 배치 상태를 정리하지 않아 다음 호출에서 재개 질문이 뜬다.
 
 ### implementation-plan.md 포맷
 
