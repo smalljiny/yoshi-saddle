@@ -263,16 +263,69 @@ if [ -f "$EXCLUDE" ]; then
 fi
 
 # --- 7. 생성물 복원: node_modules 재생성 (package.json 있을 때만) ---
-if [ -f "$WT/package.json" ]; then
-  ( cd "$WT" && pnpm install >/dev/null 2>&1 && echo "[7] pnpm install done" ) || echo "[7] WARN pnpm install failed" >&2
-else
-  echo "[7] no package.json — pnpm install skip"
-fi
+# worktree 에서 git 이 추적하는 lockfile 로 패키지 관리자를 정하고 고정 설치한다(lockfile 을 쓰지 않음).
+# 판별 불가(lockfile 없음·여러 관리자)·명령 없음·설치 실패는 [7] WARN 한 줄을 stderr 로 내고 계속한다.
+# 추적되지 않는 lockfile 은 판별에 쓰지 않고 지우거나 옮기지도 않는다(9단계 git status 에 드러나
+# 시작 검증이 멈춘다).
 
-# --- 8. 알려진 stale lockfile drift 되돌림 (커밋된 lockfile 이 CI 기준. 없으면 no-op) ---
-if [ -f "$WT/pnpm-lock.yaml" ] && [ -n "$(git -C "$WT" status --porcelain pnpm-lock.yaml)" ]; then
-  git -C "$WT" checkout -- pnpm-lock.yaml
-  echo "[8] reverted unrelated pnpm-lock.yaml drift"
+# detect_lockfiles — 추적 lockfile 목록(LOCKS)과 중복 없는 관리자 목록(PMS)을 공백 구분으로 채운다.
+# 인덱스가 돌려준 경로가 루트의 후보 이름과 정확히 같을 때만 추적으로 본다(같은 이름 디렉터리 하위 파일 제외).
+detect_lockfiles() {
+  LOCKS=""
+  PMS=""
+  local f pm
+  for f in pnpm-lock.yaml package-lock.json yarn.lock bun.lock bun.lockb; do
+    [ "$(git -C "$WT" ls-files -- "$f")" = "$f" ] || continue
+    case "$f" in
+      pnpm-lock.yaml) pm=pnpm ;;
+      package-lock.json) pm=npm ;;
+      yarn.lock) pm=yarn ;;
+      *) pm=bun ;;
+    esac
+    LOCKS="${LOCKS:+$LOCKS }$f"
+    case " $PMS " in
+      *" $pm "*) ;;
+      *) PMS="${PMS:+$PMS }$pm" ;;
+    esac
+  done
+}
+
+# install_deps — detect_lockfiles 결과로 고정 설치한다. 명령 문자열은 고정 리터럴만 쓴다.
+install_deps() {
+  local pm cmd update_cmd
+  if [ -z "$PMS" ]; then
+    echo "[7] WARN no tracked lockfile (pnpm-lock.yaml, package-lock.json, yarn.lock, bun.lock, bun.lockb) — install skipped. Install dependencies manually in $WT." >&2
+    return 0
+  fi
+  case "$PMS" in
+    *" "*)
+      echo "[7] WARN tracked lockfiles of more than one package manager ($LOCKS) — install skipped. Keep one package manager's lockfile, or install manually in $WT." >&2
+      return 0 ;;
+  esac
+  pm="$PMS"
+  case "$pm" in
+    pnpm) cmd="pnpm install --frozen-lockfile"; update_cmd="pnpm install" ;;
+    npm) cmd="npm ci"; update_cmd="npm install" ;;
+    yarn) cmd="yarn install --frozen-lockfile"; update_cmd="yarn install" ;;
+    bun) cmd="bun install --frozen-lockfile"; update_cmd="bun install" ;;
+  esac
+  if ! command -v "$pm" >/dev/null 2>&1; then
+    echo "[7] WARN $pm not found in PATH — install skipped. Install $pm, then run in $WT: $cmd" >&2
+    return 0
+  fi
+  # $cmd 는 위 고정 리터럴이라 단어 분리가 의도대로다.
+  if ( cd "$WT" && $cmd >/dev/null 2>&1 ); then
+    echo "[7] $cmd done"
+  else
+    echo "[7] WARN $cmd failed (the lockfile may not match package.json) — run it in $WT to see the error. If the lockfile is stale, run $update_cmd there and commit the updated lockfile." >&2
+  fi
+}
+
+if [ -f "$WT/package.json" ]; then
+  detect_lockfiles
+  install_deps
+else
+  echo "[7] no package.json — install skip"
 fi
 
 # --- 9. 격리 프로브 + git status 검증 ---

@@ -61,12 +61,12 @@
   worktree 상태 사본 정리에 쓴다 (#120).
   ```
 
-### [ ] Story 2: provision.sh 5단계가 상태 사본을 대상 토픽으로 좁히기
+### [x] Story 2: provision.sh 5단계가 상태 사본을 대상 토픽으로 좁히기
 - **Type**: infra
 - **Goal**: 5단계가 `current_topic` 쓰기(`set-field`) 대신 실행마다 hub의 `dev-context.js scope-topic`을 worktree 사본에 실행해, worktree가 자기 토픽만 갖게 한다(스펙 §2 목표 5).
 - **Dependency**: Story 1 커밋 뒤에 실행한다. 하네스 원본 저장소 시나리오(A·B·I 등)는 픽스처 main의 `.harness`를 이 저장소 `HEAD`의 `src/`에서 만든다(`provision.test.sh` 372·379행 `git archive HEAD`). Story 1이 커밋되지 않으면 hub CLI에 `scope-topic`이 없어 그 시나리오가 실패한다.
 - **Tasks**:
-  - [ ] T2.1 — Add failing scope scenarios to provision.test.sh
+  - [x] T2.1 — Add failing scope scenarios to provision.test.sh
     - 헬퍼 `add_topic <dev-context.json> <name>`(다른 토픽 항목 추가)와 `topic_keys <dev-context.json>`(정렬한 `topics` 키를 쉼표로 출력)
     - (S1) 배포 대상 픽스처, main 상태 파일에 `demo-topic`·`other-topic`, `current_topic=other-topic` → 종료 코드 0, worktree 사본 `topic_keys`가 `demo-topic`, worktree `current_topic`이 `demo-topic`, worktree 사본 `config.git.baseBranch`가 `integ`, main 상태 파일의 `topic_keys`가 `demo-topic,other-topic`이고 main `current_topic`이 `other-topic`(불변), stdout에 `[5] state copy scoped to demo-topic`
     - (S1b) S1 뒤 worktree에서 `DEV_CONTEXT_PATH=<wt 사본> node "$WT/.harness/scripts/dev-context.js" remove-topic --topic=demo-topic` → worktree `current_topic` 빈 출력(null)
@@ -74,22 +74,23 @@
     - (S3) 옛 `.harness` 사본: S2 worktree의 `$WT/.harness/scripts/dev-context.js`에서 `case 'scope-topic':`을 `case 'scope-topic-absent':`로 바꾸고(`sed`, 바뀌었는지 `grep -c`로 확인) 다른 토픽을 다시 추가 → 이 시점의 `$WT/.harness` 전체를 `$WORK` 아래에 복사 → 재실행 → 종료 코드 0, `topic_keys`가 `demo-topic`, 격리 확인 줄이 `demo-topic`, `diff -r <복사본> "$WT/.harness"` 종료 코드 0과 빈 출력(옛 사본이 한 바이트도 바뀌지 않음)
     - (S4) 대상 토픽이 없는 사본: S1 뒤 worktree 사본에서 `remove-topic --topic=demo-topic` → 사본 바이트 저장 → 재실행 → 종료 코드 3, stderr에 `scope-topic: topic 'demo-topic' not found`, 사본 바이트 불변, stdout에 `provisioned:` 줄 없음
     - 머리말 시나리오 목록(9–51행)에 S1–S4를 추가하고 (I)의 설명(44행)을 "current_topic 이 대상 토픽으로, 대상 토픽 항목과 config 유지"로 고친다
-  - [ ] T2.2 — Replace the step-5 current_topic write with a hub scope-topic call
+  - [x] T2.2 — Replace the step-5 current_topic write with a hub scope-topic call
     - 242–245행을 다음으로 바꾼다: 사본이 있으면 `DEV_CONTEXT_PATH="$WT/docs/_local/dev-context.json" node "$MAIN/.harness/scripts/dev-context.js" scope-topic --topic="$TOPIC"` 실행 후 `echo "[5] state copy scoped to $TOPIC"`. `set -e`가 실패(종료 코드 3 등)를 그대로 스크립트 종료 코드로 넘긴다
     - 주석: hub CLI를 쓰는 이유(worktree `.harness` 사본은 옛 버전일 수 있고 hub는 실행 중인 `provision.sh`와 같은 배포본), `resolve_base`와 같은 `DEV_CONTEXT_PATH` 고정 형태
     - 234행 주석 "current_topic 격리"를 "대상 토픽만 남김"으로, 머리말 종료 코드 주석(30–31행)에 3의 새 경우(worktree 사본에 대상 토픽 없음) 추가
     - 9단계 격리 확인(279행)은 바꾸지 않는다(worktree `.harness`로 실행, 읽기 전용)
-  - [ ] T2.3 — Run provision.test.sh and confirm existing scenarios still pass
+  - [x] T2.3 — Run provision.test.sh and confirm existing scenarios still pass
     - 기존 (C)·(I)·(H)·(A) 등은 픽스처 토픽이 하나라 결과가 같아야 한다
 - **Completion Criteria**:
-  - [ ] S3에서 재실행 전후의 worktree `.harness` 사본이 `diff -r`로 같고, 대상 토픽만 남으며 격리 확인 줄이 `demo-topic`이다(provision.test.sh 실행에 포함)
-  - [ ] T2.1 시나리오를 먼저 추가해 수정 전 `provision.sh`에서 S1·S2·S3·S4 중 하나 이상이 FAIL임을 확인한다
-  - [ ] `bash src/.claude/skills/wf-worktree-context/scripts/provision.test.sh` 종료 코드 0, 마지막 줄 `all tests passed`
-  - [ ] 기존 시나리오 (C)·(C2)·(I)·(H)·(A) 결과가 유지된다(main `current_topic` 불변, blocker-2 검출, `DEV_CONTEXT_PATH` 미끼 불변) — 위 테스트 실행에 포함
-  - [ ] `grep -n 'set-field --field=current_topic' src/.claude/skills/wf-worktree-context/scripts/provision.sh` 종료 코드 1, 출력 없음
-  - [ ] `grep -n 'MAIN/.harness/scripts/dev-context.js" scope-topic' src/.claude/skills/wf-worktree-context/scripts/provision.sh` 종료 코드 0, 1줄
-  - [ ] 9단계 격리 확인이 그대로다: `grep -cF 'env -u DEV_CONTEXT_PATH node "$WT/.harness/scripts/dev-context.js" read --field=current_topic' src/.claude/skills/wf-worktree-context/scripts/provision.sh` 출력 `1`
-  - [ ] `bash -n src/.claude/skills/wf-worktree-context/scripts/provision.sh` 종료 코드 0
+  - [x] S3에서 재실행 전후의 worktree `.harness` 사본이 `diff -r`로 같고, 대상 토픽만 남으며 격리 확인 줄이 `demo-topic`이다(provision.test.sh 실행에 포함)
+  - [x] T2.1 시나리오를 먼저 추가해 수정 전 `provision.sh`에서 S1·S2·S3·S4 중 하나 이상이 FAIL임을 확인한다
+  - [x] `bash src/.claude/skills/wf-worktree-context/scripts/provision.test.sh` 종료 코드 0, 마지막 줄 `all tests passed`
+  - [x] 기존 시나리오 (C)·(C2)·(I)·(H)·(A) 결과가 유지된다(main `current_topic` 불변, blocker-2 검출, `DEV_CONTEXT_PATH` 미끼 불변) — 위 테스트 실행에 포함
+  - [x] `grep -n 'set-field --field=current_topic' src/.claude/skills/wf-worktree-context/scripts/provision.sh` 종료 코드 1, 출력 없음
+  - [x] `grep -n 'MAIN/.harness/scripts/dev-context.js" scope-topic' src/.claude/skills/wf-worktree-context/scripts/provision.sh` 종료 코드 0, 1줄
+  - [x] 9단계 격리 확인이 그대로다: `grep -cF 'env -u DEV_CONTEXT_PATH node "$WT/.harness/scripts/dev-context.js" read --field=current_topic' src/.claude/skills/wf-worktree-context/scripts/provision.sh` 출력 `1`
+  - [x] `bash -n src/.claude/skills/wf-worktree-context/scripts/provision.sh` 종료 코드 0
+- **Done**: 95f22813aa5ec79f9f8a0b9eac7f99a743baeae7
 - **Commit**: `fix(skill): worktree 상태 사본에 대상 토픽만 남기도록 프로비저닝 수정`
   ```
   main 상태 파일을 통째로 복사한 뒤 current_topic 만 바꾸던 5단계를, 실행마다
