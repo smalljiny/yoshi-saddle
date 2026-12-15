@@ -23,13 +23,13 @@ Active 토픽:
     {topic} — {phase}
 ```
 
-## BACKLOG_TITLE
+## UNREGISTERED_TITLE
 
 ```text
-Backlog 토픽:
+이 브랜치에 문서는 있지만 여기에 등록되지 않은 토픽:
 ```
 
-## BACKLOG_LINE
+## UNREGISTERED_LINE
 
 ```text
   - {topic}
@@ -38,16 +38,15 @@ Backlog 토픽:
 ## NO_ACTIVE
 
 ```text
-진행 중인 주제가 없습니다.
-새 주제를 시작하려면: /flow-spec <topic>
-백로그에서 구현을 시작하려면: /flow-plan <topic>
+진행 중인 토픽이 없습니다.
+새 토픽 시작: /flow-spec <topic>
 ```
 
-## BACKLOG_TOPIC_HINT
+## UNREGISTERED_TOPIC_HINT
 
 ```text
-'{name}'은 backlog 토픽입니다.
-플래닝을 시작하려면: /flow-plan {name}
+'{name}'은 docs/topics/{name}/에 문서가 있지만 이 체크아웃에는 등록되어 있지 않습니다.
+상태는 다른 체크아웃(예: 해당 worktree)에 있습니다. 그곳에서 이어서 진행하세요.
 ```
 
 ## TOPIC_NOT_FOUND
