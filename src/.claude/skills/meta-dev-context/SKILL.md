@@ -1,5 +1,5 @@
 ---
-version: 10
+version: 11
 name: meta-dev-context
 description: Shared contract for reading and writing dev-context.json via the dev-context.js CLI. Load this skill whenever a command needs to inspect or mutate topic lifecycle state.
 origin: harness
@@ -68,6 +68,18 @@ Remove a topic from dev-context.json. Switches `current_topic` to another remain
 
 ```bash
 node .harness/scripts/dev-context.js remove-topic --topic=<name>
+```
+
+### `scope-topic`
+
+Keep only one topic in a state file. Used on a worktree's copy of `dev-context.json`, so the worktree holds only its own topic.
+
+- Behavior: `topics` keeps only `<name>` (its entry unchanged), `current_topic` becomes `<name>`, `config` and every other top-level key stay as they are (no normalization: a legacy `currentTask` is not migrated, a missing or non-object `config` is not created or replaced), and `updatedAt` is refreshed. Running it again gives the same result.
+- Existence: `Object.hasOwn(topics, <name>)`, the same rule as `remove-topic` (an entry whose value is not an object still counts).
+- Exit codes: `--topic` missing or a topic name that breaks the name rule → 2 (checked before the state file is read). Topic not in `topics` (including a missing state file or a non-object `topics`) → 3 with stderr `scope-topic: topic '<name>' not found`; the file is not written or created. A state file that cannot be parsed (or whose top-level value is not an object) and a failed write → 1.
+
+```bash
+DEV_CONTEXT_PATH=<copy> node <hub>/.harness/scripts/dev-context.js scope-topic --topic=<name>
 ```
 
 ### `read`
@@ -240,6 +252,7 @@ Then check `$PHASE:$STATUS` against the required state. If it does not match, ha
 | Step | Call |
 |------|------|
 | Provisioning, before creating the worktree (against the main state file) | `resolve-base --topic=<name> [--explicit=<base>]`, then, when creating a new worktree, after the branch existence check `resolve-base --topic=<name> --pin --explicit=<value>` |
+| Provisioning step 5 (against the worktree state copy) | `scope-topic --topic=<name>` (hub CLI, `DEV_CONTEXT_PATH` points at the copy) |
 | Teardown merge check (against the main state file) | `resolve-base --topic=<name>` (no `--pin`) |
 
 ### `/flow-verify`

@@ -99,12 +99,12 @@
   옛 .harness 사본을 가진 기존 worktree 도 재실행으로 정리된다 (#120).
   ```
 
-### [ ] Story 3: provision.sh 7단계 패키지 관리자 판별·고정 설치, 8단계 제거
+### [x] Story 3: provision.sh 7단계 패키지 관리자 판별·고정 설치, 8단계 제거
 - **Type**: infra
 - **Goal**: 7단계가 worktree에서 git이 추적하는 lockfile로 패키지 관리자를 정해 고정 설치하고, 판별 불가·명령 없음·설치 실패는 WARN으로 계속하며, 8단계를 없앤다(스펙 §2 목표 1·2·3).
 - **Dependency**: Story 2 커밋 뒤에 실행한다. 완료 기준의 회귀 확인이 Story 2의 S1–S4를 포함하고, 같은 두 파일(`provision.sh`·`provision.test.sh`)을 고친다.
 - **Tasks**:
-  - [ ] T3.1 — Add failing lockfile scenarios with stub package managers to provision.test.sh
+  - [x] T3.1 — Add failing lockfile scenarios with stub package managers to provision.test.sh
     - 스텁: `$WORK/stub-bin/{pnpm,npm,yarn,bun}` 각각 `printf '%s %s\n' "$(basename "$0")" "$*" >> "$STUB_LOG"` 후 `exit "${STUB_RC:-0}"`. 스텁은 파일을 만들지 않는다
     - 제한 PATH: `$WORK/tools-bin`에 `node`·`git` 실행 파일 링크(`command -v`로 찾음)를 두고 `PATH="<stub dir>:$WORK/tools-bin:/usr/bin:/bin"`으로 실행하는 `run_prov_path` 헬퍼. 스텁 디렉토리는 시나리오별로 고른다
     - 픽스처 헬퍼 `make_pm_fixture <dir> <tracked files...>`: `make_deployed_fixture` 뒤 `package.json`(`{}`)과 지정 lockfile(내용 고정 문자열)을 main에 커밋하고 그다음 `git branch integ`
@@ -127,7 +127,7 @@
     - (R0) `package.json` 없음(기존 배포 대상 픽스처) → 스텁 로그 비어 있음, stdout에 `[7] no package.json`
     - 모든 R 시나리오에서 stdout·stderr에 `[8]`이 없음
     - 머리말 시나리오 목록에 R0–R10 추가
-  - [ ] T3.2 — Replace step 7 with tracked-lockfile detection and frozen install
+  - [x] T3.2 — Replace step 7 with tracked-lockfile detection and frozen install
     - 판별: 후보 `pnpm-lock.yaml`(pnpm) `package-lock.json`(npm) `yarn.lock`(yarn) `bun.lock`·`bun.lockb`(bun)마다 `[ "$(git -C "$WT" ls-files -- "$f")" = "$f" ]`이면 추적. 인덱스가 돌려준 경로가 worktree 루트의 후보 이름과 정확히 같을 때만 인정한다(`--error-unmatch`의 종료 코드만 보면 후보와 이름이 같은 디렉터리의 하위 파일에도 성공한다). 추적 파일 목록(`LOCKS`)과 중복 없는 관리자 목록(`PMS`)을 공백 구분 문자열로 모은다(연상 배열·`mapfile` 금지)
     - 명령 표: pnpm → `pnpm install --frozen-lockfile`, npm → `npm ci`, yarn → `yarn install --frozen-lockfile`, bun → `bun install --frozen-lockfile`. 갱신 명령: `pnpm install`·`npm install`·`yarn install`·`bun install`
     - 실행: `( cd "$WT" && <cmd> >/dev/null 2>&1 )` 성공 시 stdout `[7] <cmd> done`. 명령 문자열은 고정 리터럴만 쓰고 사용자 입력을 보간하지 않는다
@@ -142,29 +142,30 @@
 
     - `package.json`이 없으면 지금처럼 `[7] no package.json — install skip`
     - 판별·실행을 함수로 나눠 각 함수가 50행을 넘지 않게 한다(`detect_lockfiles`, `install_deps` 등)
-  - [ ] T3.3 — Delete step 8 and update the step-7 comments
+  - [x] T3.3 — Delete step 8 and update the step-7 comments
     - 269–273행(8단계 블록) 삭제. 7단계 주석을 "추적 lockfile 로 관리자 판별 → 고정 설치(lockfile 을 쓰지 않음), 판별 불가·명령 없음·실패는 WARN 후 계속"으로
     - 추적되지 않는 lockfile은 판별에 쓰지 않고 지우거나 옮기지 않는다는 주석(9단계 git status에 드러나 시작 검증이 멈춘다)
-  - [ ] T3.4 — Run provision.test.sh and the dev-context tests together
-  - [ ] T3.5 — Run the planned yarn command once with a real Yarn Berry release
+  - [x] T3.4 — Run provision.test.sh and the dev-context tests together
+  - [x] T3.5 — Run the planned yarn command once with a real Yarn Berry release
     - 저장소 밖 임시 디렉토리에서 npm 패키지 `@yarnpkg/cli-dist` 4.x를 받아 쓴다(네트워크 필요, `provision.test.sh`에는 넣지 않음). 의존성 하나(`is-number` `7.0.0`)를 가진 `package.json`으로 일반 `install`을 실행해 유효한 `yarn.lock`을 만든다
     - 설치 산출물을 지운 뒤 `install --frozen-lockfile` → 종료 코드 0, `yarn.lock` 해시 불변
     - `package.json`의 버전만 `6.0.0`으로 바꿔 `install --frozen-lockfile` → 0이 아닌 종료 코드, `yarn.lock` 해시 불변
     - `CI` 환경 변수가 없는 상태에서 실행한다(CI에서는 Berry가 `--immutable`을 기본으로 켜서 별칭의 효과를 구분할 수 없다)
     - 완료 보고서에 Berry 버전, 실행한 명령, 종료 코드, 해시 비교 결과를 적는다
 - **Completion Criteria**:
-  - [ ] T3.1 시나리오를 먼저 추가해 수정 전 `provision.sh`에서 R2·R5·R9 등이 FAIL임을 확인한다
-  - [ ] `bash src/.claude/skills/wf-worktree-context/scripts/provision.test.sh` 종료 코드 0, 마지막 줄 `all tests passed`(R7은 bun이 시스템 경로에 있을 때만 `SKIP R7`)
-  - [ ] `node --test src/.harness/scripts/dev-context.test.js src/.harness/scripts/dev-context.validation.test.js` 종료 코드 0
-  - [ ] T3.5의 실제 Yarn Berry 4.x 실행에서 유효한 lockfile은 종료 코드 0, 맞지 않는 lockfile은 0이 아닌 종료 코드이고, 두 경우 모두 `yarn.lock` 해시가 그대로다. 실행하지 못했거나 결과가 다르면 이 Story를 커밋하지 않는다
-  - [ ] R4a·R4b·R4c가 각각 `bun install --frozen-lockfile` 한 번만 부르고, R10a는 yarn만 선택하며 R10b는 설치를 건너뛴다(provision.test.sh 실행에 포함)
-  - [ ] R5–R8·R10b에서 `[7] WARN ` 줄이 정확히 한 줄이고 T3.2 표의 이유와 수동 안내 조각을 모두 포함한다(`expect_warn`, provision.test.sh 실행에 포함)
-  - [ ] Story 2의 S1–S4와 기존 시나리오가 함께 통과한다(provision.test.sh 실행에 포함)
-  - [ ] 미추적 lockfile 보존: R9가 재실행 직전에 비운 스텁 로그의 전체 내용이 `npm ci` 한 줄인지, 종료 코드 0, 파일 내용 불변, `?? pnpm-lock.yaml` 표시를 확인한다(provision.test.sh 실행에 포함)
-  - [ ] `grep -nE '\[8\]|checkout -- pnpm-lock.yaml' src/.claude/skills/wf-worktree-context/scripts/provision.sh` 종료 코드 1, 출력 없음
-  - [ ] `grep -cE 'declare -[aA]|mapfile|readarray' src/.claude/skills/wf-worktree-context/scripts/provision.sh` 출력 `0`, 종료 코드 1(`grep -c`는 0건이면 `0`을 출력하고 1로 끝난다)
-  - [ ] 함수 길이: `awk '/^[a-z_]+\(\) *\{/{n=$1; s=NR} /^\}/{if (n != "") {print n, NR-s+1; n=""}}' src/.claude/skills/wf-worktree-context/scripts/provision.sh` 출력에 새 판별·설치 함수가 있고 각 행 수가 50 이하
-  - [ ] `bash -n src/.claude/skills/wf-worktree-context/scripts/provision.sh` 종료 코드 0
+  - [x] T3.1 시나리오를 먼저 추가해 수정 전 `provision.sh`에서 R2·R5·R9 등이 FAIL임을 확인한다
+  - [x] `bash src/.claude/skills/wf-worktree-context/scripts/provision.test.sh` 종료 코드 0, 마지막 줄 `all tests passed`(R7은 bun이 시스템 경로에 있을 때만 `SKIP R7`)
+  - [x] `node --test src/.harness/scripts/dev-context.test.js src/.harness/scripts/dev-context.validation.test.js` 종료 코드 0
+  - [x] T3.5의 실제 Yarn Berry 4.x 실행에서 유효한 lockfile은 종료 코드 0, 맞지 않는 lockfile은 0이 아닌 종료 코드이고, 두 경우 모두 `yarn.lock` 해시가 그대로다. 실행하지 못했거나 결과가 다르면 이 Story를 커밋하지 않는다
+  - [x] R4a·R4b·R4c가 각각 `bun install --frozen-lockfile` 한 번만 부르고, R10a는 yarn만 선택하며 R10b는 설치를 건너뛴다(provision.test.sh 실행에 포함)
+  - [x] R5–R8·R10b에서 `[7] WARN ` 줄이 정확히 한 줄이고 T3.2 표의 이유와 수동 안내 조각을 모두 포함한다(`expect_warn`, provision.test.sh 실행에 포함)
+  - [x] Story 2의 S1–S4와 기존 시나리오가 함께 통과한다(provision.test.sh 실행에 포함)
+  - [x] 미추적 lockfile 보존: R9가 재실행 직전에 비운 스텁 로그의 전체 내용이 `npm ci` 한 줄인지, 종료 코드 0, 파일 내용 불변, `?? pnpm-lock.yaml` 표시를 확인한다(provision.test.sh 실행에 포함)
+  - [x] `grep -nE '\[8\]|checkout -- pnpm-lock.yaml' src/.claude/skills/wf-worktree-context/scripts/provision.sh` 종료 코드 1, 출력 없음
+  - [x] `grep -cE 'declare -[aA]|mapfile|readarray' src/.claude/skills/wf-worktree-context/scripts/provision.sh` 출력 `0`, 종료 코드 1(`grep -c`는 0건이면 `0`을 출력하고 1로 끝난다)
+  - [x] 함수 길이: `awk '/^[a-z_]+\(\) *\{/{n=$1; s=NR} /^\}/{if (n != "") {print n, NR-s+1; n=""}}' src/.claude/skills/wf-worktree-context/scripts/provision.sh` 출력에 새 판별·설치 함수가 있고 각 행 수가 50 이하
+  - [x] `bash -n src/.claude/skills/wf-worktree-context/scripts/provision.sh` 종료 코드 0
+- **Done**: 24da2c27279d98adffe6f86895573e8742da1035
 - **Commit**: `fix(skill): 추적 lockfile로 패키지 관리자를 정해 고정 설치하도록 수정`
   ```
   package.json 이 있으면 무조건 pnpm install 을 실행하고 pnpm-lock.yaml 을 되돌리던
