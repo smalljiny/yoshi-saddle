@@ -1,5 +1,5 @@
 ---
-version: 16
+version: 17
 name: flow-worktree
 description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session for a plan-confirmed topic whose docs are committed (start), or remove the worktree once the topic is removed from it (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, session close before removal, completion gate, and main dev-context reconciliation.
 origin: harness
@@ -192,7 +192,8 @@ workspace 방식이면 `READY` 뒤에 {{msg:TEARDOWN_WORKSPACE_HINT}}를 출력�
 worktree 작업이 끝났을 때(worktree 세션에서 `/flow-pr`·`/flow-done` 후) worktree 를 제거한다. main 으로 복사하는 파일은 없다:
 
 - 추적 문서(토픽 문서 `docs/topics/<topic>/`·`docs/specs/*.md`)와 코드 → 브랜치에 커밋돼 있어 **PR 병합**으로 main 에 들어간다.
-- 로컬 보고서(`docs/_local/topics/<topic>/`, git-ignored, worktree 에만 존재) → **버린다**. `/flow-done` 이 worktree 에서 지우고, `--discard-unfinished` 로 `/flow-done` 전에 제거하면 teardown 이 버린 파일 목록을 보여 준다.
+- 로컬 보고서(`docs/_local/topics/<topic>/`, git-ignored) → **버린다**. start 가 hub 의 로컬 폴더를 worktree 로 복사하므로 hub 와 worktree 두 곳에 있다. worktree 사본은 `/flow-done` 이 지우고(`--discard-unfinished` 로 `/flow-done` 전에 제거하면 teardown 이 버린 파일 목록을 보여 준다), hub 사본은 T6 이 결과 줄 `topic=removed` 일 때 hub 토픽의 `localDir` 를 확인한 뒤 지운다.
+- `--discard-unfinished` 로 버린 토픽(결과 줄 `topic=discarded`)은 hub 의 토픽 등록·로컬 폴더와 기준 브랜치의 추적 문서 `docs/topics/<topic>/` 를 그대로 남긴다. T6 이 정리 방법을 안내한다.
 
 제거 가드는 worktree `dev-context.json` 에서 토픽이 제거됐는지(`/flow-done` 완료) 하나다. 판정은 `teardown.sh` 가 한다.
 
@@ -412,12 +413,41 @@ git -C "$MAIN" branch -d "feature/<topic>"
 
 ### T6. main dev-context 정합화
 
-worktree 의 `/flow-done` 은 worktree dev-context 에서만 토픽을 제거한다. main hub 의 dev-context 에는 프로비저닝 시점 상태(예: plan:confirmed)로 stale 하게 남는다. 토픽이 main 에 아직 있으면 제거한다:
+The worktree's `/flow-done` removes the topic only from the worktree `dev-context.json` and deletes only the worktree copy of the local folder. The main hub keeps the topic at its provisioning state (for example `plan:confirmed`) and keeps its own copy of `docs/_local/topics/<topic>/`, which start copied into the worktree. This step reconciles the hub from the hub root (`$MAIN`, the current directory after T1).
 
-```bash
-node .harness/scripts/dev-context.js read --topic=<topic> --field=phase 2>/dev/null \
-  && node .harness/scripts/dev-context.js remove-topic --topic=<topic>
-```
+Read the last line of the successful run's script stdout, as T8 does (the last `teardown.sh` run of T4 that exited `0`). A valid result line matches `^\[result\] topic=(removed|discarded) discarded=[0-9]+$`. Apply the first matching row; the table is exhaustive:
+
+| Result line | Action | `{context_state}` for T8 |
+|---|---|---|
+| Valid, `topic=removed` | Run the removal sequence below | From the removal sequence |
+| Valid, `topic=discarded` | Do not remove the hub topic and do not delete anything. Print {{msg:DISCARDED_TOPIC_KEPT}} | {{msg:CONTEXT_KEPT_DISCARDED}} |
+| Not a valid result line | Do not remove the hub topic and do not delete anything | {{msg:CONTEXT_SKIPPED_NO_RESULT}} |
+
+In {{msg:DISCARDED_TOPIC_KEPT}}, `{topic}` is the topic and `{base}` is the `BASE` value from T3.
+
+**Removal sequence** (`topic=removed` only). Run the steps in order:
+
+1. Check whether the hub still has the topic:
+   ```bash
+   node .harness/scripts/dev-context.js read --topic=<topic> --field=phase
+   ```
+   A non-zero exit means the hub has no such topic: do not delete anything, set `{context_state}` to {{msg:CONTEXT_NOT_APPLICABLE}}, and end T6.
+2. Read the hub topic's local folder:
+   ```bash
+   node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir
+   ```
+   Compare the output (trailing newline removed) with the expected value `docs/_local/topics/<topic>`:
+   - Exactly equal: when the folder exists, remove it with `rm -rf -- 'docs/_local/topics/<topic>'` and print {{msg:HUB_LOCAL_DIR_REMOVED}}; when it does not exist, skip the removal and print nothing. When `rm` exits non-zero, print {{msg:common:COMMAND_FAILED}} (`{command}` is the `rm` command, `{error}` is its stderr), do not remove the hub topic, set `{context_state}` to {{msg:CONTEXT_FAILED}}, and end T6.
+   - Empty, a non-zero exit, or any other value: do not delete anything. Print {{msg:HUB_LOCAL_DIR_UNEXPECTED}} (`{local_dir}` is the output, or `-` when it is empty or the read failed) and continue to step 3.
+
+   `{local_dir}` in {{msg:HUB_LOCAL_DIR_REMOVED}} and `{expected}` in {{msg:HUB_LOCAL_DIR_UNEXPECTED}} are `docs/_local/topics/<topic>`.
+3. Remove the hub topic:
+   ```bash
+   node .harness/scripts/dev-context.js remove-topic --topic=<topic>
+   ```
+   Exit `0` → set `{context_state}` to {{msg:CONTEXT_REMOVED}}. Non-zero → print {{msg:common:COMMAND_FAILED}} (`{command}` is the `remove-topic` command, `{error}` is its stderr) and set `{context_state}` to {{msg:CONTEXT_FAILED}}.
+
+T6 never stops the teardown: every row and step continues to T8.
 
 ### T8. 보고
 
@@ -436,7 +466,7 @@ In the second row, "script stdout" is the successful run's stdout, and the sessi
 - `{wt}`: T1 에서 정한 `$WT`.
 - `{merge_state}`: T3 결과에 따라 {{msg:MERGE_MERGED}} 또는 {{msg:MERGE_NOT_MERGED}}.
 - `{branch_state}`: T5 결과에 따라 {{msg:BRANCH_DELETED}} 또는 {{msg:BRANCH_KEPT}}.
-- `{context_state}`: T6 결과에 따라 {{msg:CONTEXT_REMOVED}} 또는 {{msg:CONTEXT_NOT_APPLICABLE}}.
+- `{context_state}`: the value T6 set ({{msg:CONTEXT_REMOVED}}, {{msg:CONTEXT_NOT_APPLICABLE}}, {{msg:CONTEXT_KEPT_DISCARDED}}, {{msg:CONTEXT_SKIPPED_NO_RESULT}}, or {{msg:CONTEXT_FAILED}}).
 - `{topic_state}`: the successful run's result line `topic` value: `removed` → {{msg:TOPIC_REMOVED}}, `discarded` → {{msg:TOPIC_DISCARDED}}.
 - `{discard_state}`: the successful run's result line `discarded` value as an integer: 0 → {{msg:DISCARD_NONE}}, 1 or more → {{msg:DISCARD_COUNT}} (`{count}` is that integer).
 - `{session_state}`: the session result, by path:
@@ -609,7 +639,7 @@ worktree 프로비저닝 후 그 토픽의 `/flow-*`(plan 이후 — `/flow-impl
 
 ## Notes
 
-- 프로비저닝·토픽 제거 판정·제거 로직은 `wf-worktree-context` 소유다. 이 스킬은 중복 정의하지 않고 위임하며, 완료 게이트·브랜치 안전·main dev-context 정합화·cmux(세션 기동·세션 종료)만 소유한다.
+- 프로비저닝·토픽 제거 판정·제거 로직은 `wf-worktree-context` 소유다. 이 스킬은 중복 정의하지 않고 위임하며, 완료 게이트·브랜치 안전·main dev-context 정합화(hub 토픽 제거와 hub 로컬 폴더 삭제)·cmux(세션 기동·세션 종료)만 소유한다.
 - cmux 는 별도 설치 대상(에이전트용 터미널 스킬)이다. 미설치 시 start 는 수동 폴백을 안내한다. teardown 은 worktree 가 사용 중이면 지정한 세션을 닫은 뒤 한 번 다시 실행하는데, cmux 를 쓸 수 없으면 세션 종료 절차가 판정 불가로 끝나 멈춘다(세션 ref 가 없을 때는 tty 대조 대신 `[in-use]` 프로세스 목록만 보여 준다). 제거가 먼저 끝난 경우(첫 실행 0)의 세션 종료 실패는 T8 에 닫지 못함으로 보고된다.
 - teardown 은 사용자가 지정하지 않은 세션을 닫지 않는다 — workspace 이름이 토픽과 같아도, tty 대조로 찾은 workspace 여도 닫지 않고 안내만 한다.
 - cmux 제어(workspace 생성·send·close)는 focus 를 바꾸지 않는다 — `new-workspace --focus false`, `send`·`close-surface`·`close-workspace` 는 focus 이동 없음. 사용자는 별도 workspace 를 보고 있을 수 있으므로 focus 를 뺏지 않는다.

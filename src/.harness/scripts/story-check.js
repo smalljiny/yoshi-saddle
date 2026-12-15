@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // story-check.js — Story 완료 보고서 대조 CLI (계약: .harness/contracts/completion-report.md)
 // 사용법: node .harness/scripts/story-check.js <subcommand> --story=S<N> --topic-dir=<dir> [--plan=<plan>]
-//         [--tracked-dir=<dir>]
+//         [--tracked-dir=docs/topics/<topic>]
 // --tracked-dir(추적 토픽 폴더)는 snapshot이 기준선에 기록하고, 이후 대조·커밋 확인에서 그 아래 경로를 뺀다.
 // 저장소 루트 = 실행 cwd(최상위가 아니면 실패). 출력은 stdout 한 줄 JSON이다. 판정 결과의 ok:false는
 // 종료 코드 0이고, 인자 오류·기록 누락 같은 실행 실패는 {"ok":false,"error":...}와 종료 코드 1이며
@@ -18,7 +18,7 @@ import {
 
 const USAGE = [
   'usage: node .harness/scripts/story-check.js <subcommand> --story=S<N> --topic-dir=<dir> [--plan=<plan>]',
-  'subcommands: snapshot [--tracked-dir=<dir>] | verify --plan=<plan> | finalize | record-retest (stdin: runs)',
+  'subcommands: snapshot [--tracked-dir=docs/topics/<topic>] | verify --plan=<plan> | finalize | record-retest (stdin: runs)',
   '             record-criteria --plan=<plan> (stdin: criteria) | precommit | postcommit',
 ].join('\n')
 
@@ -33,10 +33,15 @@ function storyArgs(args) {
 // --tracked-dir 인자(선택). 없으면 undefined. 끝의 /는 지워 docs/topics/x/와 docs/topics/x를 같은 값으로 기록·비교한다
 // (남기면 경로 접두 비교가 아무것도 빼지 못한다). ./처럼 지운 뒤 저장소 루트가 되는 값은 validateRelPath가 거부한다
 const stripTrailingSlash = value => value.replace(/[/\\]+$/, '')
+// 추적 토픽 폴더 형식. 이 밖의 폴더(src 등)를 받으면 그 아래 변경이 Story 대조·커밋 확인에서 빠진다
+const TRACKED_DIR_PATTERN = /^docs\/topics\/[A-Za-z0-9_-]+$/
+const isTrackedTopicDir = value => TRACKED_DIR_PATTERN.test(value)
 function trackedDirArg(args) {
   if (!Object.hasOwn(args, 'tracked-dir')) return undefined
   const raw = requireString(args, 'tracked-dir')
-  return stripTrailingSlash(validateRelPath(stripTrailingSlash(raw) || raw, 'tracked-dir'))
+  const dir = stripTrailingSlash(validateRelPath(stripTrailingSlash(raw) || raw, 'tracked-dir'))
+  if (!isTrackedTopicDir(dir)) throw new CheckError(`--tracked-dir must be docs/topics/<topic>: ${raw}`)
+  return dir
 }
 
 // 기록의 trackedDir(문자열 또는 null). 필드가 없으면(이전 형식 기록) null이고, 그 밖의 값이면 undefined(형식 오류)
@@ -45,7 +50,7 @@ function recordedTrackedDir(record) {
   if (value === undefined || value === null) return null
   if (typeof value !== 'string' || value === '') return undefined
   try {
-    return validateRelPath(value, 'tracked-dir') === value ? value : undefined
+    return validateRelPath(value, 'tracked-dir') === value && isTrackedTopicDir(value) ? value : undefined
   } catch {
     return undefined
   }

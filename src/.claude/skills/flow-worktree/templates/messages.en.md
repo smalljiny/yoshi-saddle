@@ -281,6 +281,47 @@ done
 not applicable
 ```
 
+## CONTEXT_KEPT_DISCARDED
+
+```text
+kept (topic discarded before /flow-done)
+```
+
+## CONTEXT_SKIPPED_NO_RESULT
+
+```text
+not done (no valid teardown result line)
+```
+
+## CONTEXT_FAILED
+
+```text
+failed (see the error above)
+```
+
+## HUB_LOCAL_DIR_REMOVED
+
+```text
+Removed the main hub local topic folder: {local_dir}/
+```
+
+## HUB_LOCAL_DIR_UNEXPECTED
+
+```text
+The main hub topic's local folder (localDir) is {local_dir}, not {expected}, so no local folder was deleted.
+Check the folder and remove it by hand if it is no longer needed.
+```
+
+## DISCARDED_TOPIC_KEPT
+
+```text
+Topic {topic} was discarded before /flow-done, so the main hub topic and its local folder docs/_local/topics/{topic}/ were kept.
+The tracked documents docs/topics/{topic}/ may remain on the base branch {base} (when the folder is already gone, retire changes nothing).
+To clean up, in the main hub with {base} checked out run node .harness/scripts/topic-docs.js retire --topic={topic} with the commit message on stdin (it commits the folder deletion and pushes it),
+then node .harness/scripts/dev-context.js remove-topic --topic={topic}, then delete docs/_local/topics/{topic}/.
+To continue the topic later instead, leave the main hub topic, its local folder, and docs/topics/{topic}/ as they are.
+```
+
 ## BASE_NOT_CONFIGURED
 
 ```text

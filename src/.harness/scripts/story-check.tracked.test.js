@@ -1,7 +1,7 @@
 // story-check.tracked.test.js — --tracked-dir(추적 토픽 폴더)를 Story 변경 판정·커밋 확인에서 빼는 동작 테스트
 import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   makeRepo, removeRepo, write, readJson, writePlan, report, writeReport, run, args, codes, git,
@@ -21,6 +21,7 @@ const recordCriteria = (root, extra = [TRACKED]) => run(root, args('record-crite
   stdin: JSON.stringify([{ text: 'criterion one', pass: true, evidence: 'e' }]),
 })
 const INVALID_PATH = /^--tracked-dir must be a path inside the repository: /
+const NOT_TOPIC_DIR = /^--tracked-dir must be docs\/topics\/<topic>: /
 const MISMATCH = /^--tracked-dir=docs\/topics\/other does not match .*S2\.(baseline|precommit)\.json \((docs\/topics\/demo|none)\)$/
 
 // 실행 실패(종료 1)이고 오류 문구가 pattern에 맞는가
@@ -135,6 +136,32 @@ describe('--tracked-dir excludes the tracked topic folder', () => {
       assertFails(snapshotWith(root, [`--tracked-dir=${bad}`]), INVALID_PATH)
     })
   }
+
+  // 추적 토픽 폴더 형식(docs/topics/<topic>)이 아닌 저장소 안 경로는 거부한다(다른 폴더를 Story 대조에서 빼지 못하게)
+  for (const bad of ['src', 'docs', 'docs/topics', 'docs/other/demo', 'docs/topics/demo/sub', 'docs/topics/de mo', 'docs/topics/.hidden']) {
+    test(`t8: --tracked-dir=${bad} outside the docs/topics/<topic> form fails with exit 1`, () => {
+      plan()
+      assertFails(snapshotWith(root, [`--tracked-dir=${bad}`]), NOT_TOPIC_DIR)
+    })
+  }
+
+  test('t8: a later subcommand given a non-topic folder fails before comparing with the baseline', () => {
+    plan()
+    const { attempt } = snapshotWith(root).out
+    write(root, 'src/foo.js', 'export const foo = 1\n')
+    writeReport(root, 'S2', reportFor(attempt, ['src/foo.js']))
+    assertFails(verifyWith(root, ['--tracked-dir=src']), NOT_TOPIC_DIR)
+  })
+
+  test('t8: a baseline whose recorded trackedDir is not docs/topics/<topic> is malformed', () => {
+    plan()
+    const { attempt } = snapshotWith(root).out
+    const baselinePath = join(root, rec('baseline'))
+    writeFileSync(baselinePath, JSON.stringify({ ...readJson(root, rec('baseline')), trackedDir: 'src' }))
+    write(root, 'src/foo.js', 'export const foo = 1\n')
+    writeReport(root, 'S2', reportFor(attempt, ['src/foo.js']))
+    assertFails(verifyWith(root, []), /S2\.baseline\.json is malformed; run snapshot again$/)
+  })
 
   test('t8: a trailing slash is dropped, so docs/topics/demo/ records and matches docs/topics/demo', () => {
     plan()

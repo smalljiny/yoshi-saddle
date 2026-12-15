@@ -483,6 +483,13 @@ Story {story_id}을 다시 실행하기 전에 작업 트리의 이 Story 변경
 node .harness/scripts/dev-context.js migrate-layout으로 새 구조로 옮긴 뒤 /flow-impl을 다시 실행하세요.
 ```
 
+## TRACKED_DIR_UNEXPECTED
+
+```text
+추적 토픽 폴더(plan 필드의 폴더)가 {expected}가 아니라 {tracked_dir}이므로 Story를 실행하지 않았습니다.
+node .harness/scripts/dev-context.js read --topic={topic} --field=plan으로 토픽의 plan 필드를 확인하세요. 옛 폴더 구조를 쓰고 있으면 node .harness/scripts/dev-context.js migrate-layout으로 옮긴 뒤 /flow-impl을 다시 실행하세요.
+```
+
 ## COMMIT_CONFIRM_TRACKED
 
 ```text

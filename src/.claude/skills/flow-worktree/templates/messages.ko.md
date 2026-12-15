@@ -281,6 +281,47 @@ main·worktree 변경 없음.
 해당 없음
 ```
 
+## CONTEXT_KEPT_DISCARDED
+
+```text
+유지 (/flow-done 전에 버린 토픽)
+```
+
+## CONTEXT_SKIPPED_NO_RESULT
+
+```text
+안 함 (유효한 teardown 결과 줄 없음)
+```
+
+## CONTEXT_FAILED
+
+```text
+실패 (위 오류 참고)
+```
+
+## HUB_LOCAL_DIR_REMOVED
+
+```text
+main hub 의 로컬 토픽 폴더를 지웠습니다: {local_dir}/
+```
+
+## HUB_LOCAL_DIR_UNEXPECTED
+
+```text
+main hub 토픽의 로컬 폴더(localDir)가 {expected}가 아니라 {local_dir}이므로 로컬 폴더를 지우지 않았습니다.
+폴더를 확인하고 더 필요 없으면 직접 지우세요.
+```
+
+## DISCARDED_TOPIC_KEPT
+
+```text
+토픽 {topic}은 /flow-done 전에 버려졌으므로 main hub 의 토픽과 로컬 폴더 docs/_local/topics/{topic}/를 남겼습니다.
+추적 문서 docs/topics/{topic}/가 기준 브랜치 {base}에 남아 있을 수 있습니다(폴더가 이미 없으면 retire는 아무것도 바꾸지 않습니다).
+정리하려면 main hub 에서 {base} 를 체크아웃한 상태로 node .harness/scripts/topic-docs.js retire --topic={topic}을 실행하고 커밋 메시지를 stdin 으로 넘기세요(폴더 삭제를 커밋하고 push 합니다).
+그다음 node .harness/scripts/dev-context.js remove-topic --topic={topic}을 실행하고 docs/_local/topics/{topic}/를 지우세요.
+나중에 토픽을 이어 가려면 main hub 의 토픽과 로컬 폴더, docs/topics/{topic}/를 그대로 두세요.
+```
+
 ## BASE_NOT_CONFIGURED
 
 ```text

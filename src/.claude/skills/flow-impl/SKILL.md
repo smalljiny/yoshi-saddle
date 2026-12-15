@@ -1,5 +1,5 @@
 ---
-version: 8
+version: 9
 name: flow-impl
 description: Execute Stories from the implementation plan. Supports `--all` for sequential batch execution of all remaining Stories. Automatically invokes tdd-specialist and code-reviewer per Story. Stops after one Story by default; `--all` or `config.dev_impl.batch_mode=true` runs all remaining Stories sequentially.
 origin: harness
@@ -103,7 +103,7 @@ An ID that appears in neither file's output cannot be obtained. Check only the I
    node .harness/scripts/dev-context.js read --topic=<topic> --field=currentStory
    ```
 
-   **Classify every Story** of the plan, in plan order, before selecting one. `<story_id>` is `S<N>` for `### [ ] Story N` / `### [x] Story N`, `<topic_dir>` is the topic's local folder for Story reports (`node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir`), `<tracked_dir>` is the directory part of the `plan` field (the tracked topic folder `docs/topics/<topic>`, which holds the plan), and the Done line is the Story block's `- **Done**:` line. When the `localDir` read exits non-zero or prints an empty line, the topic still uses the old folder layout: output {{msg:LOCAL_DIR_MISSING}} (`{topic}` is the topic) and stop before classifying. The table is exhaustive:
+   **Classify every Story** of the plan, in plan order, before selecting one. `<story_id>` is `S<N>` for `### [ ] Story N` / `### [x] Story N`, `<topic_dir>` is the topic's local folder for Story reports (`node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir`), `<tracked_dir>` is the directory part of the `plan` field (the tracked topic folder `docs/topics/<topic>`, which holds the plan), and the Done line is the Story block's `- **Done**:` line. When the `localDir` read exits non-zero or prints an empty line, the topic still uses the old folder layout: output {{msg:LOCAL_DIR_MISSING}} (`{topic}` is the topic) and stop before classifying. Then compare `<tracked_dir>` with the expected value `docs/topics/<topic>`: when they are not exactly equal (including an empty `plan` field or a plan path with no directory part), output {{msg:TRACKED_DIR_UNEXPECTED}} (`{tracked_dir}` is `<tracked_dir>`, or `-` when it is empty; `{expected}` is `docs/topics/<topic>`; `{topic}` is the topic) and stop before classifying. `<tracked_dir>` is passed to `story-check --tracked-dir` and to `git add` in Step 8, so any other folder is never used. The table is exhaustive:
 
    | Story header | Done line / records | Classification |
    |---|---|---|
@@ -264,6 +264,7 @@ For every stop from the Step 5 row through the `precommit-failed`, `tracked-add-
 | Failure point | Single run | Batch (`batch_failed` reason) | Reaches `git commit` | Steps 9–10 |
 |---|---|---|---|---|
 | Step 1 `localDir` missing (old folder layout) | show {{msg:LOCAL_DIR_MISSING}}, stop | stop before any Story runs; Step 11 is not reached, so the batch state stays for the next run | not reached | not run |
+| Step 1 `<tracked_dir>` is not `docs/topics/<topic>` | show {{msg:TRACKED_DIR_UNEXPECTED}}, stop | stop before any Story runs; Step 11 is not reached, so the batch state stays for the next run | not reached | not run |
 | Step 1 history mismatch (a `[x]` Story whose Done SHA is not an ancestor of HEAD) | show {{msg:HISTORY_MISMATCH}}, stop | {{msg:BATCH_REASON_HISTORY_MISMATCH}} → Step 11 | not reached | not run |
 | Step 4 `snapshot` execution failure or `ok:false` | show, stop | {{msg:BATCH_REASON_SNAPSHOT_FAILED}} → Step 11 | not reached | not run |
 | Step 5 implementer failure reported only as text (no report file) | surface, stop | {{msg:BATCH_REASON_TEST_FAILURE}} → Step 11 | not reached | not run |

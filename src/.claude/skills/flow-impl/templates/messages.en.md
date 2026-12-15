@@ -483,6 +483,13 @@ Topic {topic} has no local folder (localDir); it still uses the old folder layou
 Move it to the new layout with node .harness/scripts/dev-context.js migrate-layout, then run /flow-impl again.
 ```
 
+## TRACKED_DIR_UNEXPECTED
+
+```text
+The tracked topic folder (the folder of the plan field) is {tracked_dir}, not {expected}, so no Story was run.
+Check the topic's plan field with node .harness/scripts/dev-context.js read --topic={topic} --field=plan; if the topic still uses the old folder layout, move it with node .harness/scripts/dev-context.js migrate-layout, then run /flow-impl again.
+```
+
 ## COMMIT_CONFIRM_TRACKED
 
 ```text
