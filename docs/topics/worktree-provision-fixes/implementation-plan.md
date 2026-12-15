@@ -175,32 +175,33 @@
   없앤다. 추적되지 않는 lockfile 은 판별에 쓰지 않고 지우지 않는다 (#118).
   ```
 
-### [ ] Story 4: wf-worktree-context·meta-dev-context 스킬 문서 갱신
+### [x] Story 4: wf-worktree-context·meta-dev-context 스킬 문서 갱신
 - **Type**: config
 - **Goal**: 두 스킬 문서가 Story 1–3의 동작(상태 사본 범위, 설치 방식, 미추적 lockfile 복구)과 `scope-topic` 명령 계약을 설명하게 한다(스펙 §3 SKILL.md 2행, §2 목표 2의 복구 한 줄).
 - **Tasks**:
-  - [ ] T4.1 — Update the wf-worktree-context manifest rows and step summary
+  - [x] T4.1 — Update the wf-worktree-context manifest rows and step summary
     - `src/.claude/skills/wf-worktree-context/SKILL.md` frontmatter `version` 17 → 18
     - 매니페스트 `docs/_local/dev-context.json` 행(37행): "`current_topic` 은 실행마다 대상 토픽으로 쓴다" → 실행마다 hub `dev-context.js scope-topic` 으로 사본에 대상 토픽만 남기고 `current_topic` 을 대상 토픽으로 둔다, `config` 유지, worktree 에서 토픽을 제거하면 `current_topic` 이 null, 사본에 대상 토픽이 없으면 종료 코드 3 으로 멈추고 사본은 바뀌지 않음. `DEV_CONTEXT_PATH` 고정 대상 설명을 "base 결정과 사본 범위 정리"로
     - `node_modules` 행(38행): 추적 lockfile별 관리자와 고정 설치 명령 4개(스펙 §2 목표 1과 같음, 표의 셀 안에 나열), lockfile 없음·복수·명령 없음·설치 실패는 WARN 후 계속, 추적되지 않는 lockfile 은 판별에 쓰지 않음
     - Step 2 스크립트 수행 요약(63행): "`current_topic` 기록" → "대상 토픽만 남기는 상태 사본 정리", "`pnpm install`(package.json 있으면) → 알려진 stale lockfile drift revert" → "추적 lockfile 기준 고정 설치(package.json 있으면)"
     - Step 3 git status 항목(72행)에 복구 한 줄: git status 에 `?? pnpm-lock.yaml` 같은 추적되지 않는 lockfile 이 보이면 예전 프로비저닝이 남긴 파일일 수 있으니, 사용자 파일이 아님을 확인하고 지운 뒤 다시 실행한다(스크립트는 지우지 않는다)
     - 문체는 해당 섹션의 기존 문장과 맞추고, 인라인 코드·큰따옴표 안에 한글을 넣지 않는다(`i18n-check` residual 방지)
-  - [ ] T4.2 — Document the scope-topic contract in meta-dev-context
+  - [x] T4.2 — Document the scope-topic contract in meta-dev-context
     - `src/.claude/skills/meta-dev-context/SKILL.md` frontmatter `version` 10 → 11
     - CLI Reference의 `remove-topic` 절(65–71행) 뒤에 `scope-topic` 절: 동작(대상 토픽만 남김, `current_topic` = 대상, `config`·기타 최상위 키 유지, `updatedAt` 갱신), 존재 판정(`Object.hasOwn`, `remove-topic` 과 같음), 종료 코드(`--topic` 누락·이름 규칙 위반 2, 없는 토픽 3 + stderr `scope-topic: topic '<name>' not found` + 파일 불변), 호출 예시(`DEV_CONTEXT_PATH=<copy> node <hub>/.harness/scripts/dev-context.js scope-topic --topic=<name>`)
     - `/flow-worktree` 호출 맵 표(238–243행)에 행 추가: 프로비저닝 5단계(worktree 상태 사본 대상) → `scope-topic --topic=<name>` (hub CLI, `DEV_CONTEXT_PATH` 로 사본 지정)
-  - [ ] T4.3 — Run the i18n check and grep checks on both skill files
+  - [x] T4.3 — Run the i18n check and grep checks on both skill files
 - **Completion Criteria**:
-  - [ ] `grep -n '^version: 18$' src/.claude/skills/wf-worktree-context/SKILL.md` 1줄, `grep -n '^version: 11$' src/.claude/skills/meta-dev-context/SKILL.md` 1줄
-  - [ ] 플래그 없는 설치 명령이 없다: `grep -oE 'pnpm install( --frozen-lockfile)?' src/.claude/skills/wf-worktree-context/SKILL.md | grep -vc -- '--frozen-lockfile'` 출력 `0`, 종료 코드 1(0건일 때의 `grep -c` 종료 코드)
-  - [ ] 매니페스트 행: `grep -E '^\| `node_modules` ' src/.claude/skills/wf-worktree-context/SKILL.md` 1줄이며 `pnpm install --frozen-lockfile`·`npm ci`·`yarn install --frozen-lockfile`·`bun install --frozen-lockfile`을 모두 포함한다
-  - [ ] 단계 요약: `grep '^스크립트가 수행' src/.claude/skills/wf-worktree-context/SKILL.md` 1줄이며 "추적 lockfile 기준 고정 설치"를 포함한다
-  - [ ] 옛 되돌리기 서술이 없다: `grep -nE 'stale lockfile|drift revert' src/.claude/skills/wf-worktree-context/SKILL.md` 종료 코드 1, 출력 없음
-  - [ ] `grep -c 'scope-topic' src/.claude/skills/wf-worktree-context/SKILL.md` 1 이상, `grep -c 'scope-topic' src/.claude/skills/meta-dev-context/SKILL.md` 2 이상
-  - [ ] `grep -n 'pnpm-lock.yaml' src/.claude/skills/wf-worktree-context/SKILL.md` 출력에 Step 3 복구 줄이 포함된다
-  - [ ] `node src/.harness/scripts/i18n-check.js` 종료 코드 0
-  - [ ] 문서의 명령 표·종료 코드가 Story 1–3 구현과 일치한다(`provision.sh`의 설치 명령 리터럴 4개와 `dev-context.js`의 `scope-topic` 메시지를 grep 으로 대조)
+  - [x] `grep -n '^version: 18$' src/.claude/skills/wf-worktree-context/SKILL.md` 1줄, `grep -n '^version: 11$' src/.claude/skills/meta-dev-context/SKILL.md` 1줄
+  - [x] 플래그 없는 설치 명령이 없다: `grep -oE 'pnpm install( --frozen-lockfile)?' src/.claude/skills/wf-worktree-context/SKILL.md | grep -vc -- '--frozen-lockfile'` 출력 `0`, 종료 코드 1(0건일 때의 `grep -c` 종료 코드)
+  - [x] 매니페스트 행: `grep -E '^\| `node_modules` ' src/.claude/skills/wf-worktree-context/SKILL.md` 1줄이며 `pnpm install --frozen-lockfile`·`npm ci`·`yarn install --frozen-lockfile`·`bun install --frozen-lockfile`을 모두 포함한다
+  - [x] 단계 요약: `grep '^스크립트가 수행' src/.claude/skills/wf-worktree-context/SKILL.md` 1줄이며 "추적 lockfile 기준 고정 설치"를 포함한다
+  - [x] 옛 되돌리기 서술이 없다: `grep -nE 'stale lockfile|drift revert' src/.claude/skills/wf-worktree-context/SKILL.md` 종료 코드 1, 출력 없음
+  - [x] `grep -c 'scope-topic' src/.claude/skills/wf-worktree-context/SKILL.md` 1 이상, `grep -c 'scope-topic' src/.claude/skills/meta-dev-context/SKILL.md` 2 이상
+  - [x] `grep -n 'pnpm-lock.yaml' src/.claude/skills/wf-worktree-context/SKILL.md` 출력에 Step 3 복구 줄이 포함된다
+  - [x] `node src/.harness/scripts/i18n-check.js` 종료 코드 0
+  - [x] 문서의 명령 표·종료 코드가 Story 1–3 구현과 일치한다(`provision.sh`의 설치 명령 리터럴 4개와 `dev-context.js`의 `scope-topic` 메시지를 grep 으로 대조)
+- **Done**: 8bb57c88a45aa93e44c5e8fbd8d2118bd3e90866
 - **Commit**: `docs(skill): worktree 프로비저닝·dev-context 스킬에 설치·상태 범위 반영`
   ```
   worktree 프로비저닝 스킬의 매니페스트·단계 요약을 추적 lockfile 기반 고정 설치와
