@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 name: flow-impl
 description: Execute Stories from the implementation plan. Supports `--all` for sequential batch execution of all remaining Stories. Automatically invokes tdd-specialist and code-reviewer per Story. Stops after one Story by default; `--all` or `config.dev_impl.batch_mode=true` runs all remaining Stories sequentially.
 origin: harness
@@ -103,7 +103,7 @@ An ID that appears in neither file's output cannot be obtained. Check only the I
    node .harness/scripts/dev-context.js read --topic=<topic> --field=currentStory
    ```
 
-   **Classify every Story** of the plan, in plan order, before selecting one. `<story_id>` is `S<N>` for `### [ ] Story N` / `### [x] Story N`, `<topic_dir>` is the directory of the plan file, and the Done line is the Story block's `- **Done**:` line. The table is exhaustive:
+   **Classify every Story** of the plan, in plan order, before selecting one. `<story_id>` is `S<N>` for `### [ ] Story N` / `### [x] Story N`, `<topic_dir>` is the topic's local folder for Story reports (`node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir`), `<tracked_dir>` is the directory part of the `plan` field (the tracked topic folder `docs/topics/<topic>`, which holds the plan), and the Done line is the Story block's `- **Done**:` line. When the `localDir` read exits non-zero or prints an empty line, the topic still uses the old folder layout: output {{msg:LOCAL_DIR_MISSING}} (`{topic}` is the topic) and stop before classifying. The table is exhaustive:
 
    | Story header | Done line / records | Classification |
    |---|---|---|
@@ -199,10 +199,10 @@ Branch on the result:
 2. **Baseline**: run
 
    ```bash
-   node .harness/scripts/story-check.js snapshot --story=<story_id> --topic-dir=<topic_dir>
+   node .harness/scripts/story-check.js snapshot --story=<story_id> --topic-dir=<topic_dir> --tracked-dir=<tracked_dir>
    ```
 
-   `<story_id>` is `S<N>` for the plan heading `### [ ] Story N`. `<topic_dir>` is the directory that holds the plan file (the directory part of the `plan` field). Keep the `attempt` value from the output for Step 5. `snapshot` moves the files of an earlier attempt of the same Story to `story-reports/attempts/`.
+   `<story_id>` is `S<N>` for the plan heading `### [ ] Story N`. `<topic_dir>` is the topic's local folder `localDir` and `<tracked_dir>` is the directory part of the `plan` field, both from Step 1. `--tracked-dir` records the tracked topic folder in the baseline, so later checks leave out the plan's progress marks there (the later subcommands read it from the baseline). Keep the `attempt` value from the output for Step 5. `snapshot` moves the files of an earlier attempt of the same Story to `story-reports/attempts/`.
 
 **Step check rule** — applies to every `story-check.js` call in Steps 4, 5.5, 6.5, and 7 (b): run the call in its own Bash invocation from the repository root, and judge it in the main session. The call succeeds only when it exits 0 and its stdout is one JSON line whose `ok` is `true`. A non-zero exit or stdout that does not parse as JSON is an execution failure. Valid JSON with `ok:false` is a check failure. Both are failures: go to the next step only on a valid `ok:true`. On a failure, output {{msg:CHECK_FAILED_TITLE}}, then one {{msg:CHECK_PROBLEM}} line per item in `problems` for a check failure, or {{msg:CHECK_RUN_FAILED}} for an execution failure, then apply the matching row of the Stop Rules table below. `{story_id}` is the Story ID, `{step}` is the step and subcommand (for example `Step 5.5 verify`), `{code}` and `{detail}` are the fields of one problem, `{subcommand}` is the story-check.js subcommand, `{exit_code}` is the exit code, and `{output}` is the `error` field of the stdout JSON when present, otherwise the last line of stderr (or of stdout when stderr is empty). Wherever a batch reason has `{codes}`, it is the problem codes of the failed call joined with `, `, or {{msg:CODES_EXECUTION_FAILURE}} for an execution failure or a Step 8 call without a marker.
 
@@ -259,10 +259,11 @@ For `config` and `infra` Stories, the main session is the implementer: after the
 
 Every failure below stops the Story before its completion is recorded. "Stop" means: show the failure, run no later step of this Story, and (single run) end without the terminal briefing's next-Story line; in batch mode set `batch_failed = true` with the reason shown and go to Step 11.
 
-For every stop from the Step 5 row through the `precommit-failed` and `commit-failed` rows, also output {{msg:RERUN_CLEAN_TREE}} (`{story_id}`: the stopped Story): the Story's changes stay in the working tree (and staged after `commit-failed`), and a rerun's Step 4 `snapshot` records them in the new baseline, so the rerun stops with `no-change` or `baseline-overlap` unless the user first reverts or sets those changes aside.
+For every stop from the Step 5 row through the `precommit-failed`, `tracked-add-failed`, and `commit-failed` rows, also output {{msg:RERUN_CLEAN_TREE}} (`{story_id}`: the stopped Story): the Story's changes stay in the working tree (and staged after `tracked-add-failed` or `commit-failed`), and a rerun's Step 4 `snapshot` records them in the new baseline, so the rerun stops with `no-change` or `baseline-overlap` unless the user first reverts or sets those changes aside.
 
 | Failure point | Single run | Batch (`batch_failed` reason) | Reaches `git commit` | Steps 9–10 |
 |---|---|---|---|---|
+| Step 1 `localDir` missing (old folder layout) | show {{msg:LOCAL_DIR_MISSING}}, stop | stop before any Story runs; Step 11 is not reached, so the batch state stays for the next run | not reached | not run |
 | Step 1 history mismatch (a `[x]` Story whose Done SHA is not an ancestor of HEAD) | show {{msg:HISTORY_MISMATCH}}, stop | {{msg:BATCH_REASON_HISTORY_MISMATCH}} → Step 11 | not reached | not run |
 | Step 4 `snapshot` execution failure or `ok:false` | show, stop | {{msg:BATCH_REASON_SNAPSHOT_FAILED}} → Step 11 | not reached | not run |
 | Step 5 implementer failure reported only as text (no report file) | surface, stop | {{msg:BATCH_REASON_TEST_FAILURE}} → Step 11 | not reached | not run |
@@ -277,6 +278,7 @@ For every stop from the Step 5 row through the `precommit-failed` and `commit-fa
 | Step 8 `NO_COMMIT_FIELD` answer other than `y`/`skip` | stop | {{msg:BATCH_REASON_NO_COMMIT_FIELD}} → Step 11 | not reached | not run |
 | Step 8 commit answer `n` | stop | {{msg:BATCH_REASON_COMMIT_REFUSED}} → Step 11 | not reached | not run |
 | Step 8 marker `STORY_COMMIT_STEP=precommit-failed` | show codes, stop | {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11 | not reached | not run |
+| Step 8 marker `STORY_COMMIT_STEP=tracked-add-failed` | show {{msg:TRACKED_ADD_FAILED}}, stop | {{msg:BATCH_REASON_COMMIT_COMMAND}} → Step 11 | not reached | not run |
 | Step 8 marker `STORY_COMMIT_STEP=commit-failed` | show {{msg:COMMIT_COMMAND_FAILED}}, stop | {{msg:BATCH_REASON_COMMIT_COMMAND}} → Step 11 | run, no commit created | not run |
 | Step 8 marker `STORY_COMMIT_STEP=postcommit-failed` | show {{msg:COMMIT_MISMATCH_NOTICE}}, stop | {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11 | commit created, not reverted | not run |
 | Step 8 call ends without a `STORY_COMMIT_STEP=` marker | show {{msg:COMMIT_MARKER_MISSING}}, stop | {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11 | unknown — show the output and HEAD | not run |
@@ -416,10 +418,10 @@ node .harness/scripts/dev-context.js read --field=config.dev_impl.auto_commit
 
 1. {{msg:COMMIT_CONFIRM_TITLE}} (decoration part).
 2. {{msg:COMMIT_CONFIRM_SUBJECT}} (`{commit_subject}`: the commit subject), then {{msg:COMMIT_CONFIRM_BODY}} once per body line when the **Commit** field has a body (`{commit_body}`: that body line). Then a blank line.
-3. {{msg:COMMIT_CONFIRM_FILES}} (`{files}`: the `finalFiles` paths separated by spaces), then a blank line.
+3. {{msg:COMMIT_CONFIRM_FILES}} (`{files}`: the `finalFiles` paths separated by spaces), then {{msg:COMMIT_CONFIRM_TRACKED}} (`{tracked_dir}`: `<tracked_dir>`), then a blank line.
 4. {{msg:COMMIT_CONFIRM_Q}} (question part).
 
-Answer-required IDs: `COMMIT_CONFIRM_SUBJECT`, `COMMIT_CONFIRM_BODY` (only when a body line is shown), `COMMIT_CONFIRM_FILES`, `COMMIT_CONFIRM_Q`. Apply the answer-required check before printing the block: if any answer-required ID is absent from both catalog files, print only the diagnostics — none of the block, not even the title line or a question of your own — and do not commit, do not mark the Story complete (Step 9), and do not start the next Story. `COMMIT_CONFIRM_TITLE` is decoration: if it alone is absent, print `[missing message: COMMIT_CONFIRM_TITLE]` as the first line and print the rest normally.
+Answer-required IDs: `COMMIT_CONFIRM_SUBJECT`, `COMMIT_CONFIRM_BODY` (only when a body line is shown), `COMMIT_CONFIRM_FILES`, `COMMIT_CONFIRM_TRACKED`, `COMMIT_CONFIRM_Q`. Apply the answer-required check before printing the block: if any answer-required ID is absent from both catalog files, print only the diagnostics — none of the block, not even the title line or a question of your own — and do not commit, do not mark the Story complete (Step 9), and do not start the next Story. `COMMIT_CONFIRM_TITLE` is decoration: if it alone is absent, print `[missing message: COMMIT_CONFIRM_TITLE]` as the first line and print the rest normally.
 
 - `y`: run the commit call below
 - `n`:
@@ -429,7 +431,7 @@ Answer-required IDs: `COMMIT_CONFIRM_SUBJECT`, `COMMIT_CONFIRM_BODY` (only when 
 
 **If `auto_commit = "true"`**: run the commit call below without asking, then print {{msg:AUTO_COMMIT_DONE}} (`{commit_message}` is the commit subject) after it ends with `STORY_COMMIT_STEP=done`.
 
-**Commit call** — after approval (or with `auto_commit = "true"`), run `precommit`, the literal-path commit, and `postcommit` in order inside **one Bash call**. Do not split the three stages into separate Bash calls. The shell inside the call judges each stage; a failed stage prints its marker line and exits non-zero:
+**Commit call** — after approval (or with `auto_commit = "true"`), run `precommit`, the staging of the tracked topic folder, the literal-path commit, and `postcommit` in order inside **one Bash call**. Do not split the four stages into separate Bash calls. The shell inside the call judges each stage; a failed stage prints its marker line and exits non-zero:
 
 ```bash
 PRE_OUT=$(node .harness/scripts/story-check.js precommit --story=<story_id> --topic-dir=<topic_dir>)
@@ -439,7 +441,21 @@ if [ "$PRE_EXIT" -ne 0 ] || ! printf '%s' "$PRE_OUT" | node -e 'let s="";process
   echo 'STORY_COMMIT_STEP=precommit-failed'
   exit 1
 fi
-if ! git --literal-pathspecs commit -F - -- '<path1>' '<path2>' <<'COMMIT_MSG'
+set -- '<path1>' '<path2>'
+TRACKED_OUT=$(git --literal-pathspecs status --porcelain=v1 --untracked-files=all -- '<tracked_dir>')
+TRACKED_EXIT=$?
+if [ "$TRACKED_EXIT" -ne 0 ]; then
+  echo 'STORY_COMMIT_STEP=tracked-add-failed'
+  exit 4
+fi
+if [ -n "$TRACKED_OUT" ]; then
+  if ! git --literal-pathspecs add -- '<tracked_dir>'; then
+    echo 'STORY_COMMIT_STEP=tracked-add-failed'
+    exit 4
+  fi
+  set -- "$@" '<tracked_dir>'
+fi
+if ! git --literal-pathspecs commit -F - -- "$@" <<'COMMIT_MSG'
 <subject>
 
 <body>
@@ -458,13 +474,15 @@ fi
 echo 'STORY_COMMIT_STEP=done'
 ```
 
-- ① `precommit` goes on to ② only when its exit status is 0 **and** its JSON has `ok === true` (the JSON goes to `node -e` on stdin only, never interpolated into code). Otherwise the call prints `STORY_COMMIT_STEP=precommit-failed` and `git commit` does not run.
-- ② The commit message comes from the plan's `**Commit**` field and reaches `git commit -F -` on stdin through a quoted HEREDOC. Choose the delimiter before writing the call: use `COMMIT_MSG` when no line of the subject or body, compared after removing leading and trailing whitespace, equals `COMMIT_MSG`; otherwise append `_1`, `_2`, … and take the first name that equals no such line, and use it on both the `<<'…'` line and the closing line (a message line equal to the delimiter would end the HEREDOC early and run the following lines as shell commands); never interpolate it into a shell argument or wrap the HEREDOC in `$(...)` (bash 3.2 fails to parse an unmatched `'` or `(` there). Write each `finalFiles` path after `--` as its own single-quoted shell word, writing a `'` inside a path as `'\''`. When the Story has no body, leave out the blank line and `<body>`. A non-zero exit (for example a pre-commit hook rejection) prints `STORY_COMMIT_STEP=commit-failed`, and `postcommit` does not run.
+- ① `precommit` goes on to the tracked-folder staging only when its exit status is 0 **and** its JSON has `ok === true` (the JSON goes to `node -e` on stdin only, never interpolated into code). Otherwise the call prints `STORY_COMMIT_STEP=precommit-failed` and `git commit` does not run.
+- Tracked-folder staging: the plan's progress marks that Step 9 wrote after the previous Story's commit live in `<tracked_dir>`, which `story-check` leaves out of `finalFiles`. When `git status` lists any changed or untracked path under `<tracked_dir>`, the call stages the folder with `git add` and appends `'<tracked_dir>'` to the commit pathspec (`set -- "$@" …`), so those marks ride on this Story's commit; when nothing changed there, the pathspec stays `finalFiles` only. Only emptiness of the `status` output is tested, so it is read without `-z`. A failed `status` or `add` prints `STORY_COMMIT_STEP=tracked-add-failed` and `git commit` does not run.
+- ② The commit message comes from the plan's `**Commit**` field and reaches `git commit -F -` on stdin through a quoted HEREDOC. Choose the delimiter before writing the call: use `COMMIT_MSG` when no line of the subject or body, compared after removing leading and trailing whitespace, equals `COMMIT_MSG`; otherwise append `_1`, `_2`, … and take the first name that equals no such line, and use it on both the `<<'…'` line and the closing line (a message line equal to the delimiter would end the HEREDOC early and run the following lines as shell commands); never interpolate it into a shell argument or wrap the HEREDOC in `$(...)` (bash 3.2 fails to parse an unmatched `'` or `(` there). Write each `finalFiles` path as its own single-quoted shell word on the `set --` line, and `<tracked_dir>` as a single-quoted word in the three places it appears, writing a `'` inside a path as `'\''`. When the Story has no body, leave out the blank line and `<body>`. A non-zero exit (for example a pre-commit hook rejection) prints `STORY_COMMIT_STEP=commit-failed`, and `postcommit` does not run.
 - ③ `postcommit` is judged like ①. Failure prints `STORY_COMMIT_STEP=postcommit-failed`; success prints `STORY_COMMIT_STEP=done` and exits 0.
 - Use only syntax shared by bash and zsh (`VAR=$(cmd)` then `$?`, `[ ]`, `if`).
 
 **Marker handling** in the main session — every failure branch skips Steps 9 and 10. In this step, `{codes}` in {{msg:BATCH_REASON_COMMIT_CHECK}} is the problem codes from the `precommit` or `postcommit` JSON joined with `, `, or {{msg:CODES_EXECUTION_FAILURE}} for an execution failure or a missing marker. Problems and execution failures are shown with {{msg:CHECK_FAILED_TITLE}} and {{msg:CHECK_PROBLEM}} / {{msg:CHECK_RUN_FAILED}} as in the step check rule (`{step}` is `Step 8 precommit` or `Step 8 postcommit`).
 - `precommit-failed`: `git commit` was not reached. Show the problem codes and `detail` (`attempt-mismatch`, `retest-incomplete`, `criteria-missing`, `changed-after-check`), or the exit code and stderr summary for an execution failure. Single run stops; batch `batch_failed` with {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11.
+- `tracked-add-failed`: `git commit` was not reached. Show {{msg:TRACKED_ADD_FAILED}} (`{tracked_dir}`: `<tracked_dir>`; `{output}`: the last line of the git output). Do not reset or retry; the `finalFiles` that `precommit` staged stay staged. Single run stops; batch `batch_failed` with {{msg:BATCH_REASON_COMMIT_COMMAND}} → Step 11.
 - `commit-failed`: show {{msg:COMMIT_COMMAND_FAILED}} (`{output}`: the last line of the git output). Do not amend, reset, or retry. The `finalFiles` that `precommit` staged stay staged (a merge in progress also ends here, because a path-limited commit is refused during a merge). Single run stops; batch `batch_failed` with {{msg:BATCH_REASON_COMMIT_COMMAND}} → Step 11.
 - `postcommit-failed`: do not record completion and do not revert the commit (amend and reset are forbidden). Show {{msg:COMMIT_MISMATCH_NOTICE}} (`{sha}`: the `sha` from the postcommit JSON or `git rev-parse HEAD`; `{paths}`: the `detail` values of the `commit-mismatch` problems, or the exit code and stderr summary for an execution failure). Single run stops; batch `batch_failed` with {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11.
 - No `STORY_COMMIT_STEP=` marker (the call ended before printing one): treat it as a failure. Show the whole call output and {{msg:COMMIT_MARKER_MISSING}} (`{head}`: the output of `git log -1 --format=%H`), and leave the judgment of whether the commit exists to the user (the next run's Step 1 classifies it). Single run stops; batch `batch_failed` with {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11.
@@ -480,9 +498,11 @@ echo 'STORY_COMMIT_STEP=done'
 5. Step 6.5: retest command refused, or retest failed (`record-retest`)
 6. Step 7: criteria recording failed (`record-criteria`), a stop-target criterion FAILs (`prompt`: Acceptance not met or malformed), or a `prompt` Story has no Acceptance line
 7. Step 8: `NO_COMMIT_FIELD` declined or commit refused (`n`)
-8. Step 8: commit check failed (`precommit-failed`, `postcommit-failed`, no marker) or commit command failed (`commit-failed`)
+8. Step 8: commit check failed (`precommit-failed`, `postcommit-failed`, no marker) or commit command failed (`tracked-add-failed`, `commit-failed`)
 
 ### 9. Record completion in the plan (one Edit)
+
+This Edit changes the plan in `<tracked_dir>` after the commit (the Done line holds this commit's SHA, so it cannot be in the same commit). The next Story's Step 8 commit carries it; the last Story's marks are removed with the tracked folder by the document deletion commit.
 
 Make **one** Edit call on the plan document whose `old_string` is the whole current Story block, and put all four changes in it:
 
@@ -587,7 +607,7 @@ Each terminal briefing starts and ends with a `---` line. Write free-text items 
 - **simplify after code-review (tdd only)** — `tdd` 타입은 code-reviewer 직후 `simplify` 스킬을 추가 실행; `config`·`infra`·`refactor`·`prompt` 타입은 제외 (`prompt`는 REFINE 사이클이 담당)
 - **Pre-work advisor (complex Stories)** — `infra` 타입 또는 Tasks 수 ≥ 5인 Story는 브리핑 직후 `advisor()`를 호출해 설계 위험·엣지 케이스를 사전 점검
 - **Commit from plan** — commit message comes from the Story's `**Commit**` field; never invent a message
-- **Checked commit with SHA record** — Step 8 runs `precommit`, a literal-path commit of `finalFiles`, and `postcommit` in one Bash call; Step 9 records the Story header, the `- **Done**:` line with the full SHA (or `skipped`), the done Task checkboxes, and the passed criteria checkboxes in one Edit
+- **Checked commit with SHA record** — Step 8 runs `precommit`, the staging of changed paths under the tracked topic folder (the previous Story's progress marks), a literal-path commit of `finalFiles` plus that folder when it changed, and `postcommit` in one Bash call; Step 9 records the Story header, the `- **Done**:` line with the full SHA (or `skipped`), the done Task checkboxes, and the passed criteria checkboxes in one Edit
 - **auto_commit default is false** — user sees and approves each commit unless `config.dev_impl.auto_commit=true`
 - **batch + auto_start + auto_commit = fully unattended** — enabling all three removes every human gate after Story 1 approval, except the Step 6.5 retest approval question for commands that are not verification literals on the Story's Completion Criteria lines; use only in trusted environments
 - **Explicit Story overrides batch_mode** — `/flow-impl S2` always runs a single Story regardless of `config.dev_impl.batch_mode`; `--all` always activates batch mode

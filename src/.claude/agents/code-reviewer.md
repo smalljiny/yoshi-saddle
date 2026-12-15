@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 name: code-reviewer
 description: Senior code review expert who evaluates code quality, security, and maintainability. Use immediately after writing or modifying code. Automatically invoked after /flow-impl task completion and in /flow-review.
 tools: Read, Grep, Glob, Bash
@@ -83,7 +83,7 @@ Run this check on Story `**Commit**` fields. Findings emit WARNING only — no a
 
 ### Input source
 
-Read the current topic's plan at `docs/_local/active/<topic>/implementation-plan.md` and inspect each Story's `**Commit**` field. Do not use `git log` as the input source.
+Read the current topic's plan at the path printed by `node .harness/scripts/dev-context.js read --topic=<topic> --field=plan` (the tracked plan `docs/topics/<topic>/implementation-plan.md`) and inspect each Story's `**Commit**` field. Do not use `git log` as the input source.
 
 ### Check timing
 

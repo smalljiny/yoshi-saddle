@@ -26,7 +26,7 @@ MEDIUM: {medium}
 LOW: {low}
 
 adversarial-review: {adversarial}
-보고서: docs/_local/active/{topic}/review-report-{timestamp}.md
+보고서: {report_path}
 
 Next: pass the verification gate with /flow-verify
 ```
