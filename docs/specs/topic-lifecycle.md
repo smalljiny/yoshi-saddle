@@ -91,12 +91,13 @@
 
 ### dev-context.js CLI
 
-8개 서브커맨드로 `dev-context.json`을 전담 관리한다(`resolve-base`·`migrate-layout`은 아래 별도 절):
+9개 서브커맨드로 `dev-context.json`을 전담 관리한다(`resolve-base`·`migrate-layout`은 아래 별도 절):
 
 - `register-topic --topic=<n> --spec=<path>` — `spec:drafting`으로 등록, `current_topic` 설정, 레거시 필드 정리
 - `update-state --topic=<n> --phase=<p> --status=<s>` — 전환 테이블 기반 유효성 검사 후 전환
 - `set-field --topic=<n> --field=<f> --value=<v>` — 단일 필드 업데이트 (`phase`/`status` 보호됨). `--field=current_topic`은 `--topic` 없이 사용. `--field=config.<ns>.<key>`(깊이 2 고정) 경로는 전역 config 필드로 처리되며 config 경로에서만 타입 추론(`true`/`false` → boolean, 정수 리터럴 → number, 그 외 → string) 적용
 - `remove-topic --topic=<n>` — 토픽 제거, `current_topic` 자동 전환
+- `scope-topic --topic=<n>` — 상태 파일에 토픽 `<n>`만 남기고 `current_topic`을 `<n>`으로 둔다. `config`와 그 밖의 최상위 키는 정규화 없이 유지하고 `updatedAt`만 갱신한다. 존재 판정은 `remove-topic`과 같은 `Object.hasOwn`이며, 없으면(상태 파일 없음·`topics`가 객체 아님 포함) `scope-topic: topic '<n>' not found`로 exit 3이고 파일을 쓰거나 만들지 않는다. worktree 상태 사본 전용으로 `provision.sh` 5단계가 `DEV_CONTEXT_PATH`로 사본을 지정해 호출한다(`docs/specs/worktree-provisioning.md`)
 - `read --topic=<n> --field=<f>` / `read --field=current_topic` / `read --field=config.<ns>.<key>` — 필드 값 stdout 출력. config 경로는 `Object.hasOwn` 가드로 상속 속성을 제외하고 own property만 조회
 - `force-state --topic=<n> --phase=<p> --status=<s>` — 관리자 전용 강제 전환. `VALID_TRANSITIONS`를 우회하여 알려진 상태로 직접 전환. **역방향 복구(예: plan:confirmed → plan:reviewing)** 가 주 용도이며 플래그 없이 사용 가능. 순방향 점프는 `--allow-unsafe-force` 플래그 필요. 항상 stderr에 경고 출력. 알 수 없는 상태 값은 거부.
 

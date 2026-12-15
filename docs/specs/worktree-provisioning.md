@@ -39,9 +39,9 @@ src/.claude/skills/flow-worktree/
 | 2. 링크 주입 | `.claude`·`.codex`·`.agents`·`.mcp.json`·`AGENTS.md`·`CLAUDE.md`·`.serena` 중 worktree에 없는 항목만 main으로 링크한다 |
 | 3. `.harness` 복사 | worktree에 없을 때만 main에서 복사한다 |
 | 4. `.secrets` 복사 | main에 있고 worktree에 없을 때 복사한다 |
-| 5. `docs/_local` | per-worktree 실디렉토리. main의 로컬 토픽 폴더(`docs/_local/topics/<topic>/`, 리뷰 보고서 등)와 `dev-context.json`만 없을 때 복사한다. 스펙·계획·결정 기록(`docs/topics/<topic>/`)은 base 체크아웃이 제공하므로 복사하지 않는다. main에 로컬 토픽 폴더가 없으면 빈 `docs/_local/topics/`만 둔다. `current_topic`은 실행마다 대상 토픽으로 쓴다 |
+| 5. `docs/_local` | per-worktree 실디렉토리. main의 로컬 토픽 폴더(`docs/_local/topics/<topic>/`, 리뷰 보고서 등)와 `dev-context.json`만 없을 때 복사한다. 스펙·계획·결정 기록(`docs/topics/<topic>/`)은 base 체크아웃이 제공하므로 복사하지 않는다. main에 로컬 토픽 폴더가 없으면 빈 `docs/_local/topics/`만 둔다. 사본이 있으면 실행마다 hub의 `dev-context.js scope-topic --topic=<topic>`으로 사본에 대상 토픽만 남기고 `current_topic`을 대상 토픽으로 둔다(`[5] state copy scoped to <topic>`). 사본에 대상 토픽이 없으면 종료 코드 3으로 멈추고 사본은 바꾸지 않는다 |
 | 6. exclude | 실제로 주입·복사한 항목만 main의 공용 `.git/info/exclude`에 등록한다 |
-| 7–8 | `package.json`이 있으면 `pnpm install`, `pnpm-lock.yaml` 드리프트 되돌림 |
+| 7. 의존성 설치 | `package.json`이 있으면 worktree에서 git이 추적하는 lockfile로 패키지 관리자를 정해 고정 설치한다(아래 Behavior). 없으면 `[7] no package.json — install skip` |
 | 9. 검증 출력 | 격리 확인(worktree 상태 파일의 `current_topic`)과 `git status --short` |
 
 출력 형식(영어 고정, `flow-worktree` S3이 파싱한다):
@@ -60,15 +60,37 @@ src/.claude/skills/flow-worktree/
 
 ### 상태 파일 고정
 
-`dev-context.js`는 환경 변수 `DEV_CONTEXT_PATH`를 스크립트 위치보다 먼저 쓴다. `provision.sh`의 base 읽기와 `current_topic` 쓰기는 호출마다 이 변수를 직접 지정한다. 그래서 상위 환경에 다른 값이 있어도 아래 파일만 읽고 쓴다. 격리 확인은 반대로 이 변수를 지우고(`env -u DEV_CONTEXT_PATH`) 실행해, 스크립트 위치로 상태 파일을 찾게 한다. worktree의 `.harness`가 main을 가리키는 링크면 main의 `current_topic`이 출력되어 격리 붕괴(blocker-2)가 드러난다.
+`dev-context.js`는 환경 변수 `DEV_CONTEXT_PATH`를 스크립트 위치보다 먼저 쓴다. `provision.sh`의 base 읽기와 상태 사본 정리(`scope-topic`)는 호출마다 이 변수를 직접 지정한다. 그래서 상위 환경에 다른 값이 있어도 아래 파일만 읽고 쓴다. 격리 확인은 반대로 이 변수를 지우고(`env -u DEV_CONTEXT_PATH`) 실행해, 스크립트 위치로 상태 파일을 찾게 한다. worktree의 `.harness`가 main을 가리키는 링크면 main의 `current_topic`이 출력되어 격리 붕괴(blocker-2)가 드러난다.
 
 | 호출 | 상태 파일 |
 |---|---|
 | base 읽기 | `$MAIN/docs/_local/dev-context.json` |
-| `current_topic` 쓰기 (5단계) | `$WT/docs/_local/dev-context.json` |
+| 상태 사본 정리 (5단계, hub의 `$MAIN/.harness/scripts/dev-context.js`) | `$WT/docs/_local/dev-context.json` |
 | 격리 확인 (9단계) | 지정 없음 — `$WT/.harness/scripts/dev-context.js` 위치 기준(정상이면 `$WT/docs/_local/dev-context.json`) |
 
-5단계 쓰기는 최상위 `current_topic`과 `updatedAt`만 바꾼다. 토픽의 `phase`·`status`와 `config`는 그대로다. 쓰기가 실패하면 스크립트가 종료하고, 다시 실행하면 쓰기를 다시 한다.
+5단계 정리는 worktree의 `.harness` 사본이 아니라 hub CLI로 실행한다. 사본은 `scope-topic`이 없는 옛 버전일 수 있지만, hub CLI는 실행 중인 `provision.sh`와 같은 배포본이다. 정리는 `topics`에 대상 토픽만 남기고(항목 값은 그대로), `current_topic`을 대상 토픽으로 두고, `updatedAt`을 갱신한다. `config`와 그 밖의 최상위 키는 정규화 없이 그대로 둔다. 그래서 worktree에서 `/flow-done`이 토픽을 지우면 `current_topic`이 다른 토픽이 아니라 `null`이 된다. 정리가 실패하면 스크립트가 종료하고, 다시 실행하면 정리를 다시 한다. 옛 `.harness` 사본을 가진 worktree도 재실행으로 상태가 정리되며, 사본 자체는 바꾸지 않는다(9단계 격리 확인은 읽기만 하므로 옛 사본으로 동작한다).
+
+### 7단계 의존성 설치
+
+worktree 루트에서 `git -C "$WT" ls-files -- <file>` 출력이 후보 이름과 정확히 같은 lockfile만 추적 lockfile로 본다(같은 이름의 디렉터리는 제외). 추적되지 않는 lockfile은 판별에 쓰지 않고 지우지도 않는다.
+
+| 추적 lockfile | 고정 설치 명령 | lockfile 갱신 명령(안내용) |
+|---|---|---|
+| `pnpm-lock.yaml` | `pnpm install --frozen-lockfile` | `pnpm install` |
+| `package-lock.json` | `npm ci` | `npm install` |
+| `yarn.lock` | `yarn install --frozen-lockfile` | `yarn install` |
+| `bun.lock`·`bun.lockb` | `bun install --frozen-lockfile` | `bun install` |
+
+고정 설치는 lockfile을 쓰지 않으므로, 예전 8단계(lockfile 드리프트 되돌림)는 없다. Yarn Berry(4.19.0 확인)도 `--frozen-lockfile`을 폐기 경고와 함께 받아들인다. 설치 출력은 버리고 결과만 한 줄로 낸다. 성공하면 `[7] <명령> done`(stdout)이고, 아래 경우는 `[7] WARN ` 한 줄을 stderr로 내고 다음 단계로 계속한다(종료 코드는 바뀌지 않는다).
+
+| 경우 | WARN 내용 |
+|---|---|
+| 추적 lockfile 없음 | 설치 건너뜀, 수동 설치 안내 |
+| 서로 다른 관리자의 lockfile이 둘 이상 | 해당 lockfile 목록, 한 관리자만 남기거나 수동 설치 안내 |
+| 관리자 명령이 PATH에 없음 | 관리자 설치 뒤 worktree에서 실행할 고정 설치 명령 |
+| 고정 설치 실패(lockfile과 `package.json` 불일치 등) | worktree에서 같은 명령으로 오류 확인, lockfile이 오래됐으면 갱신 명령 실행 뒤 lockfile 커밋 |
+
+예전 프로비저닝이 남긴 추적되지 않는 lockfile(예: `pnpm-lock.yaml`)이 있는 worktree는 다시 실행해도 종료 코드 0이지만 9단계 `git status`에 그 파일이 나와 S3 검증에서 멈춘다. 사용자 파일이 아님을 확인하고 지운 뒤 다시 실행한다.
 
 ### 1b 단계
 
@@ -93,18 +115,20 @@ S1은 토픽 이름이 `^[a-zA-Z0-9_-]+$`에 맞지 않거나, `-`로 시작하�
 
 S2는 토픽의 `phase:status`를 읽어 `plan:confirmed`, `impl:in-progress`, `review:in-progress`, `docs:generated`, `pr:created`이면 S3으로 진행하고, `spec:*`(`spec:confirmed` 포함)·`plan:ready`·`plan:reviewing`이거나 그 밖의 값이면 `PLAN_NOT_CONFIRMED`를 출력하고 중단한다. 스펙·계획·결정 기록은 계획 확정 때 기준 브랜치에 커밋되며, S3의 `provision.sh`가 새 worktree를 만들기 전에 그 커밋을 확인한다.
 
-S3은 `--base` 값이 주어지면 `^[A-Za-z0-9._/-]+$`이고 `-`로 시작하지 않는지 먼저 확인한다. 그다음 `provision.sh`를 한 번 실행한다. 실행, `mktemp` 로그 읽기, 판정 값(`RC`·`WT`·`BASE`·`PROBE`·`STATUS`) 출력, 실패 시 로그 전문 출력, 로그 삭제를 Bash 호출 한 번으로 끝낸다.
+S3은 `--base` 값이 주어지면 `^[A-Za-z0-9._/-]+$`이고 `-`로 시작하지 않는지 먼저 확인한다. 그다음 `provision.sh`를 한 번 실행한다. 실행, `mktemp` 로그 읽기, 판정 값(`RC`·`WT`·`BASE`·`PROBE`·`STATUS`·`INSTALL_WARN`) 출력, 실패 시 로그 전문 출력, 로그 삭제를 Bash 호출 한 번으로 끝낸다.
 
 | 판정 | 동작 |
 |---|---|
 | `RC` = 3, 로그에 토픽 문서 미커밋 줄(`topic documents of '<topic>' are not committed to …` 또는 `topic-docs check failed to run …`)이 있음(`DOCS=uncommitted`) | 로그를 보여 준 뒤 `DOCS_NOT_COMMITTED`를 출력하고 중단. worktree는 만들어지지 않았다 |
 | 그 밖의 `RC` ≠ 0 | 로그를 보여 주고 중단 |
 | `RC` = 0, `PROBE` ≠ 토픽 또는 `STATUS`가 비어 있지 않음 | 로그를 보여 주고 S4 전에 중단 |
-| 그 외 | S4로 진행 |
+| 그 외 | S4로 진행. `INSTALL_WARN`(로그의 `[7] WARN ` 줄 전부)을 S6에 넘긴다 |
 
 S4는 세션을 띄울 곳을 정한다. `--surface <ref>`가 있으면 그 surface에 `cd <WT> && claude`를 보낸다(S5, caller surface와 같으면 중단). 없으면 새 workspace를 만든다. `cmux identify`로 caller workspace ref를 얻고, `workspace-group list`에서 그 ref를 멤버로 가진 그룹을 찾는다. 그룹이 있으면 `new-workspace --group <g> --group-placement afterCurrent --group-reference <caller>`로 그 그룹 안 caller 바로 뒤에, 없으면 그룹 밖에 만든다. 새 workspace는 이름이 토픽, 작업 디렉토리가 `WT`이고 `--command claude`로 세션을 바로 띄운다. focus는 옮기지 않는다. cmux 0.65.2의 `new-workspace`는 `OK workspace:<N>` 한 줄을 출력하며, 이 ref를 얻지 못하면 출력을 보여 주고 수동 폴백(`READY_MANUAL`)으로 끝난다.
 
 S6의 `READY` 메시지에서 `{branch}`는 S3이 읽은 요청 base다. 이미 있는 worktree를 다시 프로비저닝했다면 처음 만들 때 쓴 base와 다를 수 있다. `{target}`은 surface ref이거나, 새 workspace ref와 그룹 이름이다. workspace로 띄웠으면 teardown에서 `--workspace <ref>`로 그 workspace를 닫을 수 있다고 함께 안내한다. teardown은 이 값이 `workspace:<숫자>` 형식이고 caller workspace가 아닐 때만 세션 종료 절차로 닫으며(worktree가 사용 중이면 제거 전에, 아니면 제거 뒤에), 이름으로 workspace를 찾아 닫지는 않는다. 절차는 `docs/specs/worktree-teardown.md`에 있다.
+
+S6은 `INSTALL_WARN`이 비어 있지 않으면 마지막 보고(`READY` 뒤, workspace 방식이면 `TEARDOWN_WORKSPACE_HINT` 뒤, 수동 폴백이면 `READY_MANUAL` 뒤) 다음에 `INSTALL_WARNINGS`를 한 번 출력하고 그 줄들을 고치지 않고 순서대로 보여 준다. 검증이 실패한 경로는 로그 전문에 WARN 줄이 이미 들어 있으므로 따로 보여 주지 않는다.
 
 ### flow-worktree teardown (T3)
 
@@ -118,8 +142,8 @@ T3은 블록 안에서 `MAIN`을 다시 정한다. 그다음 main 상태 파일�
 
 | 픽스처 | 케이스 |
 |---|---|
-| 배포 대상 형태 | C(설정 base, 링크·복사본, 격리), C2(`.harness` 링크 회귀를 격리 확인이 드러냄), D(`develop` 폴백), E(`--base` 우선), E2·E3(잘못된 base 거부), L(`null` 거부), L2(줄바꿈 토픽 거부) |
-| 하네스 원본 저장소 (이 저장소 HEAD의 `src/`·`scripts/`) | A(최초 프로비저닝), B(재실행 건너뜀), B2(기존 HEAD 유지), H(`DEV_CONTEXT_PATH` 미끼), I(`current_topic`만 갱신), F·J(링크 오류), G·G2(`settings.local.json` 교체), K·M(`CLAUDE.md` 추적 여부), N(표식 삭제 뒤 복원) |
+| 배포 대상 형태 | C(설정 base, 링크·복사본, 격리), C2(`.harness` 링크 회귀를 격리 확인이 드러냄), D(`develop` 폴백), E(`--base` 우선), E2·E3(잘못된 base 거부), L(`null` 거부), L2(줄바꿈 토픽 거부), R0–R10b(7단계: 관리자별 고정 설치 명령, lockfile 없음·복수·명령 없음·설치 실패 WARN, 추적되지 않는 lockfile 무시·보존, 같은 이름 디렉터리 제외, 8단계 출력 없음; 관리자 명령은 PATH 스텁) |
+| 하네스 원본 저장소 (이 저장소 HEAD의 `src/`·`scripts/`) | A(최초 프로비저닝), B(재실행 건너뜀), B2(기존 HEAD 유지), H(`DEV_CONTEXT_PATH` 미끼), I(`current_topic`이 대상 토픽, 대상 항목과 `config` 유지), S1–S4(다른 토픽 제거, 재실행 정리, 옛 `.harness` 사본에서도 hub CLI로 정리, 대상 토픽 없음 → 종료 코드 3·사본 불변), F·J(링크 오류), G·G2(`settings.local.json` 교체), K·M(`CLAUDE.md` 추적 여부), N(표식 삭제 뒤 복원) |
 
 하네스 원본 저장소 케이스는 원본 저장소 밖에서 실행하면 SKIP한다.
 
@@ -130,4 +154,22 @@ T3은 블록 안에서 `MAIN`을 다시 정한다. 그다음 main 상태 파일�
 - 수정 전 `provision.sh`로 만든 worktree(하네스 링크가 남은 worktree)는 자동 변환하지 않는다. teardown 뒤 다시 프로비저닝한다.
 - 재실행 시 base는 요청 값을 출력할 뿐이고, 기존 worktree의 base와 비교하지 않는다.
 - teardown T3은 시작 때 쓴 `--base`가 아니라 설정값을 기준으로 머지 여부를 확인한다. 미머지는 경고만 내고 제거를 막지 않는다. 설정값이 base 규칙에 맞지 않으면 제거 전에 멈춘다.
-- 5단계 쓰기가 실패한 뒤 재실행하면, 이미 주입된 항목은 6단계 exclude 등록 대상에서 빠진다.
+- 5단계 정리가 실패한 뒤 재실행하면, 이미 주입된 항목은 6단계 exclude 등록 대상에서 빠진다.
+- worktree 사본에서 대상 토픽이 이미 제거됐으면(`/flow-done` 뒤 재실행) 5단계가 종료 코드 3으로 멈춘다. 이때 worktree는 이미 있으므로 teardown으로 진행한다.
+- 7단계는 worktree 루트의 `package.json`만 본다(하위 디렉터리만 있는 모노레포는 대상이 아니다). Node 패키지 관리자가 아닌 도구(Deno 등)는 판별하지 않는다.
+- 고정 설치는 패키지의 라이프사이클 스크립트(`preinstall`·`postinstall`·`prepare` 등)를 실행한다. 신뢰하는 브랜치를 전제로 한다.
+- `npm ci`는 재실행 때마다 `node_modules`를 지우고 다시 설치한다.
+
+## Decisions
+
+| Decision | Rationale |
+|---|---|
+| 관리자 판별 근거: 추적 lockfile만 사용 | 설치된 명령으로 판별하면 기기마다 결과가 달라진다. lockfile은 저장소가 정한 사실이다 |
+| 설치 방식: 고정 설치 | lockfile을 바꾸지 않으므로 되돌리기 단계와 추적되지 않는 파일이 생기지 않는다 |
+| lockfile 없음·복수: 설치를 건너뛰고 WARN | 근거 없이 관리자를 고르지 않는다. 사용자가 수동 설치한다 |
+| 고정 설치 실패: 일반 설치로 대체하지 않고 WARN | 대체하면 lockfile 변경과 되돌리기가 다시 필요하다. 수동 설치 안내로 충분하다 |
+| 추적되지 않는 남은 lockfile: 지우지 않고 S3 게이트(git status clean)에 맡김 | 사용자 파일을 자동 삭제하지 않는다. 예전 버그가 남긴 일회성 잔여물이라 수동 삭제 안내로 충분하다 |
+| `packageManager` 필드: 쓰지 않음 | lockfile이 없을 때 설치하면 새 lockfile이 생긴다 |
+| 상태 사본 정리 위치: `dev-context.js scope-topic` 명령 | 입력 검증·원자적 쓰기·단위 테스트를 재사용하고 셸 안 JSON 처리를 피한다 |
+| 정리 시점: provision 실행마다 | 기존 worktree도 재실행으로 정리되고, 예전 `current_topic` 쓰기를 대체한다 |
+| `scope-topic` 실행 CLI: hub의 `dev-context.js` + `DEV_CONTEXT_PATH` | worktree `.harness` 사본은 옛 버전일 수 있다. hub CLI는 실행 중인 `provision.sh`와 같은 배포본이라 명령이 항상 있다 |
