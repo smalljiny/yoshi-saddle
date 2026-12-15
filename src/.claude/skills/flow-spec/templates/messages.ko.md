@@ -1,7 +1,7 @@
 ## BACKLOG_MULTIPLE
 
 ```text
-백로그에 여러 주제가 있습니다. 주제를 지정하세요: /flow-spec <topic>
+스펙 단계에 여러 주제가 있습니다. 주제를 지정하세요: /flow-spec <topic>
 ```
 
 ## ISSUE_TOPICS_MULTIPLE
@@ -135,7 +135,7 @@ search-adapter 스킬이 설치되지 않아 리서치를 건너뜁니다.
 ## DRAFT_WRITTEN
 
 ```text
-스펙 초안이 작성되었습니다: docs/_local/backlog/{topic}/spec.md
+스펙 초안이 작성되었습니다: docs/topics/{topic}/spec.md
 
 리뷰를 실행하세요:
   {manual_command}
@@ -146,7 +146,7 @@ search-adapter 스킬이 설치되지 않아 리서치를 건너뜁니다.
 ## DRAFT_WRITTEN_NO_COMMAND
 
 ```text
-스펙 초안이 작성되었습니다: docs/_local/backlog/{topic}/spec.md
+스펙 초안이 작성되었습니다: docs/topics/{topic}/spec.md
 ```
 
 ## AUTO_REVIEW_MAX
@@ -168,8 +168,9 @@ Auto-review Stopped at attempt 3. Maximum attempts reached.
 
 ```text
 스펙이 확정되었습니다.
-  스펙: docs/_local/backlog/{topic}/spec.md
-  리뷰: docs/_local/backlog/{topic}/spec-review-{timestamp}.md
+  스펙: docs/topics/{topic}/spec.md
+  리뷰: docs/_local/topics/{topic}/spec-review-{timestamp}.md
+  기준 브랜치 커밋: {sha} ({push_state})
 ```
 
 ## SPLIT_TITLE
@@ -348,4 +349,68 @@ Required Fix {fix_id}를 기각할까요?
 ```text
 선택된 리뷰 보고서에서 판정을 읽을 수 없습니다: {report}
 보고서의 `- Decision:` 줄을 확인한 뒤 /flow-spec을 다시 실행하세요.
+```
+
+## SPEC_COMMIT_FAILED
+
+```text
+{topic}의 스펙은 확정되었지만 문서가 아직 기준 브랜치에 커밋·push되지 않았습니다.
+확정 상태는 그대로 둡니다. 아래 문제를 해결한 뒤 /flow-spec {topic}을 다시 실행하면 남은 단계부터 이어 갑니다.
+```
+
+## SPEC_COMMIT_PROBLEM
+
+```text
+  - {code}: {detail}
+```
+
+## SPEC_COMMIT_BRANCH_MISMATCH
+
+```text
+토픽 문서는 기준 브랜치 {base_branch}를 체크아웃한 곳에서 커밋하는데, 이 체크아웃은 다른 브랜치에 있습니다.
+{base_branch}가 체크아웃된 곳(보통 주 체크아웃)에서 /flow-spec {topic}을 다시 실행하세요. 다른 worktree가 {base_branch}를 쓰고 있지 않으면 여기서 체크아웃해도 됩니다.
+```
+
+## SPEC_COMMIT_PUSH_REJECTED
+
+```text
+원격 기준 브랜치가 이 체크아웃보다 앞서 있습니다. rebase는 하지 않았습니다.
+{base_branch}를 직접 최신으로 맞춘 뒤(예: rebase로 pull) /flow-spec {topic}을 다시 실행해 push하세요.
+```
+
+## SPEC_COMMIT_NONE
+
+```text
+새 커밋 없음(이미 커밋됨)
+```
+
+## SPEC_PUSH_DONE
+
+```text
+push 완료
+```
+
+## SPEC_PUSH_UP_TO_DATE
+
+```text
+이미 원격에 있음
+```
+
+## SPLIT_PARENT_RETIRED
+
+```text
+부모 스펙 폴더 docs/topics/{topic}/를 기준 브랜치에서 지웠습니다: {sha}
+```
+
+## SPLIT_RETIRE_FAILED
+
+```text
+부모 스펙 폴더 docs/topics/{topic}/를 기준 브랜치에서 지우지 못했습니다.
+토픽 등록은 그대로 둡니다. 아래 문제를 해결한 뒤 /flow-spec {topic}을 다시 실행하면 삭제를 이어 갑니다.
+```
+
+## SPLIT_PARENT_UNTRACKED_LEFT
+
+```text
+  지운 폴더에 git이 추적하지 않는 파일이 남았습니다(필요 없으면 직접 지우세요): {path}
 ```
