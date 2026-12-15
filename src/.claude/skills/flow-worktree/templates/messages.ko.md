@@ -1,9 +1,17 @@
-## SPEC_NOT_CONFIRMED
+## PLAN_NOT_CONFIRMED
 
 ```text
-worktree 작업은 스펙 확정 이후에 시작합니다.
+worktree 작업은 계획 확정 이후에 시작합니다.
 현재 상태: {phase}:{status}
-먼저 /flow-spec 으로 스펙을 확정하세요.
+먼저 /flow-plan 으로 계획을 확정하세요.
+```
+
+## DOCS_NOT_COMMITTED
+
+```text
+{topic} 의 토픽 문서가 기준 브랜치에 커밋되지 않았거나 커밋 확인을 실행하지 못해 worktree 를 만들지 않았습니다.
+위 로그의 원인(커밋하지 않은 문서, main 작업 트리와 커밋본의 차이, 확인 실행 실패)을 해결한 뒤 /flow-worktree {topic} 을 다시 실행하세요.
+계획 확정 단계의 토픽이면 main hub 에서 /flow-plan {topic} 을 다시 실행해 확정 커밋을 마칠 수 있습니다.
 ```
 
 ## SAME_SURFACE
@@ -60,12 +68,10 @@ worktree 가 없습니다: {wt} (이미 제거됐거나 토픽 이름이 틀림)
 ## NOT_DONE_YET
 
 ```text
-토픽이 아직 아카이브되지 않아 worktree 를 제거하지 않았습니다:
-  (a) done 아카이브가 없거나 비어 있음, 또는
-  (b) done 아카이브가 있어도 worktree 의 backlog·active 에 파일이 남아 있음.
-worktree 를 제거하면 이 산출물이 유실됩니다.
+토픽이 아직 worktree 에서 제거되지 않아 worktree 를 제거하지 않았습니다.
+지금 제거하면 로컬 토픽 파일(있으면 아래에 목록)이 유실됩니다(추적 토픽 문서는 브랜치 커밋에 남음).
 worktree 세션에서 /flow-pr → /flow-done 을 먼저 완료하거나,
-버리려면 --discard-unarchived 를 붙이세요.
+로컬 토픽 파일을 버리려면 --discard-unfinished 를 붙이세요.
 ```
 
 ## NOT_MERGED_WARN
@@ -80,10 +86,9 @@ PR 머지 후 git branch -d feature/{topic} 로 별도 삭제하세요.
 
 ```text
 teardown 완료: {topic}
-  문서 sync-back: docs/_local/done/{topic}/ → main {sync_state}
-  미아카이브 파일 폐기: {discard_state}
-  원본: docs/_local/{backlog,active}/{topic} {originals}
-  docs/specs·코드: PR 머지 경로로 이관 (브랜치 머지 상태: {merge_state})
+  토픽: {topic_state}
+  로컬 토픽 파일 폐기: {discard_state}
+  토픽 문서·docs/specs·코드: PR 머지 경로로 이관 (브랜치 머지 상태: {merge_state})
   worktree 제거: {wt}
   세션: {session_state}
   브랜치 feature/{topic}: {branch_state}
@@ -225,50 +230,7 @@ main·worktree 변경 없음.
 ## CHANGE_UNCONFIRMED
 
 ```text
-변경을 확인하지 못했습니다: 결과 줄을 읽을 수 없는 실행이 main 이나 worktree 를 바꿨을 수 있습니다. 위 스크립트 출력(있으면)과 main 의 docs/_local 에서 변경 내용을 확인하세요.
-```
-
-## CHANGE_PARTIAL
-
-```text
-지금까지의 변경: 문서 sync-back {sync_state}, 원본 {originals}.
-worktree 는 남아 있습니다. 같은 teardown 을 다시 실행하면 이어서 제거합니다.
-```
-
-## ORIGINALS_PURGED
-
-```text
-폐기됨
-```
-
-## ORIGINALS_KEPT
-
-```text
-보존됨(--keep-original)
-```
-
-## SYNC_DONE
-
-```text
-완료
-```
-
-## SYNC_SKIPPED
-
-```text
-건너뜀(done 아카이브에 파일 없음)
-```
-
-## ORIGINALS_ABSENT
-
-```text
-폐기할 원본 없음(main 에 원본 없음)
-```
-
-## ORIGINALS_UNTOUCHED
-
-```text
-손대지 않음(sync-back 안 함)
+변경을 확인하지 못했습니다: worktree 제거가 실패하면서 worktree 일부를 지웠을 수 있습니다. 위 스크립트 출력(있으면)과 worktree 폴더가 남아 있는지 확인하세요.
 ```
 
 ## DISCARD_NONE
@@ -280,7 +242,7 @@ worktree 는 남아 있습니다. 같은 teardown 을 다시 실행하면 이어
 ## DISCARD_COUNT
 
 ```text
-{count}개 폐기됨(--discard-unarchived)
+{count}개 폐기됨(--discard-unfinished)
 ```
 
 ## MERGE_MERGED
@@ -323,4 +285,16 @@ worktree 는 남아 있습니다. 같은 teardown 을 다시 실행하면 이어
 
 ```text
 기준 브랜치가 설정되지 않았습니다. /flow-setup git으로 config.git.baseBranch를 설정한 뒤 다시 실행하세요.
+```
+
+## TOPIC_REMOVED
+
+```text
+/flow-done 으로 제거됨
+```
+
+## TOPIC_DISCARDED
+
+```text
+/flow-done 전에 버림(--discard-unfinished)
 ```

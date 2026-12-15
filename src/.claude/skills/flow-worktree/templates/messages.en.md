@@ -1,9 +1,17 @@
-## SPEC_NOT_CONFIRMED
+## PLAN_NOT_CONFIRMED
 
 ```text
-Worktree work starts after the spec is confirmed.
+Worktree work starts after the plan is confirmed.
 Current state: {phase}:{status}
-Confirm the spec with /flow-spec first.
+Confirm the plan with /flow-plan first.
+```
+
+## DOCS_NOT_COMMITTED
+
+```text
+The topic documents of {topic} are not committed to the base branch, or the commit check could not run, so the worktree was not created.
+Fix the cause shown in the log above (uncommitted documents, documents that differ from the commit in the main working tree, or a check that could not run), then run /flow-worktree {topic} again.
+If the topic is at plan confirmation, running /flow-plan {topic} again in the main hub finishes the confirmation commit.
 ```
 
 ## SAME_SURFACE
@@ -60,12 +68,10 @@ No worktree: {wt} (already removed, or the topic name is wrong)
 ## NOT_DONE_YET
 
 ```text
-The topic is not archived yet, so the worktree was not removed:
-  (a) the done archive is missing or has no files, or
-  (b) the done archive exists but files remain in the worktree's backlog or active folder.
-Removing the worktree would lose those artifacts.
+The topic is not removed from the worktree yet, so the worktree was not removed.
+Removing it now would lose the local topic files, listed below if there are any (tracked topic docs stay in the branch commits).
 Finish /flow-pr → /flow-done in the worktree session first,
-or add --discard-unarchived to discard them.
+or add --discard-unfinished to discard the local topic files.
 ```
 
 ## NOT_MERGED_WARN
@@ -80,10 +86,9 @@ After the PR is merged, delete it separately with git branch -d feature/{topic}.
 
 ```text
 teardown complete: {topic}
-  Docs sync-back: docs/_local/done/{topic}/ → main {sync_state}
-  Unarchived files discarded: {discard_state}
-  Originals: docs/_local/{backlog,active}/{topic} {originals}
-  docs/specs and code: moved through the PR merge (branch merge state: {merge_state})
+  Topic: {topic_state}
+  Local topic files discarded: {discard_state}
+  Topic docs, docs/specs and code: moved through the PR merge (branch merge state: {merge_state})
   Worktree removed: {wt}
   Session: {session_state}
   Branch feature/{topic}: {branch_state}
@@ -225,50 +230,7 @@ main and the worktree were not changed.
 ## CHANGE_UNCONFIRMED
 
 ```text
-Changes are not confirmed: a run may have changed main or the worktree without a readable result line. Check any script output above and main's docs/_local for changes.
-```
-
-## CHANGE_PARTIAL
-
-```text
-Changes so far: docs sync-back {sync_state}, originals {originals}.
-The worktree was kept. Run the same teardown again to finish removing it.
-```
-
-## ORIGINALS_PURGED
-
-```text
-purged
-```
-
-## ORIGINALS_KEPT
-
-```text
-kept (--keep-original)
-```
-
-## SYNC_DONE
-
-```text
-done
-```
-
-## SYNC_SKIPPED
-
-```text
-skipped (no files in the done archive)
-```
-
-## ORIGINALS_ABSENT
-
-```text
-none to purge (no originals in main)
-```
-
-## ORIGINALS_UNTOUCHED
-
-```text
-untouched (no sync-back)
+Changes are not confirmed: the worktree removal failed and may have removed part of the worktree. Check any script output above and whether the worktree folder still exists.
 ```
 
 ## DISCARD_NONE
@@ -280,7 +242,7 @@ none
 ## DISCARD_COUNT
 
 ```text
-{count} file(s) discarded (--discard-unarchived)
+{count} file(s) discarded (--discard-unfinished)
 ```
 
 ## MERGE_MERGED
@@ -323,4 +285,16 @@ not applicable
 
 ```text
 The base branch is not configured. Set config.git.baseBranch with /flow-setup git, then run this again.
+```
+
+## TOPIC_REMOVED
+
+```text
+removed by /flow-done
+```
+
+## TOPIC_DISCARDED
+
+```text
+discarded before /flow-done (--discard-unfinished)
 ```
