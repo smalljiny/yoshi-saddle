@@ -1,5 +1,5 @@
 ---
-version: 26
+version: 27
 ---
 
 # 하네스 가이드
@@ -71,18 +71,35 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 
 | 스킬 | 역할 |
 |------|------|
-| `/flow-spec <name>` | 스펙 초안 작성 (brainstorming 스킬) → `backlog/`에 저장, 선택 엔진 리뷰 루프 실행 |
-| `/flow-plan [<name>]` | backlog에서 선택 또는 토픽 지정 → `active/`로 이동, dev-context.json 등록, planner 에이전트 → implementation-plan.md 생성 (`**Commit**` 필드 포함) |
+| `/flow-spec <name>` | 스펙 초안 작성 (brainstorming 스킬) → 추적 폴더 `docs/topics/<topic>/`에 저장(리뷰 보고서는 로컬 `docs/_local/topics/<topic>/`), 선택 엔진 리뷰 루프 실행, 확정 시 `spec.md`·`spec-decisions.md`를 기준 브랜치에 커밋·push |
+| `/flow-plan [<name>]` | 스펙 확정 토픽 선택 또는 토픽 지정 (폴더 이동 없음) → planner 에이전트 → `docs/topics/<topic>/implementation-plan.md` 생성 (`**Commit**` 필드 포함), 계획 리뷰, 확정 시 계획을 기준 브랜치에 커밋·push |
 | `/flow-impl` | Story 하나 실행 (tdd-specialist + code-reviewer 자동 호출). 각 Story 완료 후 플랜의 `**Commit**` 필드로 커밋. |
 | `/flow-review` | 최종 전체 리뷰 (code-reviewer + security-reviewer 병렬). 리뷰 수정은 별도 커밋. |
 | `/flow-verify` | 검증 게이트 (build → type-check → lint → test → security) |
-| `/flow-docs` | 구현된 하네스 파일로 참조 문서(`docs/specs/<name>.md`) 생성 + 커밋. `/flow-pr` 전에 실행. |
+| `/flow-docs` | 구현된 하네스 파일로 참조 문서(`docs/specs/<name>.md`) 생성·갱신, 유효한 결정 이전, 같은 커밋에서 `docs/topics/<topic>/` 삭제. `/flow-pr` 전에 실행. |
 | `/flow-pr` | 브랜치 Push + GitHub PR 생성 (퍼블리시 전용). PR 제목/본문은 플랜 Commit 필드 + `.harness/templates/pr-body.md`. |
-| `/flow-done` | 플래닝 산출물을 `done/`에 아카이브, dev-context.json에서 토픽 제거. `pr:created` 상태 필요. |
+| `/flow-done` | 로컬 토픽 폴더 `docs/_local/topics/<topic>/` 삭제(아카이브 없음, 이력은 git), dev-context.json에서 토픽 제거. `pr:created` 상태 필요. |
 | `/flow-init` | CLAUDE.md·AGENTS.md 프로젝트 섹션 초기화·업데이트 |
-| `/flow-topic` | 활성 토픽 + backlog 목록 확인, 또는 활성 토픽 전환 (`/flow-topic switch <name>`) |
-| `/flow-worktree <topic>` | 확정 토픽을 격리 sibling worktree 로 프로비저닝 + cmux 세션 기동 (start), 또는 문서 sync-back + worktree 제거 (`teardown`). plan 이후 flow 는 worktree 세션에서 실행해 main dev-context 격리. `wf-worktree-context` 에 위임. |
+| `/flow-topic` | 등록 토픽 + `docs/topics/`의 미등록 토픽 목록 확인, 또는 등록 토픽 전환 (`/flow-topic switch <name>`) |
+| `/flow-worktree <topic>` | 계획 확정(`plan:confirmed` 이상)·문서 커밋 확인 뒤 토픽을 격리 sibling worktree 로 프로비저닝 + cmux 세션 기동 (start), 또는 worktree `dev-context.json` 에서 토픽이 제거됐는지 확인 뒤 worktree 제거 (`teardown`, sync-back 없음). `/flow-impl` 이후 flow 는 worktree 세션에서 실행해 main dev-context 격리. `wf-worktree-context` 에 위임. |
 | `/harness:learn` | 세션 패턴 추출 → skills/learned/에 저장 |
+
+## 업그레이드: 토픽 문서 구조 이전
+
+토픽 문서는 추적 폴더 `docs/topics/<topic>/`(`spec.md`·`spec-decisions.md`·`implementation-plan.md`)와 로컬 폴더 `docs/_local/topics/<topic>/`(리뷰 보고서·`story-reports/`·`review-report-*`, git-ignored)에 둔다. 스펙은 `spec:confirmed`, 계획은 `plan:confirmed` 때 기준 브랜치에 커밋·push되고, `/flow-docs`가 참조 문서 갱신 커밋에서 추적 폴더를 지우며, `/flow-done`이 로컬 폴더를 지운다(아카이브 없음).
+
+옛 구조는 모든 토픽 문서를 git-ignored 단계 폴더(`docs/_local/backlog/<topic>/`·`docs/_local/active/<topic>/`)에 두고 단계마다 옮겼다. 이 구조로 진행 중인 토픽이 있으면 하네스 변경을 병합한 뒤 다음 순서로 옮긴다.
+
+1. **self-sync**: 저장소 루트에서 `bash scripts/deploy-harness.sh`(인자 없이)를 실행해 `src/`의 새 스킬·스크립트를 루트에 반영한다. 배포 대상 프로젝트는 평소처럼 하네스를 다시 배포한다.
+2. **이전**: `node .harness/scripts/dev-context.js migrate-layout`을 실행한다. `docs/_local/backlog/<topic>/`·`docs/_local/active/<topic>/`의 각 토픽에서 세 문서를 `docs/topics/<topic>/`로, 나머지 파일을 `docs/_local/topics/<topic>/`로 옮기고 `dev-context.json`의 경로 필드(`spec`·`plan`·`specReview`·`planReview`)를 고치고 `localDir`를 기록한다. 충돌이나 링크가 있으면 아무것도 옮기지 않고 멈춘다. 커밋하지 않으며, 두 번 실행해도 결과가 같다.
+3. **커밋**: 이전 명령은 커밋하지 않는다. 옮긴 뒤 상태별로 이어 간다.
+   - `spec:*`: 스펙 확정(`/flow-spec`) 때 스펙이, `/flow-plan`에서 계획이 커밋된다. `spec:confirmed`는 `/flow-plan`이 시작할 때 스펙을 먼저 커밋한다.
+   - `plan:ready`·`plan:reviewing`·`plan:confirmed`: `/flow-plan` 재진입은 계획만 커밋하므로, 기준 브랜치 체크아웃에서 스펙을 먼저 커밋한다 — `node .harness/scripts/topic-docs.js commit --topic=<topic> --kind=spec`(stdin으로 커밋 메시지). 그다음 `/flow-plan`을 다시 실행해 계획을 커밋한 뒤 `/flow-worktree start`·`/flow-impl`로 진행한다.
+   - `impl:*` 이후: 기준 브랜치에 따로 커밋하지 않는다. 옮겨진 추적 문서는 다음 Story 커밋과 함께 토픽 브랜치에 들어간다. 남은 Story가 없으면(`review:*` 이후) `/flow-docs`가 커밋되지 않은 폴더를 지워 문서가 git 이력에 남지 않으므로, `/flow-docs` 전에 토픽 브랜치에 `docs/topics/<topic>/`를 따로 커밋한다.
+4. **worktree 토픽**: worktree에서 진행 중인 토픽은 그 worktree의 `dev-context.json`이 상태를 가지므로 그 worktree 루트에서 `migrate-layout`을 실행한다. 기존 worktree의 하네스는 hub를 self-sync해도 바뀌지 않으니 먼저 갱신한다(하네스 원본 저장소는 토픽 브랜치에 기준 브랜치를 병합한 뒤 worktree에서 `bash scripts/deploy-harness.sh`, 배포 프로젝트는 하네스 재배포). 갱신하지 않으려면 그 토픽은 옛 하네스로 끝까지 진행한다. hub에서 실행하면 hub의 `docs/_local/`과 `dev-context.json`만 바뀐다.
+5. **시점**: Story 진행 도중(기준선 기록 뒤, 커밋 전)에는 실행하지 않는다. Story와 Story 사이, 작업 트리가 깨끗할 때 실행한다.
+
+`docs/_local/done/`의 기존 아카이브는 이전 대상이 아니며 그대로 남는다.
 
 ## 에이전트
 
@@ -161,8 +178,8 @@ version: 1          # 정수, 1에서 시작, 각 편집마다 1씩 증가
 엔진별 수동 명령(경로 명시, 권장). `/flow-spec`·`/flow-plan`이 자동 리뷰를 끈 상태에서 선택 엔진의 명령을 안내한다:
 
 ```
-codex "spec-review 스킬로 docs/_local/backlog/<topic>/spec.md를 리뷰해줘"
-agy -p "plan-review 스킬로 docs/_local/active/<topic>/implementation-plan.md를 리뷰해줘" --settings .harness/review/antigravity-settings.json
+codex "spec-review 스킬로 docs/topics/<topic>/spec.md를 리뷰해줘"
+agy -p "plan-review 스킬로 docs/topics/<topic>/implementation-plan.md를 리뷰해줘" --settings .harness/review/antigravity-settings.json
 ```
 
 `claude` 엔진은 수동 명령이 없다. 자동 리뷰(`config.<spec|plan>.auto_review=true`)로 실행한다.
@@ -208,7 +225,7 @@ codex "plan-review 스킬을 실행해줘"
 7. 구현 가능성 — 구현 시작에 충분히 구체적인지
 8. 범위 적정성 — 너무 크거나 작지 않은지
 
-**출력**: `docs/_local/backlog/<topic>/spec-review-<yymmddhhmmss>.md`
+**출력**: `docs/_local/topics/<topic>/spec-review-<yymmddhhmmss>.md`
 
 **결정**: `READY` | `READY WITH NOTE` | `NOT READY`
 
@@ -228,7 +245,7 @@ codex "plan-review 스킬을 실행해줘"
 7. 구현 순서 타당성 — Story 순서가 의존 관계를 따르는지
 8. 범위 초과 없음 — 스펙 범위를 벗어난 Story가 없는지
 
-**출력**: `docs/_local/active/<topic>/plan-review-<yymmddhhmmss>.md`
+**출력**: `docs/_local/topics/<topic>/plan-review-<yymmddhhmmss>.md`
 
 **결정**: `READY` | `READY WITH NOTE` | `NOT READY`
 

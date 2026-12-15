@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 name: flow-pr
 description: Push the current branch and create a GitHub Pull Request. Publish-only — run after /flow-docs so the reference document is included.
 origin: harness
@@ -110,7 +110,17 @@ Defaults:
 
 ### 4. Draft PR title
 
-Read the implementation plan to extract Story Commit fields:
+**Topic document source** (used here for the plan and in Step 5 for the spec): `/flow-docs` deletes the topic's tracked folder `docs/topics/<topic>/` in its commit, so read a topic document `<p>` (the `plan` or `spec` field value, written as one single-quoted shell word) from the first source that exists:
+
+1. **Working tree**: when the file `<p>` exists, Read it.
+2. **Pre-deletion commit**: run
+   ```bash
+   git log -1 --format=%H --diff-filter=D -- '<p>'
+   ```
+   When it prints a SHA `D`, run `git show 'D^:<p>'` (with `D` replaced by that SHA) and use its output.
+3. **None**: the field is empty, or no source yields the file, or `git show` exits non-zero. Step 4 then uses the pre-contract title rule below, and Step 5 leaves `## Related Issues` as the template defines it.
+
+Read the plan path, then read the plan with the topic document source:
 ```bash
 node .harness/scripts/dev-context.js read --topic=<topic> --field=plan
 ```
@@ -122,7 +132,7 @@ Draft the PR title from the English template below. Keep the `<type>(<scope>):` 
 <most-frequent-type>(<most-frequent-scope>): <topic-name-as-description>
 ```
 
-If no Commit fields are found in the plan (pre-contract plans), use:
+If no Commit fields are found in the plan (pre-contract plans), or the topic document source found no plan, use:
 ```
 feat(<topic>): <topic-name-as-description>
 ```
@@ -142,12 +152,11 @@ Load `.harness/templates/pr-body.md` and substitute placeholders. Section titles
 | Placeholder | Value |
 |---|---|
 | `{{topic}}` | current topic name |
-| `{{spec_link}}` | `topics[topic].spec` from dev-context.json |
 | `{{reference_doc}}` | read from `topics[topic].refDoc` in dev-context.json (set by `/flow-docs` on save). If absent, fall back to `git log --diff-filter=AM -- docs/specs/ -1 --name-only` and validate the result matches `^docs/specs/[a-zA-Z0-9_-]+\.md$` before use. |
 | `{{branch}}` | current branch |
 | `{{base_branch}}` | resolved `baseBranch` |
 
-**Related Issues.** Read the spec file at `topics[topic].spec`. When it has a line matching `^\*\*Issue\*\*: #([0-9]+)( \(partial\))?`, replace the comment line under `## Related Issues` with `Closes #<number>`, or with `Refs #<number>` when the second group matched (` (partial)`) (a sub-topic split from the issue: closing the issue is left to the user once every sub-topic is merged). Otherwise leave the section as the template defines it.
+**Related Issues.** Read the spec (`node .harness/scripts/dev-context.js read --topic=<topic> --field=spec`) with the topic document source of Step 4. When it has a line matching `^\*\*Issue\*\*: #([0-9]+)( \(partial\))?`, replace the comment line under `## Related Issues` with `Closes #<number>`, or with `Refs #<number>` when the second group matched (` (partial)`) (a sub-topic split from the issue: closing the issue is left to the user once every sub-topic is merged). Otherwise leave the section as the template defines it.
 
 Present the body and ask for confirmation with {{msg:BODY_CONFIRM}} as a plain-text question (`{body}`: the drafted body). Answer-required ID: `BODY_CONFIRM`. Apply the answer-required check; if it stops, do not push the branch, run `gh pr create`/`gh pr edit`, or change state.
 - `y`: use draft

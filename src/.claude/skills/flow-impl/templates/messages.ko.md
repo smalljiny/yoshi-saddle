@@ -475,3 +475,31 @@ Story {story_id}을 다시 실행하기 전에 작업 트리의 이 Story 변경
 ```text
 실행하지 않습니다. Story는 커밋 전에 멈춥니다.
 ```
+
+## LOCAL_DIR_MISSING
+
+```text
+토픽 {topic}에 로컬 폴더(localDir)가 없습니다. 아직 옛 폴더 구조를 쓰고 있습니다.
+node .harness/scripts/dev-context.js migrate-layout으로 새 구조로 옮긴 뒤 /flow-impl을 다시 실행하세요.
+```
+
+## TRACKED_DIR_UNEXPECTED
+
+```text
+추적 토픽 폴더(plan 필드의 폴더)가 {expected}가 아니라 {tracked_dir}이므로 Story를 실행하지 않았습니다.
+node .harness/scripts/dev-context.js read --topic={topic} --field=plan으로 토픽의 plan 필드를 확인하세요. 옛 폴더 구조를 쓰고 있으면 node .harness/scripts/dev-context.js migrate-layout으로 옮긴 뒤 /flow-impl을 다시 실행하세요.
+```
+
+## COMMIT_CONFIRM_TRACKED
+
+```text
+바뀐 경우 함께 커밋: {tracked_dir} (계획 진행 표시)
+```
+
+## TRACKED_ADD_FAILED
+
+```text
+추적 토픽 폴더 {tracked_dir}의 변경을 스테이징하지 못해 커밋하지 않았습니다.
+{output}
+그 폴더의 git status를 확인한 뒤 /flow-impl을 다시 실행하세요.
+```

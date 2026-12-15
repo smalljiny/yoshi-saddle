@@ -6,8 +6,10 @@
 ## File Location
 
 ```
-docs/_local/active/<topic>/implementation-plan.md
+docs/topics/<topic>/implementation-plan.md
 ```
+
+The plan lives in the tracked topic folder with `spec.md` and `spec-decisions.md`. Review reports and Story reports go to the topic's local folder (dev-context `localDir`, `docs/_local/topics/<topic>/`).
 
 ## Required Format
 
@@ -18,7 +20,7 @@ docs/_local/active/<topic>/implementation-plan.md
 [One paragraph summary of what this plan implements and why]
 
 ## Spec Reference
-> Based on: `docs/_local/active/<topic>/spec.md`
+> Based on: `docs/topics/<topic>/spec.md`
 
 ## Story List
 
@@ -150,6 +152,8 @@ In the same edit, `/flow-impl` adds a Done line to the Story block that records 
 - **Position**: the line directly above the `- **Commit**:` line. When the Story block has no `**Commit**` field (plans written before that contract), the line goes directly after the last line of the Story block, before the next `### ` or `## ` heading (or at the end of the file when no heading follows).
 - **Compatibility**: a `[x]` Story with no `**Done**` line (plans written before this rule) counts as complete.
 - `plan-review` does not check the `**Done**` line.
+
+**Progress-mark commit rule**: the plan is a tracked file, but the completion Edit (header `[x]`, Done line, checkboxes) happens after the Story's commit step (or after it was skipped), so it cannot be part of that commit. The Edit stays in the working tree, and the next Story commit stages every changed path under the tracked topic folder and carries it. The last Story's marks are never committed: the commit that deletes the tracked topic folder removes the plan together with them (`git rm -f`), so the plan read from the commit before the deletion shows the last Story unmarked. `story-check` excludes the tracked topic folder from its change judgment (baseline, report comparison, `finalFiles`) and `postcommit` allows its paths in the Story commit, so these leftover marks never count as Story changes.
 
 ## Commit Section
 

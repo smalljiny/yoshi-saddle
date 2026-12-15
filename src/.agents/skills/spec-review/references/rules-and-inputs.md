@@ -9,7 +9,7 @@ Load and apply where relevant:
 
 ## Topic states and input sources
 
-All topics — whether in backlog or active — are registered in `dev-context.json` from the moment
+Every topic, in any phase, is registered in `dev-context.json` from the moment
 `/flow-spec` saves the draft. There is no distinction between "registered" and "unregistered" topics.
 
 ### Spec path resolution
@@ -33,7 +33,8 @@ Resolve spec path using priority order:
     "<topic-name>": {
       "phase": "spec",
       "status": "reviewing",
-      "spec": "docs/_local/backlog/<topic-name>/spec.md",
+      "spec": "docs/topics/<topic-name>/spec.md",
+      "localDir": "docs/_local/topics/<topic-name>",
       "specReview": null,
       "plan": null,
       "planReview": null,
@@ -64,8 +65,8 @@ Claude `/flow-spec` via `update-state`, not by Codex.
 
 ### Report path
 
-- Backlog topics: `docs/_local/backlog/<topic>/spec-review-<yymmddhhmmss>.md`
-- Active topics: `docs/_local/active/<topic>/spec-review-<yymmddhhmmss>.md`
+- `<localDir>/spec-review-<yymmddhhmmss>.md`, where `<localDir>` is the topic's local folder (`node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir`; `docs/_local/topics/<topic>` for a topic registered by `/flow-spec`). The spec and the decision record stay in the tracked folder `docs/topics/<topic>/`; reports never go there.
+- Manual mode: when `localDir` is empty, write no report and stop.
 
 Where `<yymmddhhmmss>` is the current local datetime at review time.
 
@@ -74,7 +75,7 @@ Where `<yymmddhhmmss>` is the current local datetime at review time.
 ### Location
 
 - Decision record: `<dirname(spec)>/spec-decisions.md`, next to the spec. Format, parsing, and table cell encoding: `.harness/contracts/spec-decisions.md`.
-- Previous report: before writing the new report, list `<dirname(spec)>` with the file-listing tool (or, without one, the `grep -R -l` listing command in SKILL.md "Shell commands") and keep the names matching `spec-review-*.md`; the previous report is the first name in descending filename sort.
+- Previous report: before writing the new report, list `<localDir>` with the file-listing tool (or, without one, the `grep -R -l` listing command in SKILL.md "Shell commands") and keep the names matching `spec-review-*.md`; the previous report is the first name in descending filename sort.
 
 ### When absent
 

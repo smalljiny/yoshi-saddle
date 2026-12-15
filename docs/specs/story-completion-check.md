@@ -26,10 +26,10 @@ Task 체크박스도 이 보고서로 갱신한다. Claude Task 도구(`TaskCrea
 
 ### 파일 위치
 
-모든 기록은 토픽 폴더(계획 문서가 있는 디렉토리) 아래 `story-reports/`에 있다. 이 경로는 `docs/_local/` 아래라 git이 추적하지 않는다.
+모든 기록은 로컬 토픽 폴더(`dev-context.json`의 `localDir`, `docs/_local/topics/<topic>/`) 아래 `story-reports/`에 있다. 이 경로는 `docs/_local/` 아래라 git이 추적하지 않는다. 계획 문서는 추적 폴더 `docs/topics/<topic>/`에 있어 기록과 위치가 다르다.
 
 ```
-<topic dir>/story-reports/
+<localDir>/story-reports/
 ├── S2.json               완료 보고서 (구현 주체가 씀)
 ├── S2.baseline.json      Story 시작 시 작업 트리 기준선과 attempt (snapshot)
 ├── S2.verified.json      보고서 검증 시점의 해시 (verify)
@@ -80,16 +80,20 @@ Story ID `S<N>`은 계획 문서의 `### [ ] Story N`(또는 `### [x] Story N`)�
 - **민감 경로**는 경로의 마지막 구간이 `.env*`·`*.pem`·`*.key`·`credentials.json` 중 하나와 맞는 경로다. 대소문자를 구분하지 않는다(macOS 기본 파일 시스템에서 `.ENV`·`server.PEM`은 같은 파일이다).
 - **계획 문서 파싱**은 fenced code block(```` ``` ````·`~~~`) 안의 줄을 무시한다. Task·기준 설명의 예시 코드가 Story 헤더·필드·체크박스로 읽히지 않는다. `/flow-impl`이 기준 줄을 세고 체크박스를 고칠 때도 같은 규칙을 따른다. 닫히지 않은 펜스는 무시하지 않는다.
 - gitignore 대상(`docs/_local/`, `story-reports/` 등)은 `git status`에 나오지 않으므로 대조 대상이 아니다.
+- **추적 토픽 폴더 제외**: `snapshot --tracked-dir=docs/topics/<topic>`가 그 값을 기준선(`<id>.baseline.json`의 `trackedDir`, 없으면 `null`)에 기록하면, `verify`·`finalize`·`record-criteria`·`precommit`·`postcommit`이 그 폴더 아래 경로를 바뀐 경로·기준선 대조·커밋 경로 확인에서 뺀다. 계획 문서의 진행 표시(`**Done**`, 체크박스)는 추적 폴더 안에 있으므로 Story 변경으로 세지 않는다. 그래서 진행 표시만 바뀐 Story는 바뀐 경로가 0개라 `verify`에서 `no-change`가 된다.
+  - 값은 끝 `/`를 지운 뒤 `^docs/topics/[A-Za-z0-9_-]+$`에 맞아야 한다. 저장소 밖 경로거나 이 형식이 아니면 `--tracked-dir must be docs/topics/<topic>` 등으로 거부한다(종료 코드 1). 기록된 `trackedDir`이 이 형식이 아니면 기록 형식 오류다.
+  - 이후 서브커맨드에 준 `--tracked-dir`는 기록 값(기준선 또는 `precommit.json`)과 같아야 한다. 기록이 `null`인데 값을 주거나 다른 폴더를 주면 거부한다.
+  - `--tracked-dir` 없이 `snapshot`하면 추적 폴더도 일반 경로로 센다.
 
 ## Behavior
 
 ### 서브커맨드
 
-모든 서브커맨드는 저장소 루트에서 `--story=S<N> --topic-dir=<dir>`로 실행한다. 출력은 stdout 한 줄 JSON이다. 판정 결과가 `ok:false`이면 종료 코드는 0이다. 인자 오류나 기록 누락 같은 실행 실패는 `{"ok":false,"error":...}`와 종료 코드 1이다. `/flow-impl`은 종료 코드 0이면서 `ok:true`인 경우에만 다음 단계로 간다.
+모든 서브커맨드는 저장소 루트에서 `--story=S<N> --topic-dir=<dir>`로 실행한다. `<dir>`은 로컬 토픽 폴더(`localDir`)이고, 추적 토픽 폴더는 `--tracked-dir`로 따로 넘긴다. 출력은 stdout 한 줄 JSON이다. 판정 결과가 `ok:false`이면 종료 코드는 0이다. 인자 오류나 기록 누락 같은 실행 실패는 `{"ok":false,"error":...}`와 종료 코드 1이다. `/flow-impl`은 종료 코드 0이면서 `ok:true`인 경우에만 다음 단계로 간다.
 
 | 서브커맨드 | `/flow-impl` 단계 | 동작 | 출력 |
 |---|---|---|---|
-| `snapshot` | Step 4 | 같은 Story의 기존 기록을 `attempts/<id>-<이전 attempt>/`로 옮긴다. 새 시도 ID를 만들고, `git status --porcelain=v1 -z`의 각 경로(스테이징 여부 포함)와 내용 해시를 `<id>.baseline.json`에 쓴다 | `{"ok":true,"attempt":...}` |
+| `snapshot [--tracked-dir=<dir>]` | Step 4 | 같은 Story의 기존 기록을 `attempts/<id>-<이전 attempt>/`로 옮긴다. 새 시도 ID를 만들고, `git status --porcelain=v1 -z`의 각 경로(스테이징 여부 포함)와 내용 해시를 `<id>.baseline.json`에 쓴다 | `{"ok":true,"attempt":...}` |
 | `verify --plan=<plan>` | Step 5.5 | 보고서를 계획 문서·작업 트리와 대조한다(아래 문제 코드). 통과하면 `attempt`와 검증 시점 해시를 `<id>.verified.json`에 쓴다 | `{"ok":bool,"problems":[...]}` |
 | `finalize` | Step 6.5 ① | 그 시점의 바뀐 경로 전체를 커밋 대상 `finalFiles`로 정하고, 경로별 해시와 함께 `<id>.final.json`에 쓴다. 검증 시점 이후 바뀐 경로가 있으면 `retestNeeded:true`이고, 이때 보고서 `testRuns`의 명령 형식을 다시 확인한다. 문제 코드: `no-change`, `baseline-overlap`, `sensitive-path`, `unsafe-test-command`(재시험이 필요할 때), `schema`(재시험이 필요한데 보고서를 읽을 수 없을 때) | `{"ok":bool,"finalFiles":[...],"retestNeeded":bool,"problems":[...]}` |
 | `record-retest` (stdin: 결과 배열) | Step 6.5 ③ | 재실행 결과를 `final.json`의 `retestRuns`에 쓴다. 종료 코드가 0이 아닌 명령이 있으면 `retest-failed`다. 재시험 뒤 작업 트리의 경로나 내용이 `finalize` 시점과 다르면 `retest-side-effect`다 | `{"ok":bool,"problems":[...]}` |

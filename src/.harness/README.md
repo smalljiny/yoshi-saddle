@@ -96,7 +96,7 @@ node .harness/scripts/lang.js resolve --kind=commit
 
 | 파일 | 사용처 | 플레이스홀더 |
 |------|--------|-------------|
-| `pr-body.md` | `/flow-pr` — `gh pr create --body` | `{{topic}}`, `{{spec_link}}`, `{{reference_doc}}`, `{{branch}}`, `{{base_branch}}` |
+| `pr-body.md` | `/flow-pr` — `gh pr create --body` | `{{topic}}`, `{{reference_doc}}`, `{{branch}}`, `{{base_branch}}` |
 
 **⚠ 수정 규칙**:
 - 플레이스홀더를 추가·제거하면 `/flow-pr` 명령어의 치환 로직도 함께 수정한다.

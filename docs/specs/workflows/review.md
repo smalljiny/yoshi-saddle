@@ -4,7 +4,7 @@
 
 ## 개요
 
-`/flow-review`는 구현 완료 후 PR 전 단계에서 실행한다. code-reviewer와 security-reviewer는 병렬로 실행되고, adversarial-review는 CRITICAL·HIGH 수정이 완료된 후 순차적으로 실행된다. 세 리뷰어의 결과와 처리 결과(`## Resolution`)는 `docs/_local/active/<topic>/review-report-<YYMMDDHHmmss>.md`에 저장되며, `/flow-done` 아카이브 시 `done/<topic>/`으로 이동된다.
+`/flow-review`는 구현 완료 후 PR 전 단계에서 실행한다. code-reviewer와 security-reviewer는 병렬로 실행되고, adversarial-review는 CRITICAL·HIGH 수정이 완료된 후 순차적으로 실행된다. 세 리뷰어의 결과와 처리 결과(`## Resolution`)는 로컬 폴더의 `<localDir>/review-report-<YYMMDDHHmmss>.md`(`docs/_local/topics/<topic>/`)에 저장되며, `/flow-done`이 로컬 폴더를 삭제할 때 함께 지워진다.
 
 ## 구조
 
@@ -14,15 +14,15 @@
 |---|---|
 | `.claude/skills/flow-review/SKILL.md` | `/flow-review` 실행 흐름 정의 |
 | `.harness/contracts/review-report.md` | review-report 파일 포맷 계약 |
-| `.claude/skills/flow-done/SKILL.md` | 아카이브 대상 목록에 `review-report-*.md` 포함 |
+| `.claude/skills/flow-done/SKILL.md` | 로컬 폴더(`review-report-*.md` 포함) 삭제 |
 
 ### review-report 파일
 
 ```
-docs/_local/active/<topic>/review-report-<YYMMDDHHmmss>.md
+<localDir>/review-report-<YYMMDDHHmmss>.md
 ```
 
-타임스탬프 포맷은 `YYMMDDHHmmss` (sibling 계약 `spec-review`, `plan-review`와 동일). 파일은 git-ignored `docs/_local/` 하위에 저장된다.
+`<localDir>`은 `dev-context.js read --topic=<topic> --field=localDir`의 출력(`docs/_local/topics/<topic>`)이다. 읽기가 실패하거나 비어 있으면 보고서를 쓰지 않고 정지하며, 폴더가 없으면 `mkdir -p`로 만든 뒤 쓴다. 타임스탬프 포맷은 `YYMMDDHHmmss` (sibling 계약 `spec-review`, `plan-review`와 동일). 파일은 git-ignored `docs/_local/` 하위에 저장된다.
 
 ## 동작
 

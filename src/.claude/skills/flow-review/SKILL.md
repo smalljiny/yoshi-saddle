@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 name: flow-review
 description: Perform a final full code review. Runs code-reviewer and security-reviewer in parallel, then adversarial-review sequentially (opt-in).
 origin: harness
@@ -24,7 +24,7 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=status
 
 Before the first user-facing message, run `node .harness/scripts/lang.js resolve --kind=conversation` once.
 If it exits non-zero or its stdout is not exactly `ko` or `en`, use `en`.
-In the same step, Read the catalogs this file references: `.claude/skills/flow-review/templates/messages.<lang>.md` for the chosen language and `.claude/skills/flow-review/templates/messages.en.md`.
+In the same step, Read the catalogs this file references: `.claude/skills/flow-review/templates/messages.<lang>.md` for the chosen language and `.claude/skills/flow-review/templates/messages.en.md` and `.harness/i18n/<lang>/common.md` for the chosen language and `.harness/i18n/en/common.md`.
 Resolve each reference token with the chosen language. If any catalog file or ID is missing, Read `.claude/rules/common/component-boundaries.md` (Message Catalogs > Failure Policy) and follow it.
 
 Before printing each message, look its ID up in the catalog text you read. When the ID is absent from both the chosen-language file and the `en` file, the output for that token is exactly `[missing message: <ID>]` (or `[missing catalog: <path>]` when the `en` file is missing): do not compose replacement wording, do not paraphrase the step's intent, and do not ask a question of your own in its place. For a message that does not take an answer, print that diagnostic in the message's position and continue. For an answer-required ID, follow the answer-required check below.
@@ -49,8 +49,10 @@ Block if any condition is true:
 
 게이트 검증 명령:
 ```bash
-grep -nE "^### \[ \]|^- \[ \] T" docs/_local/active/<topic>/implementation-plan.md
+grep -nE "^### \[ \]|^- \[ \] T" <plan>
 ```
+
+`<plan>` is the `plan` value read above (the tracked plan `docs/topics/<topic>/implementation-plan.md`).
 
 위 grep이 1건 이상 hit하면 {{msg:IMPL_UNFINISHED}}를 출력하고 차단한다. `{unchecked_ids}`는 미완료 Story·Task ID 목록(`, `로 연결)이다.
 
@@ -226,8 +228,10 @@ severity가 명시되지 않은 adversarial-review 이슈(설계 challenge 등)�
 
 파일 경로:
 ```
-docs/_local/active/<topic>/review-report-<YYMMDDHHmmss>.md
+<localDir>/review-report-<YYMMDDHHmmss>.md
 ```
+
+`<localDir>` is the output of `node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir` (the topic's git-ignored local folder `docs/_local/topics/<topic>`). When it exits non-zero or prints an empty line, output {{msg:common:COMMAND_FAILED}} (`{command}` is that read command, `{error}` is its stderr or `localDir is not set`) and stop without writing the report. Create the folder with `mkdir -p "<localDir>"` before writing.
 
 Read `.harness/contracts/review-report.md` and follow its format exactly.
 Write the free-text parts the main agent composes (the `## Resolution` issue summaries) in the docs language: run `node .harness/scripts/lang.js resolve --kind=docs` (if it exits non-zero or its stdout is not exactly `ko` or `en`, use `en`). Section titles, field keys, and table columns stay as the contract defines them; reviewer outputs are copied as they are.
@@ -241,7 +245,7 @@ Write the free-text parts the main agent composes (the `## Resolution` issue sum
 
 ### 10. Completion Report
 
-Output {{msg:REVIEW_COMPLETE}}. `{critical}`, `{high}`, `{medium}`, `{low}` are the remaining issue counts by severity; `{adversarial}` is {{msg:ADVERSARIAL_RUN}} or {{msg:ADVERSARIAL_SKIPPED}} (`{skip_reason}`: the skipReason); `{topic}` is the topic and `{timestamp}` the report file's `<YYMMDDHHmmss>`.
+Output {{msg:REVIEW_COMPLETE}}. `{critical}`, `{high}`, `{medium}`, `{low}` are the remaining issue counts by severity; `{adversarial}` is {{msg:ADVERSARIAL_RUN}} or {{msg:ADVERSARIAL_SKIPPED}} (`{skip_reason}`: the skipReason); `{report_path}` is the path of the report file written in Step 9.
 
 ## Next Steps
 

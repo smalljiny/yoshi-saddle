@@ -1,7 +1,7 @@
 ---
-version: 15
+version: 17
 name: flow-worktree
-description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session (start), or sync-back documents and remove the worktree (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, session close before removal, completion gate, and main dev-context reconciliation.
+description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session for a plan-confirmed topic whose docs are committed (start), or remove the worktree once the topic is removed from it (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, session close before removal, completion gate, and main dev-context reconciliation.
 origin: harness
 user-invocable: true
 disable-model-invocation: true
@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 > **Platform**: macOS only — requires cmux and symlink support (Windows not supported).
 
-지정한 토픽의 격리 worktree 생애주기를 관리한다 — **start**(프로비저닝 + worktree 세션 기동)와 **teardown**(문서 sync-back + worktree 제거). 프로비저닝·제거 스크립트는 `wf-worktree-context` 에 위임하고, 이 스킬은 cmux 세션 기동·세션 종료·완료 게이트·브랜치 안전·main dev-context 정합화를 소유한다.
+지정한 토픽의 격리 worktree 생애주기를 관리한다 — **start**(프로비저닝 + worktree 세션 기동)와 **teardown**(토픽 제거 확인 + worktree 제거). 프로비저닝·제거 스크립트는 `wf-worktree-context` 에 위임하고, 이 스킬은 cmux 세션 기동·세션 종료·완료 게이트·브랜치 안전·main dev-context 정합화를 소유한다.
 
 ## Usage
 
@@ -20,12 +20,12 @@ disable-model-invocation: true
 /flow-worktree <topic> --surface <ref>        start — 기존 surface(예: surface:71)에 기동
 /flow-worktree <topic> --base <branch>        start — worktree base 브랜치(토픽 기록 → --base → config.git.baseBranch 순서, 모두 없으면 정지)
 
-/flow-worktree teardown <topic>               문서 sync-back + worktree 제거 + main dev-context 정합화
+/flow-worktree teardown <topic>               worktree 제거 + main dev-context 정합화 (worktree dev-context 에서 토픽이 제거됐을 때만)
 /flow-worktree teardown <topic> --delete-branch   + 머지된 feature/<topic> 브랜치 삭제
 /flow-worktree teardown <topic> --surface <ref>   + worktree 가 사용 중이면 지정한 세션 pane 을 제거 전에 닫음 (아니면 제거 뒤 닫음)
 /flow-worktree teardown <topic> --workspace <ref> + worktree 가 사용 중이면 지정한 세션 workspace 를 제거 전에 닫음 (아니면 제거 뒤 닫음, 예: workspace:12)
-/flow-worktree teardown <topic> --force           미커밋 변경이 있어도 제거 (아카이브 가드·사용 중 판정은 넘지 않음)
-/flow-worktree teardown <topic> --discard-unarchived   아카이브되지 않은 backlog·active 산출물을 버리고 제거 (아카이브 가드만 넘음)
+/flow-worktree teardown <topic> --force           미커밋 변경이 있어도 제거 (토픽 가드·사용 중 판정은 넘지 않음)
+/flow-worktree teardown <topic> --discard-unfinished   토픽이 worktree 에 남아 있어도 로컬 토픽 파일을 버리고 제거 (토픽 가드만 넘음)
 ```
 
 첫 인자가 `teardown` 이면 Teardown 을, 아니면 Start 를 실행한다. `<topic>` 을 생략하면 `current_topic` 을 쓴다.
@@ -51,7 +51,7 @@ node .harness/scripts/dev-context.js read --field=current_topic
 
 토픽 이름이 `^[a-zA-Z0-9_-]+$` 에 맞지 않으면 {{msg:common:INVALID_TOPIC_NAME}}을 출력하고 중단한다. 이름이 `-` 로 시작하거나 `null` 이면(`provision.sh` 가 거부하는 이름) 같은 메시지를 출력하고, 그 이유(옵션처럼 보이는 이름, 또는 상태 파일에 JSON null 로 저장되는 예약어)를 대화 언어로 덧붙인 뒤 중단한다.
 
-### S2. Gate — 확정 단계 확인
+### S2. Gate — 계획 확정 확인
 
 토픽의 `phase:status` 를 읽는다:
 
@@ -60,7 +60,16 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=phase
 node .harness/scripts/dev-context.js read --topic=<topic> --field=status
 ```
 
-`spec:confirmed` 이상(spec:confirmed·plan:* ·impl:* ·review:* 등)이면 진행한다. `spec:drafting`·`spec:reviewing` 이면 {{msg:SPEC_NOT_CONFIRMED}}을 출력하고 중단한다 (`{phase}`·`{status}`는 읽은 값).
+Apply the first matching row. `{phase}`·`{status}` in the message are the values read above:
+
+| `phase:status` | Action |
+|---|---|
+| `spec:*` (any status, including `spec:confirmed`) | Print {{msg:PLAN_NOT_CONFIRMED}} and stop |
+| `plan:ready`, `plan:reviewing` | Print {{msg:PLAN_NOT_CONFIRMED}} and stop |
+| `plan:confirmed`, `impl:in-progress`, `review:in-progress`, `docs:generated`, `pr:created` | Go to S3 |
+| Anything else (empty, unknown phase or status) | Print {{msg:PLAN_NOT_CONFIRMED}} and stop |
+
+The topic's spec, plan, and decision record are committed to the base branch when the plan is confirmed; S3 checks that commit before creating a new worktree.
 
 ### S3. 프로비저닝 — wf-worktree-context 위임
 
@@ -79,7 +88,8 @@ WT=$(sed -n 's/^\[wf-worktree-context\] provisioned: //p' "$LOG")
 BASE=$(sed -n 's/^\[wf-worktree-context\] base=\([^ ]*\) branch=.*/\1/p' "$LOG")
 PROBE=$(awk '/^=== isolation probe/{getline; print; exit}' "$LOG")
 STATUS=$(awk '/^=== worktree git status/{f=1; next} f && /^$/{exit} f{print}' "$LOG")
-printf 'RC=%s\nWT=%s\nBASE=%s\nPROBE=%s\n' "$RC" "$WT" "$BASE" "$PROBE"
+if grep -qE "^topic documents of '.*' are not committed to |^topic-docs check failed to run " "$LOG"; then DOCS=uncommitted; else DOCS=""; fi
+printf 'RC=%s\nWT=%s\nBASE=%s\nPROBE=%s\nDOCS=%s\n' "$RC" "$WT" "$BASE" "$PROBE" "$DOCS"
 printf 'STATUS_BEGIN\n%s\nSTATUS_END\n' "$STATUS"
 if [ "$RC" -ne 0 ] || [ "$PROBE" != "<topic>" ] || [ -n "$STATUS" ]; then
   printf '=== provision log ===\n'
@@ -94,11 +104,13 @@ rm -f "$LOG"
 - `BASE`: `[wf-worktree-context] base=<value> branch=<branch>` 줄의 `<value>`
 - `PROBE`(격리 확인 값): `=== isolation probe` 줄 바로 다음 줄
 - `STATUS`(git status 출력): `=== worktree git status` 줄 다음부터 첫 빈 줄 앞까지
+- `DOCS`: `uncommitted` when the log has the commit-check stop line of `provision.sh` (`topic documents of '<topic>' are not committed to …` or `topic-docs check failed to run …`), otherwise empty. `provision.sh` exits `3` on these lines before creating a new worktree; it also exits `3` for other base or registration errors, which have neither line
 
 출력된 값으로 판정한다. 첫 일치 행을 적용한다:
 
 | 상태 | 동작 |
 |---|---|
+| `RC` 가 3 이고 `DOCS` 가 `uncommitted` (토픽 문서가 base 에 커밋되지 않았거나 커밋 확인을 실행하지 못함) | 블록이 출력한 로그를 그대로 보여 준 뒤 {{msg:DOCS_NOT_COMMITTED}}을 출력하고 중단한다 (`{topic}`은 토픽). worktree 는 만들어지지 않았다. S4 로 넘어가지 않는다 |
 | `RC` 가 0 이 아님 (실행 실패) | 블록이 출력한 로그를 그대로 보여 주고 중단한다(로그는 블록이 지웠다). S4 로 넘어가지 않는다 |
 | `RC` 가 0 이고, `PROBE` 가 `<topic>` 과 다르거나 `STATUS_BEGIN`·`STATUS_END` 사이가 비어 있지 않음 (검증 실패) | 블록이 출력한 로그를 그대로 보여 주고 S4 전에 중단한다(로그는 블록이 지웠다) |
 | `RC` 가 0 이고, `PROBE` 가 `<topic>` 이며 `STATUS_BEGIN`·`STATUS_END` 사이가 비어 있음 (검증 통과) | S4 로 간다. 이후 단계의 `$WT` 와 S6 의 `BASE` 에는 블록이 출력한 값을 그대로 넣는다 |
@@ -177,10 +189,13 @@ workspace 방식이면 `READY` 뒤에 {{msg:TEARDOWN_WORKSPACE_HINT}}를 출력�
 
 ## Teardown 서브커맨드
 
-worktree 작업이 끝났을 때(`/flow-pr`·`/flow-done` 후) 문서를 main 으로 이관하고 worktree 를 제거한다. **문서 이관은 두 갈래**다:
+worktree 작업이 끝났을 때(worktree 세션에서 `/flow-pr`·`/flow-done` 후) worktree 를 제거한다. main 으로 복사하는 파일은 없다:
 
-- `docs/specs/*.md`·코드(git-tracked) → **PR 머지**로 이관(파일 복사 아님, 브랜치에 커밋됨).
-- `docs/_local/done/<topic>/`와 `docs/_local/done/<topic>-<yyyyMMddHHmmss>/`(git-ignored, worktree 에만 존재) → **sync-back**(teardown.sh). 이후 main 의 stale 원본 backlog/active 핸드오프본은 폐기된다.
+- 추적 문서(토픽 문서 `docs/topics/<topic>/`·`docs/specs/*.md`)와 코드 → 브랜치에 커밋돼 있어 **PR 병합**으로 main 에 들어간다.
+- 로컬 보고서(`docs/_local/topics/<topic>/`, git-ignored) → **버린다**. start 가 hub 의 로컬 폴더를 worktree 로 복사하므로 hub 와 worktree 두 곳에 있다. worktree 사본은 `/flow-done` 이 지우고(`--discard-unfinished` 로 `/flow-done` 전에 제거하면 teardown 이 버린 파일 목록을 보여 준다), hub 사본은 T6 이 결과 줄 `topic=removed` 일 때 hub 토픽의 `localDir` 를 확인한 뒤 지운다.
+- `--discard-unfinished` 로 버린 토픽(결과 줄 `topic=discarded`)은 hub 의 토픽 등록·로컬 폴더와 기준 브랜치의 추적 문서 `docs/topics/<topic>/` 를 그대로 남긴다. T6 이 정리 방법을 안내한다.
+
+제거 가드는 worktree `dev-context.json` 에서 토픽이 제거됐는지(`/flow-done` 완료) 하나다. 판정은 `teardown.sh` 가 한다.
 
 ### Teardown flow
 
@@ -190,7 +205,7 @@ Run the steps in this order. Each arrow is a fixed order; no step runs earlier o
   - `0` → T7 (post-removal session close, only when `--workspace` or `--surface` was given) → T5 → T6 → T8. T7 always runs before T5 and never after T6.
   - `6`, or `7` with a stderr `[in-use]` line → in-use branch (T4): close the given session with the session close procedure (TS), then run `teardown.sh` once more with the first run's arguments and judge that rerun with the same state table. A rerun exit `0` continues T5 → T6 → T8 (T7 is skipped). Every other rerun result stops.
   - `7` with only `[undecidable]` → report and stop without touching the session.
-  - `3`, `1`, `2`, `4`, `5` → report and stop without touching the session.
+  - `3`, `1`, `2`, `4` → report and stop without touching the session.
 - `teardown.sh` runs at most twice per teardown invocation (first run + one rerun). The session close procedure runs at most once per teardown invocation.
 - Every stop in the in-use branch, every rerun stop, and the `[undecidable]`-only `7` stop end with exactly one change report (T4 change report).
 
@@ -213,9 +228,9 @@ WT="$(dirname "$MAIN")/$(basename "$MAIN").worktrees/<topic>"
 
 worktree 디렉토리(`$WT`)가 없으면 {{msg:WT_MISSING}}을 출력하고 중단한다 (`{wt}`는 `$WT`). 위 실행 코드의 영어 출력은 대화 언어로 옮겨 전달한다.
 
-### T2. 완료 게이트 — done 아카이브 확인
+### T2. 완료 게이트 — 토픽 제거 확인
 
-이 단계는 done 디렉토리를 직접 확인하지 않고 판정하지도 않는다. 토픽 완료 여부(아카이브 유무, 미아카이브 산출물 잔여)는 T4 에서 실행하는 `teardown.sh` 가 판정하고, 그 종료 코드로 T4 의 상태 표가 진행·중단을 정한다(종료 코드 3 = 아카이브 가드 거부). 사용자가 `--discard-unarchived` 를 줬어도 여기서 멈추지 않고 T3·T4 로 진행한다.
+이 단계는 worktree 의 `dev-context.json` 을 직접 읽지 않고 판정하지도 않는다. 토픽 완료 여부(worktree `dev-context.json` 에서 토픽이 제거됐는지)는 T4 에서 실행하는 `teardown.sh` 가 판정하고, 그 종료 코드로 T4 의 상태 표가 진행·중단을 정한다(종료 코드 3 = 토픽이 worktree 에 아직 남아 있음). 사용자가 `--discard-unfinished` 를 줬어도 여기서 멈추지 않고 T3·T4 로 진행한다.
 
 ### T3. 브랜치 머지 확인
 
@@ -254,7 +269,7 @@ fi
 
 이 단계는 경고를 출력하지 않는다. 미머지(`MERGED` 비어 있음)여도 worktree 제거는 진행(브랜치가 커밋을 보존)하되 브랜치는 삭제하지 않는다. 미머지 경고는 T4 의 마지막 `teardown.sh` 실행이 종료 코드 0 으로 끝난 뒤 T5 처음에 출력한다 — T4 가 제거를 거부하는 실행에서 제거를 예고하는 경고가 먼저 나오지 않게 한다.
 
-### T4. sync-back + 제거 — wf-worktree-context 위임
+### T4. 제거 — wf-worktree-context 위임
 
 Load `.claude/skills/wf-worktree-context/SKILL.md` and follow its Procedure — Teardown. The block below replaces running the script by hand.
 
@@ -262,15 +277,14 @@ Run the block once as the **first run**. Run it a second time only as the **reru
 
 플래그 전달은 1:1 이다:
 
-- 사용자 `--force` → 스크립트 `--force` 만. 아카이브 가드·사용 중 판정·제거 직전 재검사는 넘지 않는다.
-- 사용자 `--discard-unarchived` → 스크립트 `--discard-unarchived` 만.
-- worktree 에 미커밋 변경이 있으면 첫 실행에서 블록이 스크립트에 `--force` 만 자동으로 붙인다(기존 동작). `--force` 는 가드를 넘지 않으므로 안전하다. 자동 부착은 `--discard-unarchived` 를 붙이지 않는다.
-- 사용자 `--keep-original` → 스크립트 `--keep-original`.
+- 사용자 `--force` → 스크립트 `--force` 만. 토픽 가드·판정 불가·사용 중 판정·제거 직전 재검사는 넘지 않는다.
+- 사용자 `--discard-unfinished` → 스크립트 `--discard-unfinished` 만.
+- worktree 에 미커밋 변경이 있으면 첫 실행에서 블록이 스크립트에 `--force` 만 자동으로 붙인다(기존 동작). `--force` 는 가드를 넘지 않으므로 안전하다. 자동 부착은 `--discard-unfinished` 를 붙이지 않는다.
 
 Fill the variables at the top of the block:
 
-- First run: `RERUN` is empty. `TOPIC` is the topic, `WT` is `$WT` from T1, and `USER_FORCE`·`USER_DISCARD`·`USER_KEEP_ORIGINAL` are `1` when the user gave `--force`·`--discard-unarchived`·`--keep-original`, otherwise empty. Leave `ARG_FORCE`·`ARG_DISCARD`·`ARG_KEEP_ORIGINAL` empty; the block computes them, including the automatic `--force` from `git status`.
-- Rerun: `RERUN` is `1`. Fill `TOPIC` and `WT` as in the first run, and copy `ARG_FORCE`·`ARG_DISCARD`·`ARG_KEEP_ORIGINAL` exactly from the first run's printed `ARG_FORCE=`·`ARG_DISCARD=`·`ARG_KEEP_ORIGINAL=` lines. With `RERUN=1` the block skips the argument computation and the `git status` check, so the rerun uses the first run's arguments, including an automatically attached `--force`.
+- First run: `RERUN` is empty. `TOPIC` is the topic, `WT` is `$WT` from T1, and `USER_FORCE`·`USER_DISCARD` are `1` when the user gave `--force`·`--discard-unfinished`, otherwise empty. Leave `ARG_FORCE`·`ARG_DISCARD` empty; the block computes them, including the automatic `--force` from `git status`.
+- Rerun: `RERUN` is `1`. Fill `TOPIC` and `WT` as in the first run, and copy `ARG_FORCE`·`ARG_DISCARD` exactly from the first run's printed `ARG_FORCE=`·`ARG_DISCARD=` lines. With `RERUN=1` the block skips the argument computation and the `git status` check, so the rerun uses the first run's arguments, including an automatically attached `--force`.
 
 The block captures the script's stdout and stderr in two `mktemp` files, prints `exit=<N>` and the arguments it used, prints both outputs with separator lines, and removes the temporary files:
 
@@ -281,25 +295,21 @@ WT="<WT>"
 RERUN=""
 USER_FORCE=""
 USER_DISCARD=""
-USER_KEEP_ORIGINAL=""
 ARG_FORCE=""
 ARG_DISCARD=""
-ARG_KEEP_ORIGINAL=""
 if [ -z "$RERUN" ]; then
   ARG_FORCE="$USER_FORCE"
   if [ -n "$(git -C "$WT" status --porcelain 2>/dev/null)" ]; then ARG_FORCE=1; fi
   ARG_DISCARD="$USER_DISCARD"
-  ARG_KEEP_ORIGINAL="$USER_KEEP_ORIGINAL"
 fi
 set -- "$TOPIC"
 if [ -n "$ARG_FORCE" ]; then set -- "$@" --force; fi
-if [ -n "$ARG_DISCARD" ]; then set -- "$@" --discard-unarchived; fi
-if [ -n "$ARG_KEEP_ORIGINAL" ]; then set -- "$@" --keep-original; fi
+if [ -n "$ARG_DISCARD" ]; then set -- "$@" --discard-unfinished; fi
 OUT="$(mktemp)"
 ERR="$(mktemp)"
 if bash "$TEARDOWN_SH" "$@" >"$OUT" 2>"$ERR"; then RC=0; else RC=$?; fi
 printf 'exit=%s\n' "$RC"
-printf 'ARG_FORCE=%s\nARG_DISCARD=%s\nARG_KEEP_ORIGINAL=%s\n' "$ARG_FORCE" "$ARG_DISCARD" "$ARG_KEEP_ORIGINAL"
+printf 'ARG_FORCE=%s\nARG_DISCARD=%s\n' "$ARG_FORCE" "$ARG_DISCARD"
 printf '=== teardown stdout ===\n'
 cat "$OUT"
 printf '=== teardown stderr ===\n'
@@ -307,18 +317,16 @@ cat "$ERR"
 rm -f "$OUT" "$ERR"
 ```
 
-**Run record.** After each run (first run and rerun), record from the block output: the exit code (`exit=`); the last stdout line when it starts with `[partial]` or `[result]` (stdout is the text between `=== teardown stdout ===` and `=== teardown stderr ===`); every stderr `[in-use] pid=<pid> cmd=<command>` line and every `[undecidable] <reason>` line (stderr is the text after `=== teardown stderr ===`); and, for an exit `0` run, the full stdout including the `[discard]` line and the file list lines under it. Keep the records of both runs until T8; the change report and T8 read them.
-
-For a `7` run, check the last stdout line against `^\[partial\] synced=(yes|no) originals=(purged|kept|absent|untouched)$` before recording it. When the line matches, record it as that run's valid `[partial]` line. When it does not match (or stdout is empty), record that the `7` run has no valid `[partial]` line; that run contributes no values to the merge rule, and its values are not guessed from flags or other lines.
+**Run record.** After each run (first run and rerun), record from the block output: the exit code (`exit=`); the last stdout line when it starts with `[result]` (stdout is the text between `=== teardown stdout ===` and `=== teardown stderr ===`); every stderr `[in-use] pid=<pid> cmd=<command>` line and every `[undecidable] <reason>` line (stderr is the text after `=== teardown stderr ===`); and, for an exit `0` run, the full stdout including the `[discard]` line and the file list lines under it. Keep the records of both runs until T8; the change report and T8 read them.
 
 Judge each run by its `exit=` value and its stderr lines. Apply the first matching row. The first-run column applies to the first run; the rerun column applies to the rerun:
 
 | Row | Run result | First run | Rerun |
 |---|---|---|---|
-| 1 | `3` (archive guard refused) | Print {{msg:NOT_DONE_YET}}, then the script stderr from the block (refusal condition, file list) as-is. Stop; do not run T5·T6·T7·T8 | Print {{msg:NOT_DONE_YET}} and the script stderr as-is, then the change report once. Stop |
+| 1 | `3` (the topic is not removed from the worktree yet) | Print {{msg:NOT_DONE_YET}}, then the script stderr from the block (topic name, local topic folder file list) as-is. Stop; do not run T5·T6·T7·T8 | Print {{msg:NOT_DONE_YET}} and the script stderr as-is, then the change report once. Stop |
 | 2 | `6`, or `7` with at least one stderr `[in-use]` line | In-use branch (below) | Print {{msg:RERUN_STILL_IN_USE}}, then the rerun's stderr `[in-use]` lines as-is, then the change report. Stop |
 | 3 | `7` with no stderr `[in-use]` line (only `[undecidable]`) | Do not close any session. Print {{msg:RECHECK_UNDECIDABLE}}, then the change report. Stop | Do not close any other session. Print {{msg:RERUN_RECHECK_UNDECIDABLE}}, then the change report. Stop |
-| 4 | Any other non-zero (`1`·`2`·`4`·`5`) | Show the script output from the block as-is. Stop; do not run T5·T6·T7·T8 | Show the script output from the block as-is, then the change report. Stop |
+| 4 | Any other non-zero (`1`·`2`·`4`) | Show the script output from the block as-is. Stop; do not run T5·T6·T7·T8 | Show the script output from the block as-is, then the change report. Stop |
 | 5 | `0` | Go to T7, then T5 → T6 → T8. The script stdout is used in T8 | Go to T5 → T6 → T8 (skip T7). The rerun's stdout is used in T8 |
 
 In row 3, `{reason}` is the text after `[undecidable] ` on the stderr line of the judged run. In {{msg:RERUN_RECHECK_UNDECIDABLE}}, `{session_state}` is the in-use branch's procedure result: `closed` → {{msg:SESSION_CLOSED}}, `already_closed` → {{msg:SESSION_ALREADY_CLOSED}}, with `{session}` the ref given to the procedure. "Stop" in every row means: do not run T5, T6, T7, or T8, do not run the session close procedure, and do not run `teardown.sh` again. The rerun column never starts the session close procedure or another `teardown.sh` run.
@@ -362,26 +370,18 @@ Report from the block output, in this order:
 3. For each distinct `workspace=` value among the `MATCH` lines: when it equals the block's `CALLER=` value (the workspace running this teardown), print {{msg:TTY_CALLER_WORKSPACE}} once and no rerun hint for it; otherwise print {{msg:TTY_RERUN_HINT}} once. When `CALLER=` is empty, no value equals it.
 4. Print the change report. Stop. Do not close any session, including a matched one.
 
-Values: `{pid}` is the pid, `{command}` is the `cmd=` value of that pid's `[in-use]` line, `{workspace}`·`{surface}`·`{name}` are the `workspace=`·`surface=`·`name=` values of the `MATCH` line, `{topic}` is the topic, and `{options}` is the user's other teardown flags (`--delete-branch`, `--force`, `--discard-unarchived`, `--keep-original`), each preceded by one space, or empty.
+Values: `{pid}` is the pid, `{command}` is the `cmd=` value of that pid's `[in-use]` line, `{workspace}`·`{surface}`·`{name}` are the `workspace=`·`surface=`·`name=` values of the `MATCH` line, `{topic}` is the topic, and `{options}` is the user's other teardown flags (`--delete-branch`, `--force`, `--discard-unfinished`), each preceded by one space, or empty.
 
 **Change report.** Print it exactly once, after the stop reason (after the script output when the row shows it). Use the records of every run so far and apply the first matching row:
 
 | Runs so far | Message |
 |---|---|
-| At least one run exited `7`, and every `7` run has a valid `[partial]` line (run record) | {{msg:CHANGE_PARTIAL}}. `{sync_state}`·`{originals}` are the merged values of the valid `[partial]` lines of every `7` run (merge rule below), mapped with the T8 value messages |
-| At least one run exited `7`, and some `7` run has no valid `[partial]` line | {{msg:CHANGE_UNCONFIRMED}}. Do not print {{msg:CHANGE_PARTIAL}} and do not fill sync-back or originals values from the other runs |
-| No run exited `7`, and the last run exited `1` | {{msg:CHANGE_UNCONFIRMED}} |
-| Otherwise (every run exited `6`, or `6` followed by `3`·`2`·`4`·`5`) | {{msg:CHANGE_NONE}} |
+| The last run exited `1` (`git worktree remove` failed and may have removed part of the worktree) | {{msg:CHANGE_UNCONFIRMED}} |
+| Otherwise (every run exited `6`·`7`, or `6`·`7` followed by `2`·`3`·`4`·`6`·`7`) | {{msg:CHANGE_NONE}} |
 
-When a rerun exits `1` after a first-run `7` with a valid `[partial]` line, the first row applies: the script output (row 4) is followed by {{msg:CHANGE_PARTIAL}}, not by {{msg:CHANGE_NONE}}.
+A run that stops before removal changes nothing: exits `2`·`3`·`4`·`6`·`7` leave main and the worktree unchanged. Only a `1` run can have changed the worktree.
 
-**Merge rule.** Combine the valid `[partial]` lines (run record) and the `[result]` lines of every run in this teardown (a `6` run has no line and made no change; a `7` run without a valid `[partial]` line contributes nothing):
-
-- `synced`: `yes` when any line has `synced=yes`, otherwise `no`.
-- `originals`: the highest-priority value among the lines, in the order `purged` > `kept` > `absent` > `untouched`.
-- `discarded`: the value from the `[result]` line of the run that exited `0`. `[partial]` lines have no `discarded`.
-
-`teardown.sh` 의 판정 순서(경로 판정 → main 경로·충돌 판정 → 아카이브 가드 → 사용 중 판정 → sync-back → 원본 폐기 → 사용 중 재검사 → 제거)와 종료 코드의 뜻은 `wf-worktree-context` 소유다. Exit codes: `0` success; `1` worktree missing or a copy/remove failure; `2` usage error; `3` archive guard refused; `4` undecidable; `5` sync-back impossible; `6` in use; `7` pre-removal recheck failed. `3`·`4`·`5`·`6` left main and the worktree unchanged. `7` finished sync-back and the originals step and kept the worktree (the stdout `[partial]` line reports what changed); running the same arguments again is safe.
+`teardown.sh` 의 판정 순서(worktree 존재 → 토픽 판정 → 로컬 폴더 판정 → 토픽 가드 → 사용 중 판정 → 제거 직전 재검사 → 제거)와 종료 코드의 뜻은 `wf-worktree-context` 소유다. Exit codes: `0` success; `1` worktree missing or `git worktree remove` failure; `2` usage error (any option other than `--main`, `--force`, `--discard-unfinished`); `3` the topic is still in the worktree `dev-context.json`; `4` undecidable; `6` in use; `7` pre-removal recheck failed. `2`·`3`·`4`·`6`·`7` left main and the worktree unchanged. After `7` the worktree is kept, and running the same arguments again is safe. On stderr, `teardown.sh` may print `note: topic already removed but <N> local files remain …` with a file list and still continue; show it with the script output.
 
 ### T7. Post-removal session close (after T4, before T5)
 
@@ -413,23 +413,52 @@ git -C "$MAIN" branch -d "feature/<topic>"
 
 ### T6. main dev-context 정합화
 
-worktree 의 `/flow-done` 은 worktree dev-context 에서만 토픽을 제거한다. main hub 의 dev-context 에는 프로비저닝 시점 상태(예: plan:confirmed)로 stale 하게 남는다. 토픽이 main 에 아직 있으면 제거한다:
+The worktree's `/flow-done` removes the topic only from the worktree `dev-context.json` and deletes only the worktree copy of the local folder. The main hub keeps the topic at its provisioning state (for example `plan:confirmed`) and keeps its own copy of `docs/_local/topics/<topic>/`, which start copied into the worktree. This step reconciles the hub from the hub root (`$MAIN`, the current directory after T1).
 
-```bash
-node .harness/scripts/dev-context.js read --topic=<topic> --field=phase 2>/dev/null \
-  && node .harness/scripts/dev-context.js remove-topic --topic=<topic>
-```
+Read the last line of the successful run's script stdout, as T8 does (the last `teardown.sh` run of T4 that exited `0`). A valid result line matches `^\[result\] topic=(removed|discarded) discarded=[0-9]+$`. Apply the first matching row; the table is exhaustive:
+
+| Result line | Action | `{context_state}` for T8 |
+|---|---|---|
+| Valid, `topic=removed` | Run the removal sequence below | From the removal sequence |
+| Valid, `topic=discarded` | Do not remove the hub topic and do not delete anything. Print {{msg:DISCARDED_TOPIC_KEPT}} | {{msg:CONTEXT_KEPT_DISCARDED}} |
+| Not a valid result line | Do not remove the hub topic and do not delete anything | {{msg:CONTEXT_SKIPPED_NO_RESULT}} |
+
+In {{msg:DISCARDED_TOPIC_KEPT}}, `{topic}` is the topic and `{base}` is the `BASE` value from T3.
+
+**Removal sequence** (`topic=removed` only). Run the steps in order:
+
+1. Check whether the hub still has the topic:
+   ```bash
+   node .harness/scripts/dev-context.js read --topic=<topic> --field=phase
+   ```
+   A non-zero exit means the hub has no such topic: do not delete anything, set `{context_state}` to {{msg:CONTEXT_NOT_APPLICABLE}}, and end T6.
+2. Read the hub topic's local folder:
+   ```bash
+   node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir
+   ```
+   Compare the output (trailing newline removed) with the expected value `docs/_local/topics/<topic>`:
+   - Exactly equal: when the folder exists, remove it with `rm -rf -- 'docs/_local/topics/<topic>'` and print {{msg:HUB_LOCAL_DIR_REMOVED}}; when it does not exist, skip the removal and print nothing. When `rm` exits non-zero, print {{msg:common:COMMAND_FAILED}} (`{command}` is the `rm` command, `{error}` is its stderr), do not remove the hub topic, set `{context_state}` to {{msg:CONTEXT_FAILED}}, and end T6.
+   - Empty, a non-zero exit, or any other value: do not delete anything. Print {{msg:HUB_LOCAL_DIR_UNEXPECTED}} (`{local_dir}` is the output, or `-` when it is empty or the read failed) and continue to step 3.
+
+   `{local_dir}` in {{msg:HUB_LOCAL_DIR_REMOVED}} and `{expected}` in {{msg:HUB_LOCAL_DIR_UNEXPECTED}} are `docs/_local/topics/<topic>`.
+3. Remove the hub topic:
+   ```bash
+   node .harness/scripts/dev-context.js remove-topic --topic=<topic>
+   ```
+   Exit `0` → set `{context_state}` to {{msg:CONTEXT_REMOVED}}. Non-zero → print {{msg:common:COMMAND_FAILED}} (`{command}` is the `remove-topic` command, `{error}` is its stderr) and set `{context_state}` to {{msg:CONTEXT_FAILED}}.
+
+T6 never stops the teardown: every row and step continues to T8.
 
 ### T8. 보고
 
-This step runs only when the last `teardown.sh` run of T4 exited `0` (the first run, or the rerun of the in-use branch). That run is the **successful run**. Read the last line of the successful run's script stdout (between `=== teardown stdout ===` and `=== teardown stderr ===`). A valid result line matches the regex `^\[result\] synced=(yes|no) originals=(purged|kept|absent|untouched) discarded=[0-9]+$`. Apply the first matching row:
+This step runs only when the last `teardown.sh` run of T4 exited `0` (the first run, or the rerun of the in-use branch). That run is the **successful run**. Read the last line of the successful run's script stdout (between `=== teardown stdout ===` and `=== teardown stderr ===`). A valid result line matches the regex `^\[result\] topic=(removed|discarded) discarded=[0-9]+$`. Apply the first matching row:
 
 | 마지막 줄 | 동작 |
 |---|---|
 | 유효한 결과 줄 | {{msg:TEARDOWN_DONE}}을 출력하고 아래 값을 채운다 |
 | 결과 줄이 아니거나 정규식에 맞지 않음 | {{msg:TEARDOWN_DONE}}을 출력하지 않고 값을 추정하지 않는다. 스크립트 표준 출력을 그대로 보여 준 뒤, T3·T5·T6 결과를 아래 `{merge_state}`·`{branch_state}`·`{context_state}` 값 메시지로 알리고, 세션 결과를 아래 `{session_state}` 값 메시지로 한 줄 따로 알린다 |
 
-In the second row, "script stdout" is the successful run's stdout, and the session result line is the `{session_state}` value message chosen by the path rule below ({{msg:SESSION_CLOSED}}, {{msg:SESSION_ALREADY_CLOSED}}, {{msg:SESSION_NOT_SPECIFIED}}, or {{msg:SESSION_NOT_CLOSED}}), printed on its own line after the `{context_state}` message. Do not fill `{sync_state}`·`{originals}`·`{discard_state}` from an earlier run's `[partial]` line, and do not print {{msg:TEARDOWN_DONE}} with those values. The merge below runs only when the successful run's last line is a valid result line.
+In the second row, "script stdout" is the successful run's stdout, and the session result line is the `{session_state}` value message chosen by the path rule below ({{msg:SESSION_CLOSED}}, {{msg:SESSION_ALREADY_CLOSED}}, {{msg:SESSION_NOT_SPECIFIED}}, or {{msg:SESSION_NOT_CLOSED}}), printed on its own line after the `{context_state}` message. Do not fill `{topic_state}`·`{discard_state}` from flags or other lines, and do not print {{msg:TEARDOWN_DONE}} with guessed values.
 
 `TEARDOWN_DONE` 의 값:
 
@@ -437,17 +466,16 @@ In the second row, "script stdout" is the successful run's stdout, and the sessi
 - `{wt}`: T1 에서 정한 `$WT`.
 - `{merge_state}`: T3 결과에 따라 {{msg:MERGE_MERGED}} 또는 {{msg:MERGE_NOT_MERGED}}.
 - `{branch_state}`: T5 결과에 따라 {{msg:BRANCH_DELETED}} 또는 {{msg:BRANCH_KEPT}}.
-- `{context_state}`: T6 결과에 따라 {{msg:CONTEXT_REMOVED}} 또는 {{msg:CONTEXT_NOT_APPLICABLE}}.
-- `{sync_state}`: merged `synced` of every run's `[partial]` and `[result]` lines (T4 merge rule): `yes` → {{msg:SYNC_DONE}}, `no` → {{msg:SYNC_SKIPPED}}. With a single run this is that run's result line value.
-- `{originals}`: merged `originals` (T4 merge rule): `purged` → {{msg:ORIGINALS_PURGED}}, `kept` → {{msg:ORIGINALS_KEPT}}, `absent` → {{msg:ORIGINALS_ABSENT}}, `untouched` → {{msg:ORIGINALS_UNTOUCHED}}.
+- `{context_state}`: the value T6 set ({{msg:CONTEXT_REMOVED}}, {{msg:CONTEXT_NOT_APPLICABLE}}, {{msg:CONTEXT_KEPT_DISCARDED}}, {{msg:CONTEXT_SKIPPED_NO_RESULT}}, or {{msg:CONTEXT_FAILED}}).
+- `{topic_state}`: the successful run's result line `topic` value: `removed` → {{msg:TOPIC_REMOVED}}, `discarded` → {{msg:TOPIC_DISCARDED}}.
 - `{discard_state}`: the successful run's result line `discarded` value as an integer: 0 → {{msg:DISCARD_NONE}}, 1 or more → {{msg:DISCARD_COUNT}} (`{count}` is that integer).
 - `{session_state}`: the session result, by path:
   - First run exited `0`: the value T7 set ({{msg:SESSION_CLOSED}}, {{msg:SESSION_ALREADY_CLOSED}}, {{msg:SESSION_NOT_SPECIFIED}}, or {{msg:SESSION_NOT_CLOSED}}).
   - Rerun exited `0`: from the in-use branch's procedure result, `closed` → {{msg:SESSION_CLOSED}}, `already_closed` → {{msg:SESSION_ALREADY_CLOSED}}, with `{session}` the ref given to the procedure. {{msg:SESSION_NOT_CLOSED}} does not occur on this path.
 
-`discarded` 가 1 이상이면 `TEARDOWN_DONE` 뒤에 성공 실행의 스크립트 표준 출력의 `[discard]` 줄과 그 아래 파일 목록 줄을 그대로 보여 준다(버린 파일을 사용자가 확인할 수 있게).
+`discarded` 가 1 이상이면 `TEARDOWN_DONE` 뒤에 성공 실행의 스크립트 표준 출력의 `[discard]` 줄과 그 아래 파일 목록 줄을 그대로 보여 준다(버린 파일을 사용자가 확인할 수 있게). 성공 실행의 표준 오류에 `note: topic already removed but` 로 시작하는 줄이 있으면 그 표준 오류를 그대로 이어서 보여 준다.
 
-결과 줄은 `{sync_state}`·`{originals}`·`{discard_state}` 만 정한다. 이 세 값을 플래그(`--keep-original` 등)나 가정으로 정하지 않는다.
+결과 줄은 `{topic_state}`·`{discard_state}` 만 정한다. 이 두 값을 플래그(`--discard-unfinished` 등)나 가정으로 정하지 않는다.
 
 ### TS. Session close procedure (used by T4 and T7)
 
@@ -611,7 +639,7 @@ worktree 프로비저닝 후 그 토픽의 `/flow-*`(plan 이후 — `/flow-impl
 
 ## Notes
 
-- 프로비저닝·sync-back·제거 로직은 `wf-worktree-context` 소유다. 이 스킬은 중복 정의하지 않고 위임하며, 완료 게이트·브랜치 안전·main dev-context 정합화·cmux(세션 기동·세션 종료)만 소유한다.
+- 프로비저닝·토픽 제거 판정·제거 로직은 `wf-worktree-context` 소유다. 이 스킬은 중복 정의하지 않고 위임하며, 완료 게이트·브랜치 안전·main dev-context 정합화(hub 토픽 제거와 hub 로컬 폴더 삭제)·cmux(세션 기동·세션 종료)만 소유한다.
 - cmux 는 별도 설치 대상(에이전트용 터미널 스킬)이다. 미설치 시 start 는 수동 폴백을 안내한다. teardown 은 worktree 가 사용 중이면 지정한 세션을 닫은 뒤 한 번 다시 실행하는데, cmux 를 쓸 수 없으면 세션 종료 절차가 판정 불가로 끝나 멈춘다(세션 ref 가 없을 때는 tty 대조 대신 `[in-use]` 프로세스 목록만 보여 준다). 제거가 먼저 끝난 경우(첫 실행 0)의 세션 종료 실패는 T8 에 닫지 못함으로 보고된다.
 - teardown 은 사용자가 지정하지 않은 세션을 닫지 않는다 — workspace 이름이 토픽과 같아도, tty 대조로 찾은 workspace 여도 닫지 않고 안내만 한다.
 - cmux 제어(workspace 생성·send·close)는 focus 를 바꾸지 않는다 — `new-workspace --focus false`, `send`·`close-surface`·`close-workspace` 는 focus 이동 없음. 사용자는 별도 workspace 를 보고 있을 수 있으므로 focus 를 뺏지 않는다.

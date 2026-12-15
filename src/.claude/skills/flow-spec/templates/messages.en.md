@@ -1,7 +1,7 @@
 ## BACKLOG_MULTIPLE
 
 ```text
-There are several topics in the backlog. Specify a topic: /flow-spec <topic>
+There are several topics in the spec phase. Specify a topic: /flow-spec <topic>
 ```
 
 ## ISSUE_TOPICS_MULTIPLE
@@ -135,7 +135,7 @@ There is no research result file, so the work continues without research context
 ## DRAFT_WRITTEN
 
 ```text
-The spec draft has been written: docs/_local/backlog/{topic}/spec.md
+The spec draft has been written: docs/topics/{topic}/spec.md
 
 Run the review:
   {manual_command}
@@ -146,7 +146,7 @@ When the review is done and a spec-review-*.md file exists, run /flow-spec again
 ## DRAFT_WRITTEN_NO_COMMAND
 
 ```text
-The spec draft has been written: docs/_local/backlog/{topic}/spec.md
+The spec draft has been written: docs/topics/{topic}/spec.md
 ```
 
 ## AUTO_REVIEW_MAX
@@ -168,8 +168,9 @@ A new review round is open. Run /flow-spec again to review it.
 
 ```text
 The spec is confirmed.
-  Spec: docs/_local/backlog/{topic}/spec.md
-  Review: docs/_local/backlog/{topic}/spec-review-{timestamp}.md
+  Spec: docs/topics/{topic}/spec.md
+  Review: docs/_local/topics/{topic}/spec-review-{timestamp}.md
+  Base branch commit: {sha} ({push_state})
 ```
 
 ## SPLIT_TITLE
@@ -348,4 +349,59 @@ Fix spec-decisions.md in the topic folder directly (add the missing decision row
 ```text
 Cannot read a decision from the selected review report: {report}
 Check the report's `- Decision:` line, then run /flow-spec again.
+```
+
+## SPEC_COMMIT_FAILED
+
+```text
+The spec for {topic} is confirmed, but its documents are not yet committed and pushed to the base branch.
+The state stays confirmed. Fix the problem below, then run /flow-spec {topic} again to resume from the step left undone.
+```
+
+## SPEC_COMMIT_BRANCH_MISMATCH
+
+```text
+Topic documents are committed from a checkout of the base branch {base_branch}, and this checkout is on another branch.
+Run /flow-spec {topic} again in the checkout that has {base_branch} checked out (usually the main checkout), or check out {base_branch} here when no other worktree holds it.
+```
+
+## SPEC_COMMIT_PUSH_REJECTED
+
+```text
+The remote base branch is ahead of this checkout. Nothing was rebased.
+Update {base_branch} yourself (for example, pull with rebase), then run /flow-spec {topic} again to push.
+```
+
+## SPLIT_PARENT_RETIRED
+
+```text
+Removed the parent spec folder docs/topics/{topic}/ from the base branch: {sha}
+```
+
+## SPLIT_RETIRE_FAILED
+
+```text
+The parent spec folder docs/topics/{topic}/ was not removed from the base branch.
+The topic stays registered. Fix the problem below, then run /flow-spec {topic} again; it resumes the removal.
+```
+
+## SPLIT_PARENT_UNTRACKED_LEFT
+
+```text
+  Untracked file left in the removed folder (delete it yourself if no longer needed): {path}
+```
+
+## SPEC_FILE_MISSING
+
+```text
+The confirmed spec docs/topics/{topic}/spec.md is missing from the working tree but is still committed on HEAD.
+It is not treated as a retired split parent, and nothing was committed or removed.
+Restore it with git restore --staged --worktree -- 'docs/topics/{topic}', then run /flow-spec {topic} again.
+```
+
+## SPEC_NOT_TRACKED_LAYOUT
+
+```text
+The spec of {topic} is not in the tracked topic folder (spec field: {spec}).
+Run node .harness/scripts/dev-context.js migrate-layout first, then run /flow-spec {topic} again.
 ```

@@ -45,8 +45,8 @@ describe('selectReport', () => {
   })
 
   test('포인터가 다른 토픽 디렉토리의 보고서 → none', () => {
-    const other = 'docs/_local/active/other/spec-review-261130110000.md'
-    mkdirSync(join(root, 'docs/_local/active/other'), { recursive: true })
+    const other = 'docs/_local/topics/other/spec-review-261130110000.md'
+    mkdirSync(join(root, 'docs/_local/topics/other'), { recursive: true })
     report(other)
     const r = select('spec', { reviewBaseline: '', specReview: other })
     assert.equal(r.report, null)
@@ -225,7 +225,7 @@ describe('select CLI', () => {
   })
 
   test('레거시 토픽의 리뷰 디렉토리가 없으면 none', () => {
-    writeContext(root, { [TOPIC]: topicData({ spec: 'docs/_local/active/gone/spec.md', specReview: 'docs/_local/active/gone/spec-review-261130110000.md' }) })
+    writeContext(root, { [TOPIC]: topicData({ localDir: 'docs/_local/topics/gone', specReview: 'docs/_local/topics/gone/spec-review-261130110000.md' }) })
     const { code, out } = callMain([`--topic=${TOPIC}`, '--kind=spec'])
     assert.equal(code, 0)
     assert.equal(JSON.parse(out).report, null)

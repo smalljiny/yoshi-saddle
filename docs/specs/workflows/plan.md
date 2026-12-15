@@ -11,10 +11,13 @@
 ### 디렉토리
 
 ```
-docs/_local/active/<topic>/
-  spec.md                             # 스펙 (backlog/에서 이동됨, git-ignored)
-  implementation-plan.md              # 구현 계획 (git-ignored)
-  plan-review-<yymmddhhmmss>.md       # 선택 엔진 plan-review 리포트 (git-ignored)
+docs/topics/<topic>/                  # 추적 폴더 (git-tracked)
+  spec.md                             # 확정 스펙 (폴더 이동 없음)
+  spec-decisions.md                   # 스펙 결정 기록
+  implementation-plan.md              # 구현 계획
+
+docs/_local/topics/<topic>/           # 로컬 폴더 (localDir, git-ignored)
+  plan-review-<yymmddhhmmss>.md       # 선택 엔진 plan-review 리포트
 ```
 
 ### dev-context.json 관련 필드
@@ -26,8 +29,9 @@ docs/_local/active/<topic>/
     "<topic>": {
       "phase": "plan",
       "status": "ready | reviewing | confirmed",
-      "spec": "docs/_local/active/<topic>/spec.md",
-      "plan": "docs/_local/active/<topic>/implementation-plan.md",
+      "spec": "docs/topics/<topic>/spec.md",
+      "plan": "docs/topics/<topic>/implementation-plan.md",
+      "localDir": "docs/_local/topics/<topic>",
       "planReview": "<path-to-published-plan-review>",
       "reviewBaseline": "<latest review file name or empty>"
     }
@@ -42,24 +46,26 @@ docs/_local/active/<topic>/
 
 - `topics[<topic>].plan`: Step 6에서 `/flow-plan`이 `set-field`로 기록
 - `topics[<topic>].planReview`: 자동 실행에서는 `adapter-review-cli`의 발행 단계가, 수동 실행에서는 `plan-review` 스킬이 기록한다 (`/flow-plan`은 쓰지 않음)
-- `topics[<topic>].reviewBaseline`: Step 7이 새 회차를 열 때 기록. 토픽 폴더의 `spec-review-*`/`plan-review-*` 중 최신 파일 이름(없으면 빈 문자열)
+- `topics[<topic>].reviewBaseline`: Step 7이 새 회차를 열 때 기록. 로컬 폴더(`localDir`)의 `spec-review-*`/`plan-review-*` 중 최신 파일 이름(없으면 빈 문자열)
+- `topics[<topic>].localDir`: `/flow-spec`의 `register-topic`이 기록한다. 비어 있거나 읽기에 실패하면 옛 폴더 구조의 토픽이므로 `/flow-plan`은 `dev-context.js migrate-layout` 안내를 출력하고 정지한다
 - `config.plan.auto_review`: `true`이면 Step 7에서 자동 리뷰 루프 실행 (기본 `false`)
 
 ## 동작
 
 ### `/flow-plan` 실행 흐름
 
-1. **토픽 해석** — 인수 또는 `backlog/` 스캔으로 토픽 결정. 활성 토픽 재진입 검사를 먼저 수행한다: 후보 토픽의 `active/<t>/`가 있고 상태가 `plan:reviewing`·`plan:confirmed`·`plan:ready` 중 하나이면 backlog 확인·게이트·이동·planner(Step 2–7)를 건너뛰고 Step 8로 간다. 토픽 인수가 있으면 그 토픽을, 인수가 없으면 `current_topic`을 먼저 검사한다. 통과하지 못하면 기존 흐름(backlog 확인 또는 목록 선택)을 따른다
-2. **게이트: spec:confirmed 확인** — 해당 상태가 아니면 중단
+1. **토픽 해석** — 인수 또는 `docs/topics/` 스캔(스펙이 `spec:confirmed`인 토픽)으로 토픽 결정. 활성 토픽 재진입 검사를 먼저 수행한다: 등록된 `plan` 경로가 있거나 `docs/topics/<t>/spec.md`가 있고 상태가 `plan:reviewing`·`plan:confirmed`·`plan:ready` 중 하나이면 게이트·planner(Step 2–7)를 건너뛰고 Step 8로 간다. 토픽 인수가 있으면 그 토픽을, 인수가 없으면 `current_topic`을 먼저 검사한다. 통과하지 못하면 기존 흐름(등록·스펙 파일 확인 또는 목록 선택)을 따른다
+2. **게이트: spec:confirmed 확인** — 해당 상태가 아니면 중단. 통과하면 확정 스펙이 기준 브랜치에 있어야 하므로 `topic-docs.js commit --kind=spec`으로 미커밋 스펙을 먼저 커밋·push한다(`/flow-spec` 커밋 실패나 `migrate-layout`으로 옮긴 토픽 대비)
 2.5. **의존성 분석 (JS/TS, best-effort)** — `package.json` 존재 시 `adapter-dependency-analysis` 스킬 실행
-3. **active로 이동** — `backlog/<topic>/` → `active/<topic>/`, `dev-context.json` 경로 업데이트
-4. **planner 에이전트 호출** — 스펙 + 의존성 분석 결과를 입력으로 `implementation-plan.md` 생성. planner는 `Write` 도구로 파일을 직접 저장하며, 메인 에이전트는 저장을 대행하지 않는다 (general-planning 모드 직접 호출은 Write 경로를 사용하지 않고 plan을 텍스트로 반환). planner는 자체 워크플로우 5단계(P1~P5)를 `TaskCreate`/`TaskUpdate`로 진행 표시한다 — 상세는 [planner-progress-tracking.md](../planner-progress-tracking.md)
+3. **로컬 폴더 확인** — `localDir`을 읽어 비어 있으면 `migrate-layout` 안내 후 정지하고, 아니면 `mkdir -p`로 폴더를 만든다(git-ignored라 새 clone·다른 worktree에는 없을 수 있다). 폴더 이동과 경로 필드 변경은 없다
+4. **planner 에이전트 호출** — 스펙 + 의존성 분석 결과를 입력으로 `docs/topics/<topic>/implementation-plan.md` 생성. planner는 `Write` 도구로 파일을 직접 저장하며, 메인 에이전트는 저장을 대행하지 않는다 (general-planning 모드 직접 호출은 Write 경로를 사용하지 않고 plan을 텍스트로 반환). planner는 자체 워크플로우 5단계(P1~P5)를 `TaskCreate`/`TaskUpdate`로 진행 표시한다 — 상세는 [planner-progress-tracking.md](../planner-progress-tracking.md)
 5. **플랜 승인** — 사용자에게 제시 후 수정 요청 시 planner 재호출
 6. **dev-context.json 업데이트** — `plan:ready` 전환, `plan` 경로 등록
 7. **plan-review 요청** — 상태가 `plan:reviewing`이 아니면 **새 회차**: (1) `reviewBaseline` 기록 (2) `plan:reviewing` 전환. 이미 `plan:reviewing`이고 Step 8이 보고서를 찾지 못했으면 **재개**: 둘 다 하지 않는다. 두 경우 모두 `current_topic`을 `<topic>`으로 동기화한 뒤 `config.plan.auto_review`를 확인한다. 엔진 가용성·plan 경로 검사는 `/flow-plan`이 하지 않고 `adapter-review-cli`가 맡는다:
    - **`false`(기본)**: `adapter-review-cli`의 "Manual Command"가 `config.review.engine`에 맞게 만든 명령을 안내하고 정지한다. 명령이 없는 엔진(`claude`)이면 명령 없는 안내를 출력한다
    - **`true`**: `adapter-review-cli`의 "Run Review"를 실행한다. 최대 3회 루프 — `stopped`면 어댑터가 이유(수동 명령을 포함한 실패 보고, 전환 가능한 외부 엔진 실패면 그 회차만 Claude로 바꿀지 묻는 질문, 발행 상태 미완료 안내)를 이미 출력했으므로 정지한다. `published`면 어댑터의 발행 단계가 이미 `plan:confirmed`(READY·READY WITH NOTE) 또는 `plan:ready`(NOT READY)로 전환했고 `report`·`decision`이 이 회차의 판정 출처다: READY는 Step 8로; READY WITH NOTE는 Notes 반영(사실 오류·누락 컨텍스트·구조적 결함만, 스타일 제외) 후 Step 8로; NOT READY는 Required Fixes 반영(TRUST BOUNDARY 준수) → 새 회차 시작(`reviewBaseline`·`plan:reviewing`) 후 재시도한다. 3회를 넘으면 `notice=skip`으로 "Manual Command"를 실행해 수동 명령을 안내하고 정지한다
 8. **재진입·리뷰 결과 반영** — Step 1의 활성 토픽 재진입 검사와 Step 7 자동 루프가 이 단계로 온다. `review-guard.js select --topic --kind=plan`이 돌려준 보고서 하나만 판정 출처로 쓰고(이름 뒤 `reviewBaseline`, 파일 존재, `planReview` 포인터와 일치), 이름·날짜로 최신 `plan-review-*.md`를 고르지 않는다
+9. **확정 계획 커밋** — `plan:confirmed`에 READY 계열 보고서로 도달하는 모든 경로(Step 7 자동 루프, 모든 재진입)가 이 단계를 거친다. `topic-docs.js commit --topic=<topic> --kind=plan`(커밋 메시지는 stdin)이 `implementation-plan.md`를 기준 브랜치에 커밋하고 push한다. 수동 리뷰로 `plan:confirmed`가 된 뒤에는 `/flow-plan`을 다시 실행해 이 커밋을 만든다. 실패하면 상태를 되돌리거나 rebase하지 않고 정지하며, 재실행이 남은 단계부터 이어 간다
 
 ### 재진입 상태 테이블
 
@@ -96,9 +102,10 @@ auto-review loop (최대 3회):
 
 - **게이트: spec:confirmed** — spec이 확정되지 않으면 플랜을 수립할 수 없다
 - **plan:confirmed·plan:ready 전환은 리뷰 쪽 소유** — 새 회차 계획 흐름에서 `/flow-plan`은 이를 직접 설정하지 않는다. 수동 실행은 `plan-review` 스킬이, 자동 실행은 `adapter-review-cli`의 발행 단계가 전환한다. 예외로, 발행 4단계가 끝나지 않은 채 `plan:reviewing`에 남은 토픽을 재진입할 때만 `/flow-plan`이 Step 8에서 전환을 마무리한다
-- **활성 토픽 재진입 우선** — 토픽 인수 유무와 관계없이(인수가 없으면 `current_topic` 먼저) `plan:reviewing`·`plan:confirmed`·`plan:ready` 활성 토픽은 backlog 검사 전에 Step 8로 간다. 새 backlog 토픽은 `/flow-plan <topic>`으로 시작한다
+- **활성 토픽 재진입 우선** — 토픽 인수 유무와 관계없이(인수가 없으면 `current_topic` 먼저) `plan:reviewing`·`plan:confirmed`·`plan:ready` 활성 토픽은 목록 선택 전에 Step 8로 간다. `spec:confirmed` 토픽이 여럿이면 `/flow-plan <topic>`으로 지정한다
 - **재진입은 `current_topic`을 묻지 않고 전환한다** — 재계획 경로는 리뷰 스킬이 `current_topic`으로 경로를 해석하므로 전환 확인 질문 없이 설정한다
-- **backlog→active는 원자적** — 디렉토리 이동 후 planner가 실패해도 `active/`에 유지된다. 이동은 `specReview` 포인터의 디렉토리 부분만 바꾼다
+- **폴더 이동 없음** — 스펙과 계획은 토픽 내내 추적 폴더 `docs/topics/<topic>/`에, 리뷰 보고서는 `localDir`(`docs/_local/topics/<topic>/`, git-ignored)에 있다. `/flow-plan`은 `plan` 외의 경로 필드를 바꾸지 않는다
+- **확정 계획 커밋은 `/flow-plan` 책임** — Step 9가 `plan:confirmed` 뒤 계획을 기준 브랜치에 커밋·push한다(수동 리뷰로 확정된 경우 포함). 리뷰 엔진은 커밋·push하지 않는다. `/flow-worktree start`는 이 커밋 이후에 쓴다
 - **리뷰 핸드오프는 기본 수동, 엔진은 어댑터가 선택** — `config.plan.auto_review=false`(기본)일 때 `adapter-review-cli`의 "Manual Command"가 `config.review.engine`에 맞게 만든 명령을 사용자가 직접 실행한다. `claude` 엔진은 수동 명령이 없다
 - **회차당 보고서 하나** — Step 8은 `select`가 돌려준 보고서, Step 7 자동 루프는 Run Review가 돌려준 `report`만 판정 출처로 쓴다. `reviewBaseline`은 새 회차를 열 때만 기록한다
 - **plan 경로 검증은 어댑터 책임** — 등록된 `plan`·`spec` 경로 검사는 `adapter-review-cli`가 수행하며 `/flow-plan`은 하지 않는다

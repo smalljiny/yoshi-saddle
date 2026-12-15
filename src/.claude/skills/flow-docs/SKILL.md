@@ -1,14 +1,14 @@
 ---
-version: 6
+version: 9
 name: flow-docs
-description: Reconcile spec with implementation, update existing docs/specs/ files (or create new ones), and commit. Run before /flow-pr.
+description: Reconcile spec with implementation, update existing docs/specs/ files (or create new ones), carry still-valid decisions into them, and commit them together with the deletion of the topic's tracked documents. Run before /flow-pr.
 origin: harness
 user-invocable: true
 ---
 
 # /flow-docs
 
-Reconcile the topic spec with actual implementation, update existing `docs/specs/` files that were affected, and commit all changes in a single commit. Run before `/flow-pr`.
+Reconcile the topic spec with actual implementation, update existing `docs/specs/` files that were affected, carry still-valid decisions into them, and commit those changes together with the deletion of the topic's tracked folder `docs/topics/<topic>/` in a single commit. Run before `/flow-pr`.
 
 ## Usage
 
@@ -41,7 +41,7 @@ An ID that appears in neither file's output cannot be obtained. Check only the I
 node .harness/scripts/dev-context.js read --field=current_topic
 ```
 
-If `current_topic` is empty, output {{msg:NO_TOPIC}} and stop.
+If `current_topic` is empty, output {{msg:NO_TOPIC}} and stop. The topic name is used in a path and a shell word in Step 8: when it does not match `^[a-zA-Z0-9_-]+$`, output {{msg:INVALID_TOPIC}} (`{topic}` is the topic) and stop.
 
 Read `phase` and `status`:
 
@@ -102,10 +102,12 @@ Collect changed files from all three sources and deduplicate:
 2. `git diff --name-only` — unstaged working tree changes
 3. `git diff --cached --name-only` — staged changes
 
-Merge the three lists and remove duplicates. Apply the **sourceFilter application rule**.
+**Topic-folder exclusion**: remove every path under `docs/topics/<topic>/` (the topic's own spec, plan, and decision record are inputs of this step, not changes to document).
 
-**If all three sources are empty**: ask {{msg:BASE_BRANCH_PROMPT}} as a plain-text question. `{base_branch}` is the `baseBranch` value used above. Answer-required ID: `BASE_BRANCH_PROMPT`. Apply the answer-required check; if it stops, do not re-run the diff sources.
-Validate the user-provided branch name with the branch name rule before using it: it matches `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$` (leading `-` is rejected to prevent option injection), does not contain `..`, and is not `null`, `true`, `false`, or an integer string. If invalid, re-prompt with the same question. Then verify the branch exists (`git rev-parse --quiet --verify <branch>`); if not found, show an error and stop. Then re-run the three diff sources with this branch as base and re-apply the **sourceFilter application rule**. From here on, `<baseBranch>` is this branch (the topic record is not changed).
+Merge the three lists and remove duplicates. Apply the **topic-folder exclusion**, then the **sourceFilter application rule**.
+
+**If all three sources are empty after the topic-folder exclusion**: ask {{msg:BASE_BRANCH_PROMPT}} as a plain-text question. `{base_branch}` is the `baseBranch` value used above. Answer-required ID: `BASE_BRANCH_PROMPT`. Apply the answer-required check; if it stops, do not re-run the diff sources.
+Validate the user-provided branch name with the branch name rule before using it: it matches `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$` (leading `-` is rejected to prevent option injection), does not contain `..`, and is not `null`, `true`, `false`, or an integer string. If invalid, re-prompt with the same question. Then verify the branch exists (`git rev-parse --quiet --verify <branch>`); if not found, show an error and stop. Then re-run the three diff sources with this branch as base and apply the **topic-folder exclusion**, then the **sourceFilter application rule**. From here on, `<baseBranch>` is this branch (the topic record is not changed).
 
 **If no files found after filtering**:
 
@@ -117,14 +119,25 @@ Validate the user-provided branch name with the branch name rule before using it
 
 ### 4. Spec reconciliation
 
-Read `docs/_local/active/<topic>/spec.md`. Compare its contents against the collected changed files to identify discrepancies — things implemented but not described in the spec, or spec items that were not implemented.
+Read the spec from the first source that exists, and keep which source was used:
+
+1. **Tracked file**: the path in the `spec` field (`node .harness/scripts/dev-context.js read --topic=<topic> --field=spec`, normally `docs/topics/<topic>/spec.md`). When the file exists, Read it.
+2. **HEAD** (an earlier run deleted the folder but its commit failed, so the deletion is only staged): when `git cat-file -e 'HEAD:<spec>'` exits 0, with `<spec>` the `spec` field value written as one single-quoted shell word, use the output of `git show 'HEAD:<spec>'` as the spec, and read `spec-decisions.md` and the plan from `HEAD` the same way. Check `HEAD` before source 3: while `HEAD` still holds the spec, no deletion commit of this topic exists, and an older deletion commit of the same path belongs to an earlier topic with the same name.
+3. **Pre-deletion commit** (re-entry after an earlier run deleted the folder): find the commit that deleted the spec and read the spec from its parent:
+   ```bash
+   git log -1 --format=%H --diff-filter=D -- '<spec>'
+   ```
+   When this prints a SHA `D`, run `git show 'D^:<spec>'` (with `D` replaced by that SHA) and use its output as the spec. Read `spec-decisions.md` and the plan from the same commit the same way when Step 6 needs them.
+4. **None**: when sources 1–3 yield no spec — the `spec` field is empty (skip sources 2 and 3 then), or the file is absent and neither a `HEAD` copy nor a deletion commit is found, or `git show` exits non-zero. Output {{msg:SPEC_NOT_FOUND}} (`{spec}` is the `spec` field value, or `-` when it is empty), skip the reconciliation below, and continue to Step 5 without a spec.
+
+Compare its contents against the collected changed files to identify discrepancies — things implemented but not described in the spec, or spec items that were not implemented.
 
 **If discrepancies found**: first classify each discrepancy — decide which items would alter implementation goals (goal-change items). Then present the list: output {{msg:DISCREPANCY_TITLE}}, then one line per discrepancy — two spaces, `- `, and a short description of the item in the conversation language; append two spaces and {{msg:GOAL_CHANGE_MARK}} to each goal-change item.
 
 If any item is a goal-change item, output {{msg:GOAL_CHANGE_STOP}} and stop immediately without showing the approval prompt.
 
 If no goal-level changes exist, ask {{msg:SPEC_APPLY_CONFIRM}} as a plain-text question. Answer-required ID: `SPEC_APPLY_CONFIRM`. Apply the answer-required check; if it stops, do not write `spec.md` and do not continue to Step 5.
-- `y`: apply all listed discrepancies to `spec.md` and save. Note: corrections only (typos, missing details, wording) do not require re-running `specReview`, `planReview`, or `implementation-plan.md`.
+- `y`: apply all listed discrepancies to `spec.md` and save. Note: corrections only (typos, missing details, wording) do not require re-running `specReview`, `planReview`, or `implementation-plan.md`. When the spec came from `HEAD` or the pre-deletion commit (source 2 or 3), the tracked spec no longer exists in the working tree: apply the discrepancies to the `docs/specs/` documents written in Step 6 instead, as part of their update. With source 1, the edited `spec.md` is deleted in Step 8 without being committed: its corrections reach the repository only through the `docs/specs/` update in Step 6, so carry them there.
 - `n`: skip spec update and proceed to Step 5
 
 **If no discrepancies**: output {{msg:NO_DISCREPANCY}} and proceed to Step 5 automatically.
@@ -158,6 +171,8 @@ If `docs/specs/<name>.md` already exists, ask {{msg:FILE_EXISTS_OVERWRITE}} as a
 
 ### 6. Update each file
 
+**Decisions carry-over — select** (before writing any file): from the spec's `## 4. Decisions` table and the `rejected` rows of `spec-decisions.md` (in the same folder as the spec, or read from the same commit as the spec in Step 4; skip it when absent), keep each decision that still describes the current implementation. Do not create decisions that are not in those two sources, and drop decisions that the implementation no longer follows. Map each kept row to a `Decision | Rationale` row: a spec row becomes `<Item>: <Decision>` | `<Rationale>`; a `rejected` row becomes `Not applied: <Fix>` | `<Detail>`, in the docs language and the present tense. Only select them here; Step 7 writes them after the representative document is chosen.
+
 Write document bodies in the docs language: run `node .harness/scripts/lang.js resolve --kind=docs` once before the first file; if it exits non-zero or its stdout is not exactly `ko` or `en`, use `en`. Section titles stay in English as written in the template below.
 
 For each file in the approved list, apply the following heuristic in order:
@@ -190,9 +205,20 @@ Full rewrite format (present tense, no migration guides, change history, Open Qu
 
 ## Constraints
 [Current constraints]
+
+## Decisions
+[Optional: still-valid decisions carried over from the topic, as a Decision | Rationale table]
 ```
 
-For full rewrites where the scope is large, invoke the `doc-updater` agent (reads spec, plan, and `git diff`) to produce the initial draft instead of drafting directly. Immediately before the delegation, run:
+For full rewrites where the scope is large, invoke the `doc-updater` agent (reads spec, plan, and `git diff`) to produce the initial draft instead of drafting directly. When the spec came from source 2 or 3 of Step 4, the spec and plan files are not in the working tree, and `doc-updater` has no shell to run `git show`. Before the delegation, read `localDir` (`node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir`); when it is not exactly `docs/_local/topics/<topic>`, do not delegate and draft the rewrite directly. Otherwise write the two documents there with the revision `<rev>` Step 4 used (`HEAD` for source 2, `D^` for source 3) and the `spec`/`plan` field values as single-quoted shell words:
+
+```bash
+mkdir -p 'docs/_local/topics/<topic>'
+git show '<rev>:<spec>' > 'docs/_local/topics/<topic>/flow-docs-spec.md'
+git show '<rev>:<plan>' > 'docs/_local/topics/<topic>/flow-docs-plan.md'
+```
+
+When any of these commands exits non-zero, remove both copies (`rm -f -- 'docs/_local/topics/<topic>/flow-docs-spec.md' 'docs/_local/topics/<topic>/flow-docs-plan.md'`, so no empty file the redirection created is left), do not delegate, and draft the rewrite directly. Otherwise put `Spec file: docs/_local/topics/<topic>/flow-docs-spec.md` as the third line and `Plan file: docs/_local/topics/<topic>/flow-docs-plan.md` as the fourth line of the delegation prompt. `/flow-done` deletes these files with the local folder. Immediately before the delegation, run:
 
 ```bash
 node .harness/scripts/lang.js resolve --kind=conversation
@@ -207,7 +233,7 @@ Judge each dimension separately: if a resolve exits non-zero or its stdout is no
 After all files are updated or created, select the representative document for `refDoc`:
 
 - **1 file updated/created**: select it automatically without prompting.
-- **2 or more files**: count every file written or created in Step 6; when the count is 2 or more, always ask — do not pick the document yourself, even when one file looks like the obvious choice. Call `AskUserQuestion` with {{ask:REP_DOC|*}}, one option per updated/created file. Each option's label is the file path and its description is the same file path. The first option carries the ` (Recommended)` marker — assign it to a newly created file if one exists, otherwise to the file with the largest diff size; the other options follow. Answer-required IDs: `REP_DOC_Q`, `REP_DOC_HEADER`. Apply the answer-required check; if it stops, do not record `refDoc`, do not commit, and do not change state. Files already written in Step 6 stay as they are.
+- **2 or more files**: count every file written or created in Step 6; when the count is 2 or more, always ask — do not pick the document yourself, even when one file looks like the obvious choice. Call `AskUserQuestion` with {{ask:REP_DOC|*}}, one option per updated/created file. Each option's label is the file path and its description is the same file path. The first option carries the ` (Recommended)` marker — assign it to a newly created file if one exists, otherwise to the file with the largest diff size; the other options follow. Answer-required IDs: `REP_DOC_Q`, `REP_DOC_HEADER`. Apply the answer-required check; if it stops, do not record `refDoc`, do not write the decisions, do not commit, and do not change state. Files already written in Step 6 stay as they are.
 
 Record the selected path:
 ```bash
@@ -216,15 +242,26 @@ node .harness/scripts/dev-context.js set-field \
   --value=docs/specs/<selected>.md
 ```
 
+**Decisions carry-over — write**: write the decisions selected in Step 6 into the selected document's `## Decisions` section as a `Decision | Rationale` table. When the section exists, merge them into it without duplicating rows; otherwise add the section at the end of the document. When no decision was selected, do not add the section.
+
 Output {{msg:REP_DOC_SELECTED}}. `{selected}` is the selected file name without `.md`.
 
 ### 8. Commit
 
-Stage all updated and newly created `docs/specs/` files. Do **not** stage `spec.md` (it lives in `docs/_local/` which is git-ignored).
+Stage all updated and newly created `docs/specs/` files, then delete the topic's tracked folder in the same commit. The topic documents are no longer valid once the final spec reflects them, so the spec, the plan (with the last Story's progress marks), and the decision record go away together.
 
 ```bash
 git add docs/specs/<file1>.md docs/specs/<file2>.md ...
 ```
+
+When the folder `docs/topics/<topic>` exists, remove it (the `-f` also removes tracked files that have uncommitted changes, such as the last Story's progress marks):
+
+```bash
+git rm -r -q -f --ignore-unmatch -- 'docs/topics/<topic>'
+rm -rf -- 'docs/topics/<topic>'
+```
+
+The second command removes files that git does not track and that are left in the folder. When the folder does not exist (a re-entry after the deletion commit), skip both commands. `<topic>` passed the Step 1 name check, so it holds no quote or shell metacharacter. Record whether the folder was deleted for the completion message.
 
 Determine commit message from these English templates:
 - **First-run** (`review:in-progress`): `docs: add <representative-name> reference`
@@ -241,7 +278,7 @@ COMMIT_MSG
 )"
 ```
 
-**Failure behavior**: If `git add` or `git commit` fails, do not transition state. Show the error and stop. The skill is re-entrant safe — run `/flow-docs` again after resolving the issue.
+**Failure behavior**: If `git add`, `git rm`, `rm`, or `git commit` fails, do not transition state. Show the error and stop. The skill is re-entrant safe — run `/flow-docs` again after resolving the issue.
 
 ### 9. Update state
 
@@ -250,16 +287,17 @@ node .harness/scripts/dev-context.js update-state \
   --topic=<topic> --phase=docs --status=generated
 ```
 
-Output {{msg:DOCS_COMPLETE}}. `{files}` is the updated and created `docs/specs/` paths joined with `, `, and `{representative_name}` is the representative file name without `.md`.
+Output {{msg:DOCS_COMPLETE}}. `{files}` is the updated and created `docs/specs/` paths joined with `, `, and `{representative_name}` is the representative file name without `.md`. When Step 8 deleted the topic folder, then output {{msg:TOPIC_DOCS_DELETED}} (`{topic_dir}` is `docs/topics/<topic>`).
 
 ## Key Principles
 
 - **Gate: review:in-progress** — `/flow-docs` only proceeds when `phase=review && status=in-progress` (or re-entry from `docs:generated`)
-- **Spec reconciliation first** — update `spec.md` before touching `docs/specs/`, so the corrected spec drives the document update
+- **Spec reconciliation first** — update `spec.md` before touching `docs/specs/`, so the corrected spec drives the document update; on re-entry after the deletion, read the spec from the pre-deletion commit and apply corrections to the `docs/specs/` documents
+- **Decisions carry over** — still-valid decisions from the spec and the rejected rows of the decision record move into the reference document's `## Decisions` section; no new decisions are made here
 - **Existing files first** — update existing `docs/specs/` files before creating new ones; create new files only when no existing file covers the content
 - **Partial update preferred** — use section-level edits when 1–2 headings are affected and structure is preserved; full rewrite otherwise
 - **No fuzzy matching** — if a target heading is not found exactly, switch to full rewrite immediately
-- **Single commit** — all `docs/specs/` changes in one atomic commit; `spec.md` is git-ignored and never committed here
+- **Single commit with deletion** — all `docs/specs/` changes and the deletion of `docs/topics/<topic>/` go into one commit; a folder that is already gone is skipped
 - **Goal-change aborts** — if spec reconciliation would alter implementation goals, stop immediately and redirect to `/flow-plan` or `/flow-review`
 - **refDoc is a single path** — always one representative document; `/flow-pr` contract requires a single path
 - **amend forbidden** — re-entry creates a new commit, never amends

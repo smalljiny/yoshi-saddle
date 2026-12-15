@@ -16,22 +16,10 @@ Workflow order:
   /flow-review → /flow-verify → /flow-docs → /flow-pr → /flow-done
 ```
 
-## ARCHIVED
-
-```text
-Archive: docs/_local/done/{topic}/
-```
-
 ## DONE_TITLE
 
 ```text
 Done: {topic}
-```
-
-## DONE_ARCHIVE
-
-```text
-  Archive:       docs/_local/done/{topic}/
 ```
 
 ## DONE_CURRENT
@@ -58,4 +46,35 @@ none
 ```text
   All topics are complete.
   To start new work: /flow-spec <topic>
+```
+
+## LOCAL_DIR_REMOVED
+
+```text
+Removed the local topic folder: {local_dir}/
+```
+
+## LOCAL_DIR_ABSENT
+
+```text
+The local topic folder is already gone: {local_dir}/
+```
+
+## LOCAL_DIR_UNEXPECTED
+
+```text
+The topic's local folder (localDir) is {local_dir}, not {expected}, so nothing was deleted and the topic was not removed.
+If the topic still uses the old folder layout, move it with node .harness/scripts/dev-context.js migrate-layout, then run /flow-done again.
+```
+
+## TRACKED_DIR_LEFT
+
+```text
+Warning: the tracked topic folder {tracked_dir}/ is still there. /flow-done does not delete it; remove it in a commit after checking it.
+```
+
+## DONE_LOCAL_DIR
+
+```text
+  Local folder:  {local_dir}/
 ```

@@ -23,6 +23,16 @@
 #   (E2) --base 가 - 로 시작                         → 종료 코드 2, worktree 디렉토리 없음
 #   (E3) config.git.baseBranch 에 공백·따옴표         → 종료 코드 2, invalid baseBranch in config,
 #                                                    worktree 디렉토리 없음
+# 토픽 문서(docs/topics/<topic>/ 의 스펙·계획·결정 기록)와 로컬 폴더(docs/_local/topics/<topic>/):
+#   (p1) 세 문서가 base 에 커밋됨  → 종료 코드 0, worktree 에 docs/topics/<topic>/ 체크아웃, 로컬 폴더 복사,
+#                                     docs/_local/{backlog,active,done} 없음
+#   (p2) 계획이 base 에 없음       → 종료 코드 3, stderr 에 계획 경로, worktree 없음, 토픽 baseBranch 미기록
+#   (p3) 커밋 뒤 hub 에서 계획 수정 → 종료 코드 3, worktree 없음
+#   (p4) p1 뒤 hub 계획 수정 + 재실행 → 종료 코드 0 (worktree 가 있으면 커밋 확인을 하지 않음)
+#   (p5) hub 에 로컬 폴더 없음      → 종료 코드 0, worktree 에 빈 docs/_local/topics/ 만 생김
+#   (p7) 계획 필드가 빈 값          → 종료 코드 3, field-not-set, worktree 없음
+#   (p8) 커밋 확인 스크립트 없음    → 종료 코드 3, 실행 실패 안내, worktree 없음
+#   (p6) p1 의 격리 확인이 대상 토픽, worktree git status clean
 # 하네스 원본 저장소 형태(src/·scripts/ 커밋, 루트 하네스는 self-sync, config.git.baseBranch=integ,
 # main current_topic=other). 이 저장소 밖(배포 대상)에서 실행하면 SKIP 한다:
 #   (A)  최초 프로비저닝                 → 네 항목 실파일·base 의 src/ 내용, main 불변, 공용 exclude 불변,
@@ -84,7 +94,12 @@ write_dev_context() {
     const [file, topic, current, base] = process.argv.slice(1)
     const ctx = {
       current_topic: current,
-      topics: { [topic]: { phase: "plan", status: "confirmed", spec: `docs/_local/active/${topic}/spec.md` } },
+      topics: { [topic]: {
+        phase: "plan", status: "confirmed",
+        spec: `docs/topics/${topic}/spec.md`,
+        plan: `docs/topics/${topic}/implementation-plan.md`,
+        localDir: `docs/_local/topics/${topic}`,
+      } },
       config: {},
     }
     if (base !== "-") ctx.config.git = { baseBranch: base }
@@ -92,21 +107,37 @@ write_dev_context() {
   ' "$file" "$TOPIC" "$current" "$base"
 }
 
-# make_deployed_fixture <dir> <baseBranch|-> <current_topic>
-# 배포 대상 형태: .claude·.harness·docs/_local 은 git 무시, 추적 파일은 README 하나.
+# write_topic_docs <dir> — 추적 토픽 폴더의 세 문서(스펙·계획·결정 기록)를 만든다(커밋하지 않음).
+write_topic_docs() {
+  mkdir -p "$1/docs/topics/$TOPIC"
+  printf '# spec\n' > "$1/docs/topics/$TOPIC/spec.md"
+  printf '# plan\n' > "$1/docs/topics/$TOPIC/implementation-plan.md"
+  printf '# Spec Decisions\n' > "$1/docs/topics/$TOPIC/spec-decisions.md"
+}
+
+# write_local_dir <dir> — hub 의 로컬 토픽 폴더(리뷰 보고서)를 만든다.
+write_local_dir() {
+  mkdir -p "$1/docs/_local/topics/$TOPIC"
+  printf '# review\n' > "$1/docs/_local/topics/$TOPIC/spec-review-260101000000.md"
+}
+
+# make_deployed_fixture <dir> <baseBranch|-> <current_topic> [docs]
+# 배포 대상 형태: .claude·.harness·docs/_local 은 git 무시, 추적 파일은 README 와 토픽 문서.
+# docs: all(기본, 세 문서 커밋) | no-plan(계획은 작업 트리에만) — 로컬 폴더는 항상 만든다.
 make_deployed_fixture() {
-  local dir="$1" base="$2" current="$3"
+  local dir="$1" base="$2" current="$3" docs="${4:-all}"
   init_repo "$dir"
   printf '.claude/\n.harness/\ndocs/_local/\n' > "$dir/.gitignore"
   printf '# fixture\n' > "$dir/README.md"
-  git -C "$dir" add .gitignore README.md
+  write_topic_docs "$dir"
+  git -C "$dir" add .gitignore README.md "docs/topics/$TOPIC/spec.md" "docs/topics/$TOPIC/spec-decisions.md"
+  if [ "$docs" = all ]; then git -C "$dir" add "docs/topics/$TOPIC/implementation-plan.md"; fi
   git_q -C "$dir" commit -q -m init
   mkdir -p "$dir/.claude" "$dir/.harness"
   printf '{}\n' > "$dir/.claude/settings.json"
   cp -R "$HARNESS_ROOT/.harness/scripts" "$dir/.harness/scripts"
   write_dev_context "$dir/docs/_local/dev-context.json" "$current" "$base"
-  mkdir -p "$dir/docs/_local/active/$TOPIC"
-  printf '# spec\n' > "$dir/docs/_local/active/$TOPIC/spec.md"
+  write_local_dir "$dir"
 }
 
 # run_prov <outdir> <topic> <main> [args...] — stdout·stderr·종료 코드를 따로 저장한다.
@@ -146,6 +177,7 @@ WT="$(wt_of "$FIX" "$TOPIC")"
 check "C exit code 0" rc_is "$WORK/c/out" 0
 check "C base=integ" stdout_has "$WORK/c/out" "[wf-worktree-context] base=integ branch="
 link_to() { [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]; }
+same_file_c() { cmp -s "$1" "$2"; }
 real_dir() { [ -d "$1" ] && [ ! -L "$1" ]; }
 check "C .claude is a symlink to main" link_to "$WT/.claude" "$FIX/.claude"
 check "C .harness is a real directory" real_dir "$WT/.harness"
@@ -154,6 +186,21 @@ check "C main current_topic unchanged" main_topic_is "$FIX" other
 check "C main topic baseBranch pinned to integ" topic_base_is "$FIX/docs/_local/dev-context.json" integ
 check "C worktree state copy has baseBranch integ" topic_base_is "$WT/docs/_local/dev-context.json" integ
 
+# --- (p1) 세 문서가 base 에 커밋됨 → 체크아웃으로 받고 로컬 폴더만 복사 ---
+check "p1 topic docs checked out" test -f "$WT/docs/topics/$TOPIC/spec.md" -a -f "$WT/docs/topics/$TOPIC/implementation-plan.md" -a -f "$WT/docs/topics/$TOPIC/spec-decisions.md"
+check "p1 local topic folder copied" same_file_c "$FIX/docs/_local/topics/$TOPIC/spec-review-260101000000.md" "$WT/docs/_local/topics/$TOPIC/spec-review-260101000000.md"
+WT_LOCAL="$WT/docs/_local"
+check "p1 no old stage folders" test ! -e "$WT_LOCAL/backlog" -a ! -e "$WT_LOCAL/active" -a ! -e "$WT_LOCAL/done"
+# --- (p6) 격리 확인·status clean ---
+check "p6 isolation probe is the target topic" probe_is "$WORK/c/out" "$TOPIC"
+check "p6 worktree status clean" test -z "$(git -C "$WT" status --porcelain)"
+
+# --- (p4) worktree 가 있으면 커밋 확인 없이 재프로비저닝 (멱등) ---
+printf 'hub edit\n' >> "$FIX/docs/topics/$TOPIC/implementation-plan.md"
+run_prov "$WORK/p4/out" "$TOPIC" "$FIX"
+check "p4 exit code 0 with uncommitted hub plan" rc_is "$WORK/p4/out" 0
+git -C "$FIX" checkout -q -- "docs/topics/$TOPIC/implementation-plan.md"
+
 # --- (C2) C 뒤 worktree .harness 를 main 링크로 바꿔 재실행 (blocker-2 회귀 재현) ---
 # 격리 확인은 상태 파일을 지정하지 않으므로 링크를 거친 스크립트 위치가 main 상태 파일을 읽어야 한다.
 rm -rf "$WT/.harness"
@@ -161,6 +208,60 @@ ln -s "$FIX/.harness" "$WT/.harness"
 run_prov "$WORK/c2/out" "$TOPIC" "$FIX"
 check "C2 exit code 0" rc_is "$WORK/c2/out" 0
 check "C2 isolation probe exposes main state through the .harness link" probe_is "$WORK/c2/out" other
+
+# --- (p2) 계획이 base 에 커밋되지 않음 → worktree 를 만들지 않고 정지 ---
+FIX="$WORK/p2c/repo"
+make_deployed_fixture "$FIX" integ other no-plan
+git -C "$FIX" branch integ
+run_prov "$WORK/p2c/out" "$TOPIC" "$FIX"
+check "p2 exit code 3" rc_is "$WORK/p2c/out" 3
+check "p2 stderr names the plan path" stderr_has "$WORK/p2c/out" "docs/topics/$TOPIC/implementation-plan.md"
+check "p2 no worktree directory" test ! -e "$(wt_of "$FIX" "$TOPIC")"
+check "p2 main topic baseBranch not recorded" topic_base_is "$FIX/docs/_local/dev-context.json" -
+
+# --- (p3) 커밋 뒤 hub 에서 계획 수정 → 정지 ---
+FIX="$WORK/p3/repo"
+make_deployed_fixture "$FIX" integ other
+git -C "$FIX" branch integ
+printf 'hub edit\n' >> "$FIX/docs/topics/$TOPIC/implementation-plan.md"
+run_prov "$WORK/p3/out" "$TOPIC" "$FIX"
+check "p3 exit code 3" rc_is "$WORK/p3/out" 3
+check "p3 stderr has not-committed" stderr_has "$WORK/p3/out" "not-committed"
+check "p3 no worktree directory" test ! -e "$(wt_of "$FIX" "$TOPIC")"
+check "p3 main topic baseBranch not recorded" topic_base_is "$FIX/docs/_local/dev-context.json" -
+
+# --- (p7) 계획 필드가 비어 있음 → field-not-set 으로 정지 ---
+FIX="$WORK/p7/repo"
+make_deployed_fixture "$FIX" integ other
+git -C "$FIX" branch integ
+node -e '
+  const fs = require("fs"); const [f, t] = process.argv.slice(1)
+  const c = JSON.parse(fs.readFileSync(f, "utf8")); c.topics[t].plan = ""
+  fs.writeFileSync(f, JSON.stringify(c, null, 2) + "\n")
+' "$FIX/docs/_local/dev-context.json" "$TOPIC"
+run_prov "$WORK/p7/out" "$TOPIC" "$FIX"
+check "p7 exit code 3" rc_is "$WORK/p7/out" 3
+check "p7 stderr has field-not-set" stderr_has "$WORK/p7/out" "field-not-set"
+check "p7 no worktree directory" test ! -e "$(wt_of "$FIX" "$TOPIC")"
+
+# --- (p8) 커밋 확인 스크립트가 실행되지 못함 → 실행 실패 안내로 정지 ---
+FIX="$WORK/p8/repo"
+make_deployed_fixture "$FIX" integ other
+git -C "$FIX" branch integ
+rm -f "$FIX/.harness/scripts/topic-docs.js"
+run_prov "$WORK/p8/out" "$TOPIC" "$FIX"
+check "p8 exit code 3" rc_is "$WORK/p8/out" 3
+check "p8 stderr says check failed to run" stderr_has "$WORK/p8/out" "topic-docs check failed to run"
+check "p8 no worktree directory" test ! -e "$(wt_of "$FIX" "$TOPIC")"
+
+# --- (p5) hub 에 로컬 폴더 없음 → 빈 docs/_local/topics/ 만 만들고 성공 ---
+FIX="$WORK/p5/repo"
+make_deployed_fixture "$FIX" integ other
+git -C "$FIX" branch integ
+rm -rf "$FIX/docs/_local/topics"
+run_prov "$WORK/p5/out" "$TOPIC" "$FIX"
+check "p5 exit code 0" rc_is "$WORK/p5/out" 0
+check "p5 empty local topics folder" test -d "$(wt_of "$FIX" "$TOPIC")/docs/_local/topics" -a ! -e "$(wt_of "$FIX" "$TOPIC")/docs/_local/topics/$TOPIC"
 
 # --- (D) config.git.baseBranch 없음 → 기본값 없이 정지 ---
 # develop 브랜치가 있어도 develop 으로 떨어지지 않아야 한다.
@@ -270,14 +371,14 @@ make_source_template() {
   init_repo "$dir"
   git -C "$REPO_ROOT" archive HEAD -- src scripts .gitignore | tar -x -C "$dir"
   cp "$dir/src/CLAUDE.md" "$dir/CLAUDE.md"
+  write_topic_docs "$dir"
   git -C "$dir" add -A
   git -C "$dir" add -f src/AGENTS.md
   git_q -C "$dir" commit -q -m init
   git -C "$dir" branch integ
   ( cd "$dir" && bash scripts/deploy-harness.sh --no-backup >/dev/null 2>&1 ) || return 1
   write_dev_context "$dir/docs/_local/dev-context.json" other integ
-  mkdir -p "$dir/docs/_local/active/$TOPIC"
-  printf '# spec\n' > "$dir/docs/_local/active/$TOPIC/spec.md"
+  write_local_dir "$dir"
   printf '{"permissions":{"allow":["main-local-marker"]}}\n' > "$dir/.claude/settings.local.json"
   printf '%s\n' "$MARK_LINE" >> "$dir/$MARK_FILE"
 }

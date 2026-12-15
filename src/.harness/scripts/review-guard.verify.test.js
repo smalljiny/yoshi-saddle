@@ -11,7 +11,7 @@ import { gitMetaSnapshot, gitMetaReasons } from './review-guard-git.js'
 import {
   makeGitRepo, makeHome, removeRepo, topicData, writeContext, touch, buildReport, readJson, git,
   makeWorktree, markerScript, evilGitDir, armFilter, plantSubmodule,
-  TOPIC, TOPIC_DIR, SPEC_PATH, CONTEXT_PATH,
+  TOPIC, TOPIC_DIR, SPEC_PATH, PLAN_PATH, CONTEXT_PATH,
 } from './review-guard-fixture.js'
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'review-guard.js')
@@ -449,9 +449,9 @@ describe('verify (--kind=spec)', () => {
   test('spec-review의 읽기 전용 입력은 spec만: plan 수정은 입력 변경이 아니다', () => {
     const snap = callMain(root, home, ['snapshot', `--topic=${TOPIC}`, '--kind=spec']).out
     touch(root, snap.pendingPath, buildReport('spec'))
-    touch(root, `${TOPIC_DIR}/implementation-plan.md`, '# plan edited\n')
+    touch(root, PLAN_PATH, '# plan edited\n')
     const out = run(snap)
-    assert.equal(out.class, 'tamper', 'plan은 리뷰 디렉토리 파일이라 기존 파일 변경으로 잡힌다')
+    assert.equal(out.class, 'tamper', 'plan은 커밋된 추적 파일이라 작업 트리 변경으로 잡힌다')
     assert.ok(!out.reasons.some(r => r.startsWith('read-only input changed')))
   })
 })

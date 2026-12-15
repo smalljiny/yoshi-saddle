@@ -127,7 +127,7 @@ function writeContext(root, context) {
 const TOPIC_CONTEXT = {
   current_topic: 't1',
   topics: {
-    t1: { phase: 'impl', currentStory: 'Story 3', plan: 'docs/_local/active/t1/implementation-plan.md' },
+    t1: { phase: 'impl', currentStory: 'Story 3', plan: 'docs/topics/t1/implementation-plan.md' },
   },
   config: {},
 }
@@ -136,7 +136,7 @@ const EXPECTED_LINES = [
   '[Context restore] Topic: t1 | phase: impl',
   '[Context restore] Next Story: Story 3',
   '  → Continue with /flow-impl.',
-  '[Context restore] Plan file: docs/_local/active/t1/implementation-plan.md',
+  '[Context restore] Plan file: docs/topics/t1/implementation-plan.md',
 ]
 
 describe('session-start 루트 결정', () => {

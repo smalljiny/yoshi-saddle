@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // story-check.js — Story 완료 보고서 대조 CLI (계약: .harness/contracts/completion-report.md)
 // 사용법: node .harness/scripts/story-check.js <subcommand> --story=S<N> --topic-dir=<dir> [--plan=<plan>]
+//         [--tracked-dir=docs/topics/<topic>]
+// --tracked-dir(추적 토픽 폴더)는 snapshot이 기준선에 기록하고, 이후 대조·커밋 확인에서 그 아래 경로를 뺀다.
 // 저장소 루트 = 실행 cwd(최상위가 아니면 실패). 출력은 stdout 한 줄 JSON이다. 판정 결과의 ok:false는
 // 종료 코드 0이고, 인자 오류·기록 누락 같은 실행 실패는 {"ok":false,"error":...}와 종료 코드 1이며
 // stderr에 사용법을 쓴다.
@@ -11,12 +13,12 @@ import {
   CheckError, RECORD_KINDS, parseArgs, requireString, validateStoryId, validateRelPath,
   currentChanges, changeProblems, loadPlanStory, readJsonFile, readRecord, writeRecord,
   reportsDir, recordPath, isPlainObject, own, newAttemptId, workingState, assertRepoRoot, runGit, splitZ, DELETED,
-  isSafeCommand,
+  isSafeCommand, isUnderAny,
 } from './story-check-lib.js'
 
 const USAGE = [
   'usage: node .harness/scripts/story-check.js <subcommand> --story=S<N> --topic-dir=<dir> [--plan=<plan>]',
-  'subcommands: snapshot | verify --plan=<plan> | finalize | record-retest (stdin: runs)',
+  'subcommands: snapshot [--tracked-dir=docs/topics/<topic>] | verify --plan=<plan> | finalize | record-retest (stdin: runs)',
   '             record-criteria --plan=<plan> (stdin: criteria) | precommit | postcommit',
 ].join('\n')
 
@@ -26,6 +28,51 @@ function storyArgs(args) {
     storyId: validateStoryId(requireString(args, 'story')),
     topicDir: validateRelPath(requireString(args, 'topic-dir'), 'topic-dir'),
   }
+}
+
+// --tracked-dir 인자(선택). 없으면 undefined. 끝의 /는 지워 docs/topics/x/와 docs/topics/x를 같은 값으로 기록·비교한다
+// (남기면 경로 접두 비교가 아무것도 빼지 못한다). ./처럼 지운 뒤 저장소 루트가 되는 값은 validateRelPath가 거부한다
+const stripTrailingSlash = value => value.replace(/[/\\]+$/, '')
+// 추적 토픽 폴더 형식. 이 밖의 폴더(src 등)를 받으면 그 아래 변경이 Story 대조·커밋 확인에서 빠진다
+const TRACKED_DIR_PATTERN = /^docs\/topics\/[A-Za-z0-9_-]+$/
+const isTrackedTopicDir = value => TRACKED_DIR_PATTERN.test(value)
+function trackedDirArg(args) {
+  if (!Object.hasOwn(args, 'tracked-dir')) return undefined
+  const raw = requireString(args, 'tracked-dir')
+  const dir = stripTrailingSlash(validateRelPath(stripTrailingSlash(raw) || raw, 'tracked-dir'))
+  if (!isTrackedTopicDir(dir)) throw new CheckError(`--tracked-dir must be docs/topics/<topic>: ${raw}`)
+  return dir
+}
+
+// 기록의 trackedDir(문자열 또는 null). 필드가 없으면(이전 형식 기록) null이고, 그 밖의 값이면 undefined(형식 오류)
+function recordedTrackedDir(record) {
+  const value = own(record, 'trackedDir')
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string' || value === '') return undefined
+  try {
+    return validateRelPath(value, 'tracked-dir') === value && isTrackedTopicDir(value) ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// 이후 서브커맨드의 --tracked-dir는 기록 값과 같아야 한다(다른 폴더를 빼면 대조가 달라진다). 반환: 기록 값
+function matchTrackedDir(args, recorded, source) {
+  const given = trackedDirArg(args)
+  if (given !== undefined && given !== recorded) {
+    throw new CheckError(`--tracked-dir=${given} does not match ${source} (${recorded ?? 'none'})`)
+  }
+  return recorded
+}
+
+// 작업 트리 대조에서 뺄 디렉토리: 스크립트 기록 폴더와 추적 토픽 폴더
+const excludedDirs = (topicDir, trackedDir) => [reportsDir(topicDir), ...(trackedDir === null ? [] : [trackedDir])]
+
+// 기준선을 읽고 --tracked-dir를 맞춰 본다. 반환: { baseline, exclude }
+function loadScope(root, args, topicDir, storyId) {
+  const baseline = loadBaseline(root, topicDir, storyId)
+  const trackedDir = matchTrackedDir(args, baseline.trackedDir, recordPath(topicDir, storyId, 'baseline'))
+  return { baseline, exclude: excludedDirs(topicDir, trackedDir) }
 }
 
 // ---------- snapshot ----------
@@ -56,24 +103,27 @@ function freeDir(parent, name) {
 
 function snapshot({ root, args, now }) {
   const { storyId, topicDir } = storyArgs(args)
+  const trackedDir = trackedDirArg(args) ?? null
   rotatePrevious(root, topicDir, storyId)
   const attempt = newAttemptId(now())
-  const files = workingState(root, [], reportsDir(topicDir))
-  writeRecord(root, topicDir, storyId, 'baseline', { schema: 1, story: storyId, attempt, files })
+  const files = workingState(root, [], excludedDirs(topicDir, trackedDir))
+  writeRecord(root, topicDir, storyId, 'baseline', { schema: 1, story: storyId, attempt, trackedDir, files })
   return { ok: true, attempt }
 }
 
 // ---------- verify ----------
 
-// 기준선을 읽고 형식을 확인한다(깨졌으면 기존 변경이 Story 변경처럼 보이므로 실행 실패)
+// 기준선을 읽고 형식을 확인한다(깨졌으면 기존 변경이 Story 변경처럼 보이므로 실행 실패).
+// 반환 값의 trackedDir은 문자열 또는 null이다
 export function loadBaseline(root, topicDir, storyId) {
   const baseline = readRecord(root, topicDir, storyId, 'baseline')
   const filesOk = isPlainObject(baseline.files) && Object.values(baseline.files)
     .every(f => isPlainObject(f) && typeof f.xy === 'string' && typeof f.hash === 'string')
-  if (baseline.story !== storyId || typeof baseline.attempt !== 'string' || !filesOk) {
+  const trackedDir = recordedTrackedDir(baseline)
+  if (baseline.story !== storyId || typeof baseline.attempt !== 'string' || !filesOk || trackedDir === undefined) {
     throw new CheckError(`${recordPath(topicDir, storyId, 'baseline')} is malformed; run snapshot again`)
   }
-  return baseline
+  return { ...baseline, trackedDir }
 }
 
 const REPORT_FIELDS = ['schema', 'story', 'attempt', 'result', 'tasks', 'changedFiles', 'testRuns', 'failureReason']
@@ -152,10 +202,10 @@ function testRunProblems(report, type) {
 function verify({ root, args }) {
   const { storyId, topicDir } = storyArgs(args)
   const plan = loadPlanStory(root, validateRelPath(requireString(args, 'plan'), 'plan'), storyId)
-  const baseline = loadBaseline(root, topicDir, storyId)
+  const { baseline, exclude } = loadScope(root, args, topicDir, storyId)
   const baseFiles = baseline.files
   const read = readJsonFile(join(root, recordPath(topicDir, storyId)))
-  const changed = currentChanges(root, baseFiles, reportsDir(topicDir))
+  const changed = currentChanges(root, baseFiles, exclude)
 
   const problems = []
   let report = null
@@ -223,9 +273,9 @@ function retestCommandProblems(root, topicDir, storyId) {
 // 검증 이후 리뷰가 바꾼 것까지 포함한 순변경을 커밋 대상(finalFiles)으로 확정한다
 function finalize({ root, args }) {
   const { storyId, topicDir } = storyArgs(args)
-  const baseline = loadBaseline(root, topicDir, storyId)
+  const { baseline, exclude } = loadScope(root, args, topicDir, storyId)
   const verified = loadVerified(root, topicDir, storyId, baseline)
-  const changed = currentChanges(root, baseline.files, reportsDir(topicDir))
+  const changed = currentChanges(root, baseline.files, exclude)
   const finalFiles = Object.keys(changed)
   const retestNeeded = !sameHashes(changed, verified.files)
   const problems = [
@@ -266,10 +316,10 @@ const isCriterion = c => isPlainObject(c) && typeof c.text === 'string' && typeo
 function recordRetest({ root, args, readStdin }) {
   const { storyId, topicDir } = storyArgs(args)
   const runs = readStdinArray(readStdin, isRun, '{command, exitCode, summary}')
-  const baseline = loadBaseline(root, topicDir, storyId)
+  const { baseline, exclude } = loadScope(root, args, topicDir, storyId)
   const final = loadFinal(root, topicDir, storyId, baseline)
   writeRecord(root, topicDir, storyId, 'final', { ...final, retestRuns: runs })
-  const changed = currentChanges(root, baseline.files, reportsDir(topicDir))
+  const changed = currentChanges(root, baseline.files, exclude)
   const problems = [
     ...runs.filter(r => r.exitCode !== 0).map(r => ({ code: 'retest-failed', detail: r.command })),
     ...differingPaths(final.hashes, changed).map(p => ({ code: 'retest-side-effect', detail: p })),
@@ -282,7 +332,7 @@ function recordCriteria({ root, args, readStdin }) {
   const { storyId, topicDir } = storyArgs(args)
   const plan = loadPlanStory(root, validateRelPath(requireString(args, 'plan'), 'plan'), storyId)
   const items = readStdinArray(readStdin, isCriterion, '{text, pass, evidence}')
-  const final = loadFinal(root, topicDir, storyId, loadBaseline(root, topicDir, storyId))
+  const final = loadFinal(root, topicDir, storyId, loadScope(root, args, topicDir, storyId).baseline)
   if (items.length !== plan.criteria.length) {
     return { ok: false, problems: [{ code: 'criteria-count', detail: `${items.length} != ${plan.criteria.length}` }] }
   }
@@ -396,14 +446,14 @@ function precommit({ root, args, stage = defaultStage }) {
   const { storyId, topicDir } = storyArgs(args)
   const mismatch = attemptProblems(root, topicDir, storyId)
   if (mismatch.length > 0) return { ok: false, finalFiles: [], problems: mismatch }
-  const baseline = loadBaseline(root, topicDir, storyId)
+  const { baseline, exclude } = loadScope(root, args, topicDir, storyId)
   const final = loadFinal(root, topicDir, storyId, baseline)
   assertFinalShape(final, topicDir, storyId)
   const { finalFiles, hashes } = final
   const unrecorded = recordProblems(root, topicDir, storyId, final)
   if (unrecorded.length > 0) return { ok: false, finalFiles, problems: unrecorded }
   // ② 스테이징 전: 작업 트리 순변경이 final.json과 같은가
-  const drift = differingPaths(hashes, currentChanges(root, baseline.files, reportsDir(topicDir)))
+  const drift = differingPaths(hashes, currentChanges(root, baseline.files, exclude))
   if (drift.length > 0) {
     return { ok: false, finalFiles, problems: drift.map(p => ({ code: 'changed-after-check', detail: p })) }
   }
@@ -414,20 +464,23 @@ function precommit({ root, args, stage = defaultStage }) {
   }
   const headBefore = runGit(root, ['rev-parse', 'HEAD']).trim()
   writeRecord(root, topicDir, storyId, 'precommit', {
-    schema: 1, story: storyId, attempt: final.attempt, headBefore, finalFiles, hashes,
+    schema: 1, story: storyId, attempt: final.attempt, headBefore, trackedDir: baseline.trackedDir, finalFiles, hashes,
   })
   return { ok: true, finalFiles, problems: [] }
 }
 
 // precommit.json을 읽는다. headBefore는 전체 SHA(SHA-1 40자 또는 SHA-256 64자)여야 git 인자에 옵션으로 읽히지
-// 않고, finalFiles·hashes는 precommit이 쓴 형태여야 한다
+// 않고, finalFiles·hashes는 precommit이 쓴 형태여야 한다. 반환 값의 trackedDir은 문자열 또는 null이다
 function loadPrecommit(root, topicDir, storyId) {
   const pre = readRecord(root, topicDir, storyId, 'precommit')
+  const rel = recordPath(topicDir, storyId, 'precommit')
   if (typeof pre.headBefore !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(pre.headBefore)) {
-    throw new CheckError(`${recordPath(topicDir, storyId, 'precommit')} is malformed: headBefore is not a full SHA`)
+    throw new CheckError(`${rel} is malformed: headBefore is not a full SHA`)
   }
   assertFinalShape(pre, topicDir, storyId, 'precommit')
-  return pre
+  const trackedDir = recordedTrackedDir(pre)
+  if (trackedDir === undefined) throw new CheckError(`${rel} is malformed: trackedDir is not a repository path`)
+  return { ...pre, trackedDir }
 }
 
 // HEAD의 부모 SHA 목록(루트 커밋이면 빈 배열)
@@ -435,10 +488,13 @@ function headParents(root) {
   return runGit(root, ['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(' ').slice(1)
 }
 
-// HEAD 커밋이 precommit.json과 맞는지 읽기만 하며 확인한다(단일 부모·경로 집합·트리 blob). attempt는 보지 않는다
+// HEAD 커밋이 precommit.json과 맞는지 읽기만 하며 확인한다(단일 부모·경로 집합·트리 blob). attempt는 보지 않는다.
+// 추적 토픽 폴더 아래 경로(함께 실은 진행 표시)는 "커밋에 추가된 경로" 검사에서 뺀다
 function postcommit({ root, args }) {
   const { storyId, topicDir } = storyArgs(args)
   const pre = loadPrecommit(root, topicDir, storyId)
+  const trackedDir = matchTrackedDir(args, pre.trackedDir, recordPath(topicDir, storyId, 'precommit'))
+  const extraAllowed = trackedDir === null ? [] : [trackedDir]
   const sha = runGit(root, ['rev-parse', 'HEAD']).trim()
   const parents = headParents(root)
   const parent = parents[0] ?? null
@@ -450,7 +506,7 @@ function postcommit({ root, args }) {
   const problems = [
     ...(parent === pre.headBefore ? [] : [mismatch(`parent: ${parent} != ${pre.headBefore}`)]),
     ...(parents.length > 1 ? [mismatch(`parents: HEAD is a merge commit with ${parents.length} parents`)] : []),
-    ...committed.filter(p => !pre.finalFiles.includes(p)).map(p => mismatch(`path: ${p}`)),
+    ...committed.filter(p => !pre.finalFiles.includes(p) && !isUnderAny(p, extraAllowed)).map(p => mismatch(`path: ${p}`)),
     ...pre.finalFiles.filter(p => !committed.includes(p)).map(p => mismatch(`path: ${p}`)),
     ...pre.finalFiles.filter(p => (tree.get(p) ?? DELETED) !== own(pre.hashes, p)).map(p => mismatch(`hash: ${p}`)),
   ]

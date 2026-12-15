@@ -4,7 +4,7 @@
 
 ## 개요
 
-토픽 라이프사이클은 Claude Code 개발 하네스에서 작업 단위(토픽)의 상태를 일관되게 추적하고, 각 단계의 게이트를 강제 적용하는 시스템이다. `/flow-spec` 시점부터 토픽을 `dev-context.json`에 등록하고, `phase:status` 쌍으로 상태를 표현하며, `dev-context.js` CLI를 통해 모든 읽기/쓰기를 단일화한다. Codex `plan-review` 스킬을 통해 구현 계획을 검증하고, `/flow-done`에서 모든 산출물을 보존한다.
+토픽 라이프사이클은 Claude Code 개발 하네스에서 작업 단위(토픽)의 상태를 일관되게 추적하고, 각 단계의 게이트를 강제 적용하는 시스템이다. `/flow-spec` 시점부터 토픽을 `dev-context.json`에 등록하고, `phase:status` 쌍으로 상태를 표현하며, `dev-context.js` CLI를 통해 모든 읽기/쓰기를 단일화한다. Codex `plan-review` 스킬을 통해 구현 계획을 검증하고, `/flow-done`에서 로컬 토픽 폴더를 지우고 토픽을 제거한다(아카이브 없음). 토픽 문서의 추적·로컬 폴더 구분은 [topic-docs.md](topic-docs.md)를 따른다.
 
 ## 구조 / 스키마
 
@@ -13,7 +13,7 @@
 ```
 .harness/
 ├── scripts/
-│   ├── dev-context.js          CLI 스크립트 (6개 서브커맨드, config 점 경로 지원, boolean flag 파싱)
+│   ├── dev-context.js          CLI 스크립트 (8개 서브커맨드, config 점 경로 지원, boolean flag 파싱)
 │   └── dev-context.test.js     89개 테스트 (node:test)
 └── contracts/
     ├── spec-review.md          spec-review 리포트 형식 계약
@@ -26,7 +26,7 @@
     ├── flow-plan/SKILL.md       spec:confirmed 게이트 + plan-review 안내
     ├── flow-impl/SKILL.md       plan:confirmed 게이트 + impl:in-progress 전환 + auto_start 소비
     ├── flow-review/SKILL.md     impl:in-progress 게이트 + 완료 검사
-    ├── flow-done/SKILL.md       pr:created 게이트 + 보존 정책 (삭제 없음)
+    ├── flow-done/SKILL.md       pr:created 게이트 + 로컬 토픽 폴더 삭제 (아카이브 없음)
     └── meta-dev-context/SKILL.md    dev-context.js 사용 계약 스킬
 
 .agents/skills/
@@ -43,10 +43,11 @@
     "<topic-name>": {
       "phase": "spec | plan | impl | review | docs | pr",
       "status": "drafting | reviewing | confirmed | ready | in-progress | generated | created",
-      "spec": "<path>",
-      "specReview": "<path>",
-      "plan": "<path>",
-      "planReview": "<path>",
+      "spec": "docs/topics/<topic>/spec.md",
+      "specReview": "docs/_local/topics/<topic>/spec-review-<yymmddhhmmss>.md",
+      "plan": "docs/topics/<topic>/implementation-plan.md",
+      "planReview": "docs/_local/topics/<topic>/plan-review-<yymmddhhmmss>.md",
+      "localDir": "docs/_local/topics/<topic>",
       "currentStory": "<story-id> | null",   // 이전 필드명 currentTask에서 rename. readContext() 시점에 자동 마이그레이션됨 (currentTask 존재 + currentStory 미존재 시 복사 후 삭제).
       "refDoc": "docs/specs/<name>.md",
       "branchType": "feature | fix | chore",
@@ -60,6 +61,8 @@
 }
 ```
 
+- `spec`·`plan`: git이 추적하는 폴더 `docs/topics/<topic>/`의 경로.
+- `specReview`·`planReview`·`localDir`: git-ignored 로컬 폴더 `docs/_local/topics/<topic>/`의 경로. `localDir`은 `register-topic`이 기록하며 리뷰 보고서·`story-reports/`·`review-report-*`가 있는 폴더다. `/flow-done`이 이 폴더를 지운다.
 - `refDoc`: `/flow-docs` 완료 시 저장. PR body의 참조 문서 링크로 사용.
 - `branchType`: `/flow-pr`의 브랜치명 패턴 검증에 사용.
 - `baseBranch`: 토픽의 기준 브랜치. 비어 있거나 `null`이면 `config.git.baseBranch`를 쓴다. `resolve-base --pin`이 처음 사용할 때 기록하며, 기록된 뒤에는 config가 바뀌어도 이 값을 쓴다.
@@ -88,7 +91,7 @@
 
 ### dev-context.js CLI
 
-6개 서브커맨드로 `dev-context.json`을 전담 관리한다:
+8개 서브커맨드로 `dev-context.json`을 전담 관리한다(`resolve-base`·`migrate-layout`은 아래 별도 절):
 
 - `register-topic --topic=<n> --spec=<path>` — `spec:drafting`으로 등록, `current_topic` 설정, 레거시 필드 정리
 - `update-state --topic=<n> --phase=<p> --status=<s>` — 전환 테이블 기반 유효성 검사 후 전환
@@ -105,13 +108,13 @@
 
 - **값 없는 옵션**: `--topic`·`--field`·`--value`·`--spec`·`--phase`·`--status`를 `=` 없이 주면 `<subcommand>: --<option> requires a value`. 옵션 값은 줄바꿈을 포함해 그대로 파싱한다.
 - **토픽 이름 규칙**: `^[A-Za-z0-9_-]+$`, 선행 `-` 금지, `null`·`__proto__`·`constructor`·`prototype` 금지. `--topic`을 받는 모든 서브커맨드와 `set-field --field=current_topic`의 값(`null` 제외)에 적용한다. 토픽 조회는 `Object.hasOwn`으로 한다.
-- **토픽 필드 표**: `read --topic`·`set-field --topic`은 아래 12개 필드만 받는다. 그 밖의 필드는 `unknown topic field`로 거부한다. 표에 있지만 저장되지 않은 필드를 읽으면 빈 줄을 출력한다.
+- **토픽 필드 표**: `read --topic`·`set-field --topic`은 아래 13개 필드만 받는다. 그 밖의 필드는 `unknown topic field`로 거부한다. 표에 있지만 저장되지 않은 필드를 읽으면 빈 줄을 출력한다.
 
 | 필드 | `set-field` 쓰기 | 쓰기 값 규칙 (`null`은 항상 허용, JSON null 저장) |
 |---|---|---|
 | `phase`, `status` | 불가 (`reserved for update-state`) | — |
 | `createdAt`, `updatedAt` | 불가 (`is not writable`) | — |
-| `spec`, `plan`, `specReview`, `planReview`, `refDoc` | 가능 | `validate-path.js`의 `resolveSafePath`가 받는 저장소 안 상대 경로 |
+| `spec`, `plan`, `specReview`, `planReview`, `localDir`, `refDoc` | 가능 | `validate-path.js`의 `resolveSafePath`가 받는 저장소 안 상대 경로 |
 | `currentStory` | 가능 | `^[A-Za-z0-9._-]+$` |
 | `reviewBaseline` | 가능 | 빈 문자열 또는 `^(spec\|plan)-review-\d{12}\.md$` |
 | `baseBranch` | 가능 | 브랜치 이름 규칙: `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$`, `..` 금지, `null`·`true`·`false`·정수 문자열 금지 |
@@ -144,6 +147,10 @@
 | 상태 파일 파싱 실패, 토픽 항목이 객체가 아님, `--pin` 쓰기 실패 | 기존 형식 | 1 |
 
 호출 위치(`flow-review`·`flow-docs`·`flow-pr`·`provision.sh`·`flow-worktree` T3)는 결과를 같은 방식으로 처리한다: 종료 코드 0이면 stdout을 쓰고, stderr가 `resolve-base: base branch not configured`면 `/flow-setup git` 안내를 내고 멈추며, 그 밖의 비-0이면 stderr를 보여 주고 멈춘다.
+
+#### migrate-layout
+
+`migrate-layout`은 옛 단계 폴더(`docs/_local/backlog|active/<topic>/`)의 토픽을 추적 폴더 `docs/topics/<topic>/`(`spec.md`·`spec-decisions.md`·`implementation-plan.md`)와 로컬 폴더 `docs/_local/topics/<topic>/`(나머지 파일)로 옮기고 `spec`·`plan`·`specReview`·`planReview`와 `localDir` 필드를 고친다. 충돌이나 링크가 있으면 아무것도 옮기지 않고 멈춘다. 커밋하지 않으며 두 번 실행해도 결과가 같고 `docs/_local/done/`은 건드리지 않는다. 상세는 [topic-docs.md](topic-docs.md).
 
 #### 종료 코드
 
@@ -194,7 +201,7 @@
 - 허용되지 않은 상태 전환 시 exit 3, 허용 전환 목록 stderr 출력
 - 토픽 이름·필드·값은 `dev-context.js`가 검사한다 — 호출자가 규칙 밖 값을 쓰면 exit 2로 거부되고 파일은 바뀌지 않는다
 - `force-state` 순방향 점프는 `--allow-unsafe-force` 플래그 필요 — 워크플로우 게이트를 우회하지 않기 위해
-- `/flow-done`은 `pr:created` 상태에서만 실행 가능 — `remove-topic`으로 토픽 제거
-- `docs/specs/` 참조 문서만 git-tracked; `docs/_local/`은 git-ignored
+- `/flow-done`은 `pr:created` 상태에서만 실행 가능 — 로컬 토픽 폴더(`localDir`이 `docs/_local/topics/<topic>`과 정확히 같을 때)를 지우고 `remove-topic`으로 토픽 제거. 아카이브는 없다
+- `docs/specs/` 참조 문서는 항상 git-tracked; `docs/topics/<topic>/`는 `/flow-docs`가 지울 때까지 tracked; `docs/_local/`은 git-ignored
 - 비-current 토픽 plan-review 실행 불가 — 먼저 `/flow-topic switch <topic>` 필요
 - `/flow-review`는 모든 Story가 완료된 경우에만 실행 가능 (`currentStory=null` + Story 헤더 `### [ ]` 0건 + nested Task `- [ ] T<storyN>.<taskM>` 0건). `grep -nE "^### \[ \]|^- \[ \] T"` 로 두 조건을 동시 검사한다.

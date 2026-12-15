@@ -9,7 +9,7 @@ import { main } from './review-guard.js'
 import { recordHash } from './review-guard-lib.js'
 import {
   makeGitRepo, makeHome, removeRepo, topicData, writeContext, touch, readJson,
-  TOPIC, TOPIC_DIR, SPEC_PATH, PLAN_PATH, CONTEXT_PATH,
+  TOPIC, TOPIC_DIR, TRACKED_DIR, SPEC_PATH, PLAN_PATH, CONTEXT_PATH,
 } from './review-guard-fixture.js'
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'review-guard.js')
@@ -163,8 +163,9 @@ describe('snapshot', () => {
       assert.equal(out.workContextPath, join(out.record, 'work/dev-context.json'))
       assert.match(out.recordHash, /^[0-9a-f]{64}$/)
       assert.deepEqual(out.pre, { phase: 'spec', status: 'reviewing', specReview: at('spec-review-261130100000.md'), planReview: '' })
+      // 리뷰 디렉토리(localDir)에는 spec·plan이 없다(추적 폴더에 있음)
       assert.deepEqual(out.beforeList, [
-        'implementation-plan.md', 'spec-review-261130100000.md', 'spec-review-261130130000.md.rejected', 'spec.md',
+        'spec-review-261130100000.md', 'spec-review-261130130000.md.rejected',
       ])
       assert.deepEqual(out.renamed, [{ from: at('spec-review-261130130000.md.pending'), to: at('spec-review-261130130000.md.rejected') }])
       assert.ok(!exists(out.finalPath))
@@ -222,7 +223,7 @@ describe('snapshot', () => {
     })
 
     test('읽기 전용 입력 파일이 없으면 비-0', () => {
-      writeContext(root, { [TOPIC]: topicData({ reviewBaseline: '', spec: `${TOPIC_DIR}/missing.md` }) })
+      writeContext(root, { [TOPIC]: topicData({ reviewBaseline: '', spec: `${TRACKED_DIR}/missing.md` }) })
       const { code, out } = snapshot('plan')
       assert.notEqual(code, 0)
       assert.match(out.error, /input/)
@@ -253,6 +254,6 @@ describe('snapshot', () => {
     assert.equal(r.status, 0, r.stdout)
     const out = JSON.parse(r.stdout)
     assert.ok(out.record.startsWith(join(home, '.cache/harness-review-guard/')))
-    assert.match(out.finalPath, /^docs\/_local\/active\/demo\/plan-review-\d{12}\.md$/)
+    assert.match(out.finalPath, /^docs\/_local\/topics\/demo\/plan-review-\d{12}\.md$/)
   })
 })

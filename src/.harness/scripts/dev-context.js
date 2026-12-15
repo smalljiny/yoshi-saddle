@@ -2,8 +2,8 @@
 // dev-context.js — dev-context.json 전담 CLI 스크립트
 // 사용법: node .harness/scripts/dev-context.js <subcommand> [options]
 
-import { readFileSync, writeFileSync, mkdirSync, renameSync, rmSync } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { readFileSync, writeFileSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { join, dirname, resolve, relative, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { resolveSafePath } from './validate-path.js'
 
@@ -29,7 +29,12 @@ const VALID_TRANSITIONS = {
 
 // 쓰기 값 규칙(spec §3.3). 통과하면 null, 위반하면 한 줄 사유를 돌려준다.
 function pathRule(value) {
-  const r = resolveSafePath(REPO_ROOT, value)
+  return pathRuleAt(REPO_ROOT, value)
+}
+
+// root 기준 값 규칙. migrate-layout --root는 이전 대상 루트로 검사한다
+function pathRuleAt(root, value) {
+  const r = resolveSafePath(root, value)
   return r.ok ? null : quoteForMessage(r.reason)
 }
 
@@ -71,6 +76,7 @@ const TOPIC_FIELDS = new Map([
   ['specReview', { write: true, validate: pathRule }],
   ['planReview', { write: true, validate: pathRule }],
   ['refDoc', { write: true, validate: pathRule }],
+  ['localDir', { write: true, validate: pathRule }],
   ['currentStory', { write: true, validate: currentStoryRule }],
   ['reviewBaseline', { write: true, validate: reviewBaselineRule }],
   ['baseBranch', { write: true, validate: branchNameRule }],
@@ -219,7 +225,7 @@ function fail(code, msg) {
 
 // 문자열 값이 필요한 옵션. 값 없이 넘기면(불리언 true) 입력 오류다(spec §3.4 "값 없는 옵션").
 // 값 없는 플래그는 --allow-unsafe-force와 resolve-base의 --pin뿐이다.
-const STRING_OPTIONS = ['topic', 'field', 'value', 'spec', 'phase', 'status', 'explicit']
+const STRING_OPTIONS = ['topic', 'field', 'value', 'spec', 'phase', 'status', 'explicit', 'root']
 
 // 토픽 이름 규칙 (spec §3.2). 순수 함수.
 const RESERVED_TOPIC_NAMES = new Set([...FORBIDDEN_CONFIG_SEGMENTS, 'null'])
@@ -370,6 +376,71 @@ function pinBase(topic, value) {
   return value
 }
 
+// --- migrate-layout (spec 3.4) ---
+
+const MIGRATE_LAYOUT = 'migrate-layout'
+
+// 이전 루트를 정한다. 기본은 REPO_ROOT, --root가 있으면 디렉토리여야 한다(위반 시 exit 2).
+function resolveMigrateRoot(rootArg) {
+  if (rootArg === undefined) return REPO_ROOT
+  if (rootArg === '') fail(EXIT_USAGE, `${MIGRATE_LAYOUT}: --root requires a value`)
+  const root = resolve(rootArg)
+  let isDir
+  try {
+    isDir = statSync(root).isDirectory()
+  } catch {
+    isDir = false
+  }
+  if (!isDir) fail(EXIT_USAGE, `${MIGRATE_LAYOUT}: --root is not a directory: ${quoteForMessage(rootArg)}`)
+  return root
+}
+
+// 상태 파일이 이전 루트 밖이면 다른 저장소의 상태를 고치게 되므로 exit 2로 끝낸다.
+function requireStateInsideRoot(root) {
+  const rel = relative(root, resolve(DEV_CONTEXT_PATH))
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
+    fail(EXIT_USAGE, `${MIGRATE_LAYOUT}: state file ${quoteForMessage(DEV_CONTEXT_PATH)} is not inside --root ${quoteForMessage(root)}; set DEV_CONTEXT_PATH to <root>/docs/_local/dev-context.json`)
+  }
+}
+
+// 이전 모듈은 이 서브커맨드에서만 불러온다: dev-context.js·validate-path.js만 복사해 쓰는
+// 테스트 fixture(review-guard-fixture.js)에서도 다른 서브커맨드가 그대로 동작한다.
+async function loadMigrateModule() {
+  try {
+    return await import('./dev-context-migrate.js')
+  } catch (e) {
+    return fail(EXIT_ERROR, `${MIGRATE_LAYOUT}: cannot load dev-context-migrate.js: ${oneLineCause(e)}`)
+  }
+}
+
+// 충돌·링크·값 규칙 위반을 모두 판정한 뒤에만 옮긴다(부분 이동 없음). 필드는 writeContext로 한 번에 쓴다.
+async function migrateLayout(args) {
+  const root = resolveMigrateRoot(args.root)
+  requireStateInsideRoot(root)
+  const { planMigration, applyMoves, applyFieldUpdates, formatReport, describeMoveError } = await loadMigrateModule()
+  const ctx = readContext()
+  let plan
+  try {
+    plan = planMigration(root, ctx, { isValidTopicName, pathRule: (value) => pathRuleAt(root, value), isPlainObject })
+  } catch (e) {
+    fail(EXIT_ERROR, `${MIGRATE_LAYOUT}: cannot read topic folders: ${oneLineCause(e)}`)
+  }
+  if (plan.errors.length > 0) {
+    fail(EXIT_RULE, [`${MIGRATE_LAYOUT}: nothing was moved`, ...plan.errors.map((e) => `  ${quoteForMessage(e)}`)].join('\n'))
+  }
+  let results
+  try {
+    results = applyMoves(root, plan)
+  } catch (e) {
+    const detail = e?.name === 'MoveError' ? oneLineCause(describeMoveError(e)) : `move failed: ${oneLineCause(e)}`
+    fail(EXIT_ERROR, `${MIGRATE_LAYOUT}: ${detail}`)
+  }
+  if (plan.fieldUpdates.length > 0) {
+    writeContext(applyFieldUpdates(ctx, plan.fieldUpdates, new Date().toISOString()))
+  }
+  process.stdout.write(formatReport(results, plan.fieldUpdates).join('\n') + '\n')
+}
+
 const [,, subcommand, ...rest] = process.argv
 const args = parseArgs(rest)
 rejectValuelessOptions(subcommand || 'dev-context', args)
@@ -405,6 +476,8 @@ switch (subcommand) {
       plan: null,
       planReview: null,
       currentStory: null,
+      // 리뷰·Story 보고서를 두는 로컬(git-ignored) 폴더. 토픽 이름 규칙은 위에서 검사했다.
+      localDir: 'docs/_local/topics/' + topic,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }
@@ -530,7 +603,7 @@ switch (subcommand) {
       'Available invocation forms:',
       '  read --field=current_topic',
       '  read --field=config.<namespace>.<key>',
-      '  read --topic=<topic> --field=<phase|status|spec|specReview|plan|planReview|currentStory>',
+      '  read --topic=<topic> --field=<phase|status|spec|specReview|plan|planReview|localDir|currentStory>',
       '',
       'For the base branch, use: resolve-base [--topic=<topic>] [--explicit=<branch>] [--pin]',
     ].join('\n'))
@@ -636,6 +709,11 @@ switch (subcommand) {
     break
   }
 
+  case 'migrate-layout': {
+    await migrateLayout(args)
+    break
+  }
+
   default:
-    fail(EXIT_USAGE, `unknown subcommand: ${subcommand}\nAvailable: register-topic, update-state, set-field, remove-topic, read, force-state, resolve-base`)
+    fail(EXIT_USAGE, `unknown subcommand: ${subcommand}\nAvailable: register-topic, update-state, set-field, remove-topic, read, force-state, resolve-base, migrate-layout`)
 }

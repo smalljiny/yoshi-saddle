@@ -475,3 +475,31 @@ Stop
 ```text
 Do not run them. The Story stops before the commit.
 ```
+
+## LOCAL_DIR_MISSING
+
+```text
+Topic {topic} has no local folder (localDir); it still uses the old folder layout.
+Move it to the new layout with node .harness/scripts/dev-context.js migrate-layout, then run /flow-impl again.
+```
+
+## TRACKED_DIR_UNEXPECTED
+
+```text
+The tracked topic folder (the folder of the plan field) is {tracked_dir}, not {expected}, so no Story was run.
+Check the topic's plan field with node .harness/scripts/dev-context.js read --topic={topic} --field=plan; if the topic still uses the old folder layout, move it with node .harness/scripts/dev-context.js migrate-layout, then run /flow-impl again.
+```
+
+## COMMIT_CONFIRM_TRACKED
+
+```text
+Also committed when changed: {tracked_dir} (plan progress marks)
+```
+
+## TRACKED_ADD_FAILED
+
+```text
+Could not stage the changes in the tracked topic folder {tracked_dir}; nothing was committed.
+{output}
+Check git status for that folder, then run /flow-impl again.
+```

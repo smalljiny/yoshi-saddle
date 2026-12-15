@@ -1,5 +1,5 @@
 ---
-version: 19
+version: 20
 name: planner
 description: Implementation planning expert for complex features and refactoring. Use proactively when implementing features, making architecture changes, or handling complex refactoring requests. Automatically invoked by the /flow-plan command.
 tools: Read, Grep, Glob, TaskCreate, TaskUpdate, Write
@@ -181,7 +181,7 @@ For each Story, design a commit message that will be executed when the Story is 
 
 Write the plan body (overview, goals, tasks, criteria, rationale) in the `docs` language. Section titles, field keys (`**Type**`, `**Goal**`, `**Tasks**`, `**Completion Criteria**`, `**Commit**`), and table columns stay in English as the contract or template below defines them. `**Commit**` values follow the `commit` language (§5).
 
-**When invoked from `/flow-plan`** (harness workflow): use `.harness/contracts/implementation-plan.md` as the canonical output format. Include a `**Commit**` field in every Story block as specified in that contract. Do NOT use the Phase/Architecture format below. When the plan is complete, save it to `docs/_local/active/<topic>/implementation-plan.md` using the Write tool. The `<topic>` value is the "Current topic name" passed by the caller (flow-plan SKILL Step 4). Do not return the plan as text only — the file must exist on disk before reporting completion.
+**When invoked from `/flow-plan`** (harness workflow): use `.harness/contracts/implementation-plan.md` as the canonical output format. Include a `**Commit**` field in every Story block as specified in that contract. Do NOT use the Phase/Architecture format below. When the plan is complete, save it with the Write tool to the "Plan output path" the caller passes (flow-plan SKILL Step 4: `docs/topics/<topic>/implementation-plan.md`, the tracked topic folder). When the caller passes no plan output path, use `docs/topics/<topic>/implementation-plan.md`, where `<topic>` is the "Current topic name" passed by the caller. Do not return the plan as text only — the file must exist on disk before reporting completion.
 
 **When invoked for general planning** (not harness workflow): use the format below. Return the plan as text in the assistant response; do not write to disk.
 
@@ -245,7 +245,8 @@ established paths. **Do not infer paths — verify with Glob/Grep first.**
 | Harness agents | `.claude/agents/` |
 | Harness commands | `.claude/commands/` |
 | Review engine skills | `.agents/skills/` |
-| Active topic spec/plan | `docs/_local/active/<topic>/` |
+| Topic spec, decision record, and plan (git-tracked) | `docs/topics/<topic>/` |
+| Topic review and Story reports (git-ignored, `localDir`) | `docs/_local/topics/<topic>/` |
 | Permanent reference docs | `docs/specs/<name>.md` |
 
 **Path discipline**: Never hard-code a path based on assumptions (e.g., `.kiro/`, `plugins/`).

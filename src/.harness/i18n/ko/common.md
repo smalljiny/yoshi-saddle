@@ -10,3 +10,27 @@
 명령이 실패했습니다: {command}
 {error}
 ```
+
+## TOPIC_DOC_COMMIT_PROBLEM
+
+```text
+  - {code}: {detail}
+```
+
+## TOPIC_DOC_COMMIT_NONE
+
+```text
+새 커밋 없음(이미 커밋됨)
+```
+
+## TOPIC_DOC_PUSH_DONE
+
+```text
+push 완료
+```
+
+## TOPIC_DOC_PUSH_UP_TO_DATE
+
+```text
+이미 원격에 있음
+```

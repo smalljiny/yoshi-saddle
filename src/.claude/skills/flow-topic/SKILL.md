@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 name: flow-topic
 description: Check the current topic and phase, or switch to another topic. Topic registration is handled by /flow-spec.
 origin: harness
@@ -32,19 +32,19 @@ Before printing each message, look its ID up in the catalog text you read. When 
 ### No arguments — Check current topic
 
 1. Read `docs/_local/dev-context.json` — source of truth for active topics and their phase
-2. Scan `docs/_local/backlog/` for backlog topics
-3. Print status (active topics from `dev-context.json`, backlog topics from directory scan), in this order: {{msg:STATUS_CURRENT}} (`{topic}`: `current_topic`, `{phase}`: its phase); a blank line; {{msg:ACTIVE_TITLE}}; one line per active topic — {{msg:ACTIVE_CURRENT_LINE}} for `current_topic`, {{msg:ACTIVE_OTHER_LINE}} for every other active topic (`{topic}`, `{phase}`); a blank line; {{msg:BACKLOG_TITLE}}; then {{msg:BACKLOG_LINE}} once per backlog topic (`{topic}`: the directory name).
+2. List the folder names directly under `docs/topics/` with the file-listing tool. Keep each folder name `<t>` that matches `^[a-zA-Z0-9_-]+$` and is not a key of `topics` in the `dev-context.json` read in step 1; skip names that do not match (do not pass them to any command). These are unregistered topics: their documents are on this branch, but their state lives in another checkout (for example, the topic's worktree or the main checkout).
+3. Print status (registered topics from `dev-context.json`, unregistered topics from step 2), in this order: {{msg:STATUS_CURRENT}} (`{topic}`: `current_topic`, `{phase}`: its phase); a blank line; {{msg:ACTIVE_TITLE}}; one line per active topic — {{msg:ACTIVE_CURRENT_LINE}} for `current_topic`, {{msg:ACTIVE_OTHER_LINE}} for every other active topic (`{topic}`, `{phase}`); a blank line; {{msg:UNREGISTERED_TITLE}}; then {{msg:UNREGISTERED_LINE}} once per unregistered topic (`{topic}`: the folder name).
 
 4. If no active topic exists, output {{msg:NO_ACTIVE}}.
 
-5. If no backlog topics exist, omit the backlog section (the `BACKLOG_TITLE` line and its lines).
+5. If no unregistered topic exists, omit that section (the `UNREGISTERED_TITLE` line and its lines).
 
 ### `/flow-topic switch <name>` — Switch topic
 
-1. Check if `<name>` exists in `dev-context.json` topics (active topics only)
+1. When `<name>` does not match `^[a-zA-Z0-9_-]+$`, output {{msg:TOPIC_NOT_FOUND}} (`{name}`: the given name) and stop. Otherwise check if `<name>` exists in `dev-context.json` topics (active topics only)
    - If found: update `current_topic` to `<name>` and save
-   - If not found in active topics: check if `<name>` exists in `docs/_local/backlog/`
-     - If in backlog: output {{msg:BACKLOG_TOPIC_HINT}} (`{name}`: the given name) and stop.
+   - If not registered: check if the folder `docs/topics/<name>` exists
+     - If it exists: output {{msg:UNREGISTERED_TOPIC_HINT}} (`{name}`: the given name) and stop.
      - If not found anywhere: output {{msg:TOPIC_NOT_FOUND}} (`{name}`: the given name) and stop.
 
 2. Confirm switch: output {{msg:SWITCHED}} (`{name}`: the new topic, `{phase}`: its phase).
@@ -56,5 +56,5 @@ Output {{msg:DEPRECATED}} (`{name}`: the given name) and stop.
 ## Next Steps
 
 - Start a new topic: `/flow-spec <topic>`
-- Plan a backlog topic: `/flow-plan <topic>`
+- Plan a topic whose spec is confirmed: `/flow-plan <topic>`
 - Continue implementation: `/flow-impl`

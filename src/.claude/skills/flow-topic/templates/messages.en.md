@@ -23,13 +23,13 @@ Active topics:
     {topic} — {phase}
 ```
 
-## BACKLOG_TITLE
+## UNREGISTERED_TITLE
 
 ```text
-Backlog topics:
+Topics with documents on this branch but not registered here:
 ```
 
-## BACKLOG_LINE
+## UNREGISTERED_LINE
 
 ```text
   - {topic}
@@ -40,14 +40,13 @@ Backlog topics:
 ```text
 No topic is in progress.
 To start a new topic: /flow-spec <topic>
-To start implementing from the backlog: /flow-plan <topic>
 ```
 
-## BACKLOG_TOPIC_HINT
+## UNREGISTERED_TOPIC_HINT
 
 ```text
-'{name}' is a backlog topic.
-To start planning: /flow-plan {name}
+'{name}' has documents in docs/topics/{name}/ but is not registered in this checkout.
+Its state lives in another checkout (for example, its worktree). Continue it there.
 ```
 
 ## TOPIC_NOT_FOUND
