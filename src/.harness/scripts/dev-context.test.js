@@ -707,6 +707,156 @@ describe('dev-context.js', () => {
     })
   })
 
+  describe('scope-topic', () => {
+    const OLD_TIME = '2026-01-01T00:00:00.000Z'
+
+    // 종료 코드·stdout·stderr를 그대로 돌려준다(실패해도 throw하지 않음).
+    function scope(...args) {
+      return spawnSync(process.execPath, [SCRIPT, 'scope-topic', ...args], {
+        encoding: 'utf8',
+        env: { ...process.env, DEV_CONTEXT_PATH: CTX_PATH },
+      })
+    }
+
+    function topicEntry(phase) {
+      return { phase, status: 'in-progress', spec: null, currentStory: null, createdAt: OLD_TIME, updatedAt: OLD_TIME }
+    }
+
+    function writeRaw(ctx) {
+      writeFileSync(CTX_PATH, JSON.stringify(ctx, null, 2) + '\n', 'utf8')
+    }
+
+    function seedTwo() {
+      const ctx = {
+        current_topic: 'b',
+        topics: { a: topicEntry('impl'), b: topicEntry('plan') },
+        config: { git: { baseBranch: 'integ' } },
+        extra: 1,
+        updatedAt: OLD_TIME,
+      }
+      writeRaw(ctx)
+      return ctx
+    }
+
+    // topics·current_topic·updatedAt을 뺀 최상위 키
+    function restKeys(ctx) {
+      const { topics: _t, current_topic: _c, updatedAt: _u, ...rest } = ctx
+      return rest
+    }
+
+    test('대상 토픽만 남기고 current_topic을 대상으로, config·기타 키 유지', () => {
+      const before = seedTwo()
+      const r = scope('--topic=a')
+      assert.equal(r.status, 0, r.stderr)
+      assert.equal(r.stdout, '')
+      const ctx = readCtx()
+      assert.deepEqual(Object.keys(ctx.topics), ['a'])
+      assert.deepEqual(ctx.topics.a, before.topics.a)
+      assert.equal(ctx.current_topic, 'a')
+      assert.deepEqual(ctx.config, before.config)
+      assert.equal(ctx.extra, 1)
+      assert.notEqual(ctx.updatedAt, OLD_TIME)
+      assert.equal(new Date(ctx.updatedAt).toISOString(), ctx.updatedAt)
+    })
+
+    describe('원본 보존(정규화하지 않음)', () => {
+      const legacyEntry = { phase: 'impl', status: 'in-progress', currentTask: 'S2', createdAt: OLD_TIME, updatedAt: OLD_TIME }
+      const fixtures = [
+        ['currentTask만 있는 토픽', { current_topic: 'b', topics: { a: legacyEntry, b: topicEntry('plan') }, config: { x: { y: 1 } }, updatedAt: OLD_TIME }],
+        ['config 없음', { current_topic: 'b', topics: { a: topicEntry('impl'), b: topicEntry('plan') }, updatedAt: OLD_TIME }],
+        ['객체가 아닌 config', { current_topic: 'b', topics: { a: topicEntry('impl'), b: topicEntry('plan') }, config: 'x', updatedAt: OLD_TIME }],
+      ]
+      for (const [label, fixture] of fixtures) {
+        test(label, () => {
+          writeRaw(fixture)
+          const r = scope('--topic=a')
+          assert.equal(r.status, 0, r.stderr)
+          const ctx = readCtx()
+          assert.deepEqual(ctx.topics, { a: fixture.topics.a })
+          assert.equal(ctx.current_topic, 'a')
+          assert.deepEqual(restKeys(ctx), restKeys(fixture))
+        })
+      }
+
+      test('currentTask가 currentStory로 바뀌지 않음', () => {
+        writeRaw(fixtures[0][1])
+        assert.equal(scope('--topic=a').status, 0)
+        const ctx = readCtx()
+        assert.equal(ctx.topics.a.currentTask, 'S2')
+        assert.equal(Object.hasOwn(ctx.topics.a, 'currentStory'), false)
+      })
+
+      test('config가 없으면 실행 뒤에도 없음', () => {
+        writeRaw(fixtures[1][1])
+        assert.equal(scope('--topic=a').status, 0)
+        assert.equal(Object.hasOwn(readCtx(), 'config'), false)
+      })
+
+      test('객체가 아닌 config는 값이 그대로', () => {
+        writeRaw(fixtures[2][1])
+        assert.equal(scope('--topic=a').status, 0)
+        assert.equal(readCtx().config, 'x')
+      })
+    })
+
+    test('멱등: 두 번 실행해도 결과가 같음', () => {
+      seedTwo()
+      assert.equal(scope('--topic=a').status, 0)
+      const first = readCtx()
+      assert.equal(scope('--topic=a').status, 0)
+      const second = readCtx()
+      assert.deepEqual(second.topics, first.topics)
+      assert.equal(second.current_topic, first.current_topic)
+      assert.deepEqual(second.config, first.config)
+      assert.deepEqual(restKeys(second), restKeys(first))
+    })
+
+    test('유일한 토픽이고 current_topic이 null이어도 대상으로 설정', () => {
+      writeRaw({ current_topic: null, topics: { a: topicEntry('impl') }, config: {}, updatedAt: OLD_TIME })
+      assert.equal(scope('--topic=a').status, 0)
+      assert.equal(readCtx().current_topic, 'a')
+    })
+
+    test('없는 토픽 → exit 3, stderr 메시지, 파일 바이트 불변', () => {
+      seedTwo()
+      const before = readFileSync(CTX_PATH)
+      const r = scope('--topic=ghost')
+      assert.equal(r.status, 3)
+      assert.equal(r.stderr, "scope-topic: topic 'ghost' not found\n")
+      assert.ok(readFileSync(CTX_PATH).equals(before))
+    })
+
+    describe('topics가 객체가 아님 → exit 3, 파일 바이트 불변', () => {
+      for (const [label, ctx] of [
+        ['배열', { current_topic: 'a', topics: ['a'], updatedAt: OLD_TIME }],
+        ['문자열', { current_topic: 'a', topics: 'a', updatedAt: OLD_TIME }],
+        ['topics 키 없음', { current_topic: 'a', updatedAt: OLD_TIME }],
+      ]) {
+        test(label, () => {
+          writeRaw(ctx)
+          const before = readFileSync(CTX_PATH)
+          const r = scope('--topic=a')
+          assert.equal(r.status, 3)
+          assert.equal(r.stderr, "scope-topic: topic 'a' not found\n")
+          assert.ok(readFileSync(CTX_PATH).equals(before))
+        })
+      }
+    })
+
+    test('상태 파일 없음 → exit 3, 파일을 만들지 않음', () => {
+      const r = scope('--topic=a')
+      assert.equal(r.status, 3)
+      assert.equal(r.stderr, "scope-topic: topic 'a' not found\n")
+      assert.equal(existsSync(CTX_PATH), false)
+    })
+
+    test('--topic 누락 → exit 2', () => {
+      const r = scope()
+      assert.equal(r.status, 2)
+      assert.equal(r.stderr, 'scope-topic: --topic required\n')
+    })
+  })
+
   describe('force-state', () => {
     test('역방향 복구: VALID_TRANSITIONS 없는 경로도 플래그 없이 성공', () => {
       run('register-topic', '--topic=ft', '--spec=spec.md')
@@ -1072,6 +1222,7 @@ describe('resolve-base', () => {
     test('unknown subcommand의 Available 목록에 resolve-base 포함', async () => {
       const err = await runExpectFail('nope')
       assert.match(err.stderr, /Available: .*\bresolve-base\b/)
+      assert.match(err.stderr, /Available: .*\bscope-topic\b/)
     })
     test('read 사용법 안내에 resolve-base 포함', async () => {
       const err = await runExpectFail('read')

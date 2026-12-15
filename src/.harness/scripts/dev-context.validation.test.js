@@ -123,6 +123,7 @@ const TOPIC_COMMANDS = {
   'set-field': (n) => ['set-field', `--topic=${n}`, '--field=spec', `--value=${SPEC_PATH}`],
   'remove-topic': (n) => ['remove-topic', `--topic=${n}`],
   'force-state': (n) => ['force-state', `--topic=${n}`, '--phase=spec', '--status=drafting'],
+  'scope-topic': (n) => ['scope-topic', `--topic=${n}`],
 }
 
 beforeEach(() => {
@@ -151,6 +152,7 @@ describe('exit 2: usage and input errors', () => {
       ['read'],
       ['read', '--field=phase'],
       ['remove-topic'],
+      ['scope-topic'],
       ['force-state', '--phase=spec', '--status=drafting'],
       ['force-state', '--topic=t', '--status=drafting'],
       ['force-state', '--topic=t', '--phase=spec'],
@@ -365,6 +367,12 @@ describe('topic name rule (spec §3.2)', () => {
       writeFileSync(CTX_PATH, '{broken', 'utf8')
       expectExit(EXIT_USAGE, ['read', '--topic=constructor', '--field=phase'])
     })
+
+    test('scope-topic checks the name rule before reading a corrupt state file', () => {
+      writeFileSync(CTX_PATH, '{broken', 'utf8')
+      const r = expectExit(EXIT_USAGE, ['scope-topic', '--topic=constructor'])
+      assert.ok(r.stderr.startsWith("scope-topic: invalid topic name '"), r.stderr)
+    })
   })
 
   describe('valid names pass', () => {
@@ -457,6 +465,14 @@ describe('topic lookup uses own keys only (Object.hasOwn)', () => {
     seedTopic('t', { topics: { bad: null } })
     runOk('remove-topic', '--topic=bad')
     assert.equal(Object.hasOwn(readCtx().topics, 'bad'), false)
+  })
+
+  test('scope-topic keeps a non-object entry whose key exists (hasOwn existence)', () => {
+    seedTopic('t', { topics: { bad: 'x' } })
+    runOk('scope-topic', '--topic=bad')
+    const ctx = readCtx()
+    assert.deepEqual(ctx.topics, { bad: 'x' })
+    assert.equal(ctx.current_topic, 'bad')
   })
 })
 
