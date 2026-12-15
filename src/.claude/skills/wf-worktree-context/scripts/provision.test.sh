@@ -33,6 +33,13 @@
 #   (p7) 계획 필드가 빈 값          → 종료 코드 3, field-not-set, worktree 없음
 #   (p8) 커밋 확인 스크립트 없음    → 종료 코드 3, 실행 실패 안내, worktree 없음
 #   (p6) p1 의 격리 확인이 대상 토픽, worktree git status clean
+# 상태 사본 범위(worktree docs/_local/dev-context.json 에 대상 토픽만 남김):
+#   (S1) main 에 demo-topic·other-topic, current_topic=other-topic → worktree 사본 topics 는 demo-topic 만,
+#        current_topic=demo-topic, config.git.baseBranch=integ 유지, main 상태 파일 불변, [5] scoped 줄
+#   (S1b) S1 뒤 worktree 에서 remove-topic demo-topic → worktree current_topic 이 null(빈 출력)
+#   (S2) 기존 worktree 사본에 other-topic 을 다시 넣고 current_topic 을 바꿔 재실행 → 대상 토픽만 남음
+#   (S3) S2 worktree 의 .harness 사본이 scope-topic 을 모르는 옛 버전 → hub CLI 로 정리, 옛 사본 불변
+#   (S4) worktree 사본에 대상 토픽이 없음 → 종료 코드 3, not found, 사본 바이트 불변, provisioned 줄 없음
 # 하네스 원본 저장소 형태(src/·scripts/ 커밋, 루트 하네스는 self-sync, config.git.baseBranch=integ,
 # main current_topic=other). 이 저장소 밖(배포 대상)에서 실행하면 SKIP 한다:
 #   (A)  최초 프로비저닝                 → 네 항목 실파일·base 의 src/ 내용, main 불변, 공용 exclude 불변,
@@ -41,7 +48,7 @@
 #   (B)  A 뒤 재실행                     → 1b 건너뜀
 #   (B2) A 뒤 --base other-branch 재실행 → 종료 코드 3(기록 integ 와 충돌), worktree 와 브랜치 HEAD 유지
 #   (H)  DEV_CONTEXT_PATH 미끼 파일       → base=integ, 미끼 불변
-#   (I)  A 뒤 current_topic·status 변경   → current_topic 만 대상 토픽으로, topics·config 유지
+#   (I)  A 뒤 current_topic·status 변경   → current_topic 이 대상 토픽으로, 대상 토픽 항목과 config 유지
 #   (F)  표식 없는 worktree 의 .claude 링크 → 종료 코드 1, teardown 안내, 표식 없음, main 불변
 #   (G)  worktree 에 다른 settings.local.json 만 있음 → 실파일화, main 것으로 덮어씀
 #   (G2) worktree settings.local.json 이 main 파일 링크 → 실파일로 교체, main 파일 불변
@@ -262,6 +269,95 @@ rm -rf "$FIX/docs/_local/topics"
 run_prov "$WORK/p5/out" "$TOPIC" "$FIX"
 check "p5 exit code 0" rc_is "$WORK/p5/out" 0
 check "p5 empty local topics folder" test -d "$(wt_of "$FIX" "$TOPIC")/docs/_local/topics" -a ! -e "$(wt_of "$FIX" "$TOPIC")/docs/_local/topics/$TOPIC"
+
+# --- 상태 사본 범위 (S1–S4) ---
+# add_topic <dev-context.json> <name> — 다른 토픽 항목을 추가한다.
+add_topic() {
+  node -e '
+    const fs = require("fs"); const [f, t] = process.argv.slice(1)
+    const c = JSON.parse(fs.readFileSync(f, "utf8"))
+    c.topics[t] = { phase: "spec", status: "drafting", spec: `docs/topics/${t}/spec.md` }
+    fs.writeFileSync(f, JSON.stringify(c, null, 2) + "\n")
+  ' "$1" "$2"
+}
+# set_current <dev-context.json> <name> — current_topic 을 직접 바꾼다(CLI 를 거치지 않음).
+set_current() {
+  node -e '
+    const fs = require("fs"); const [f, t] = process.argv.slice(1)
+    const c = JSON.parse(fs.readFileSync(f, "utf8")); c.current_topic = t
+    fs.writeFileSync(f, JSON.stringify(c, null, 2) + "\n")
+  ' "$1" "$2"
+}
+# topic_keys <dev-context.json> — 정렬한 topics 키를 쉼표로 출력한다.
+topic_keys() {
+  node -e '
+    const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
+    process.stdout.write(Object.keys(c.topics).sort().join(","))
+  ' "$1"
+}
+keys_are() { [ "$(topic_keys "$1")" = "$2" ]; }
+# current_is <dev-context.json> <value> — current_topic 원값(null 은 빈 문자열).
+current_is() {
+  [ "$(node -e '
+    const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
+    process.stdout.write(c.current_topic === null || c.current_topic === undefined ? "" : String(c.current_topic))
+  ' "$1")" = "$2" ]
+}
+
+FIX="$WORK/s/repo"
+make_deployed_fixture "$FIX" integ other-topic
+git -C "$FIX" branch integ
+MDC="$FIX/docs/_local/dev-context.json"
+add_topic "$MDC" other-topic
+WT="$(wt_of "$FIX" "$TOPIC")"
+WDC="$WT/docs/_local/dev-context.json"
+
+# --- (S1) 최초 프로비저닝: 사본에 대상 토픽만 남김, main 불변 ---
+run_prov "$WORK/s/out-s1" "$TOPIC" "$FIX"
+check "S1 exit code 0" rc_is "$WORK/s/out-s1" 0
+check "S1 worktree copy keeps only the target topic" keys_are "$WDC" "$TOPIC"
+check "S1 worktree current_topic is the target topic" current_is "$WDC" "$TOPIC"
+check "S1 worktree copy keeps config.git.baseBranch integ" test "$(DEV_CONTEXT_PATH="$WDC" node "$FIX/.harness/scripts/dev-context.js" read --field=config.git.baseBranch)" = integ
+check "S1 main topics unchanged" keys_are "$MDC" "$TOPIC,other-topic"
+check "S1 main current_topic unchanged" current_is "$MDC" other-topic
+check "S1 stdout has scoped line" stdout_has "$WORK/s/out-s1" "[5] state copy scoped to $TOPIC"
+
+# --- (S1b) worktree 에서 토픽 제거 → current_topic 이 null ---
+cp "$WDC" "$WORK/s/s1-copy.json"
+DEV_CONTEXT_PATH="$WORK/s/s1-copy.json" node "$WT/.harness/scripts/dev-context.js" remove-topic --topic="$TOPIC"
+check "S1b current_topic is null after removing the topic" test -z "$(DEV_CONTEXT_PATH="$WORK/s/s1-copy.json" node "$WT/.harness/scripts/dev-context.js" read --field=current_topic)"
+
+# --- (S2) 기존 worktree 재실행이 다른 토픽을 정리 ---
+add_topic "$WDC" other-topic
+set_current "$WDC" other-topic
+run_prov "$WORK/s/out-s2" "$TOPIC" "$FIX"
+check "S2 exit code 0" rc_is "$WORK/s/out-s2" 0
+check "S2 worktree copy keeps only the target topic" keys_are "$WDC" "$TOPIC"
+check "S2 worktree current_topic is the target topic" current_is "$WDC" "$TOPIC"
+
+# --- (S3) 옛 .harness 사본(scope-topic 없음)에서도 hub CLI 로 정리, 사본은 그대로 ---
+sed 's/case '"'"'scope-topic'"'"':/case '"'"'scope-topic-absent'"'"':/' "$WT/.harness/scripts/dev-context.js" > "$WORK/s/old-dev-context.js"
+cp "$WORK/s/old-dev-context.js" "$WT/.harness/scripts/dev-context.js"
+check "S3 fixture: worktree .harness copy lacks scope-topic" test "$(grep -c "case 'scope-topic':" "$WT/.harness/scripts/dev-context.js")" = 0
+check "S3 fixture: scope-topic case renamed in the copy" test "$(grep -c "case 'scope-topic-absent':" "$WT/.harness/scripts/dev-context.js")" = 1
+add_topic "$WDC" other-topic
+rm -rf "$WORK/s/harness-before"
+cp -R "$WT/.harness" "$WORK/s/harness-before"
+run_prov "$WORK/s/out-s3" "$TOPIC" "$FIX"
+check "S3 exit code 0" rc_is "$WORK/s/out-s3" 0
+check "S3 worktree copy keeps only the target topic" keys_are "$WDC" "$TOPIC"
+check "S3 isolation probe is the target topic" probe_is "$WORK/s/out-s3" "$TOPIC"
+same_tree() { local d; d="$(diff -r "$1" "$2")" && [ -z "$d" ]; }
+check "S3 old .harness copy unchanged" same_tree "$WORK/s/harness-before" "$WT/.harness"
+
+# --- (S4) worktree 사본에 대상 토픽이 없음 → 종료 코드 3, 사본 불변 ---
+DEV_CONTEXT_PATH="$WDC" node "$FIX/.harness/scripts/dev-context.js" remove-topic --topic="$TOPIC"
+cp "$WDC" "$WORK/s/s4.before"
+run_prov "$WORK/s/out-s4" "$TOPIC" "$FIX"
+check "S4 exit code 3" rc_is "$WORK/s/out-s4" 3
+check "S4 stderr has not found" stderr_has "$WORK/s/out-s4" "scope-topic: topic '$TOPIC' not found"
+check "S4 worktree copy unchanged" same_file_c "$WORK/s/s4.before" "$WDC"
+check "S4 no provisioned line" sh -c '! grep -qF "[wf-worktree-context] provisioned:" "$1/stdout"' _ "$WORK/s/out-s4"
 
 # --- (D) config.git.baseBranch 없음 → 기본값 없이 정지 ---
 # develop 브랜치가 있어도 develop 으로 떨어지지 않아야 한다.

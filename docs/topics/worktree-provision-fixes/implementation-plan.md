@@ -17,11 +17,11 @@
 
 ## Story List
 
-### [ ] Story 1: dev-context.js에 scope-topic 명령 추가
+### [x] Story 1: dev-context.js에 scope-topic 명령 추가
 - **Type**: infra
 - **Goal**: `dev-context.js scope-topic --topic=<t>`가 상태 파일의 `topics`에 `<t>`만 남기고 `current_topic`을 `<t>`로 두며 나머지 최상위 키를 유지하고, `<t>`가 없으면 종료 코드 3으로 끝나게 한다(스펙 §2 목표 4).
 - **Tasks**:
-  - [ ] T1.1 — Write failing scope-topic tests in dev-context.test.js
+  - [x] T1.1 — Write failing scope-topic tests in dev-context.test.js
     - 새 `describe('scope-topic')`. 픽스처는 토픽 `a`·`b`, `current_topic: 'b'`, `config: { git: { baseBranch: 'integ' } }`, 임의 최상위 키 `extra: 1`
     - 성공: 종료 코드 0, stdout 빈 출력, `Object.keys(ctx.topics)`가 `['a']`, `ctx.topics.a`가 실행 전과 deepEqual, `current_topic === 'a'`, `config`·`extra`가 실행 전과 deepEqual, `updatedAt`이 ISO 문자열로 갱신됨
     - 원본 보존(정규화하지 않음): 대상 토픽이 `currentTask`만 가지면(`currentStory` 없음) 실행 뒤에도 `currentTask`가 그대로이고 `currentStory`가 생기지 않음. `config`가 없으면 실행 뒤에도 없고, 객체가 아니면(`config: 'x'`) 값이 그대로임. 세 픽스처 모두 `topics`·`current_topic`·`updatedAt`을 뺀 최상위 키와 대상 토픽 항목이 실행 전과 deepEqual
@@ -31,12 +31,12 @@
     - 상태 파일 없음: 종료 코드 3, 파일이 생기지 않음
     - `--topic` 누락: 종료 코드 2, stderr `scope-topic: --topic required`
     - 알 수 없는 서브커맨드의 `Available:` 목록에 `scope-topic`이 있음(1074행 테스트 옆에 assertion 추가)
-  - [ ] T1.2 — Register scope-topic in the validation test command table
+  - [x] T1.2 — Register scope-topic in the validation test command table
     - `dev-context.validation.test.js`의 `TOPIC_COMMANDS`(119–126행)에 `'scope-topic': (n) => ['scope-topic', \`--topic=${n}\`]` 추가 → 이름 규칙(exit 2, 상태 파일을 읽기 전 검사)과 `Object.hasOwn` 조회(`toString`·미등록 이름 → exit 3 `scope-topic: topic '<n>' not found`)가 기존 루프로 검증된다
     - 이름 검사 순서: "name rule is checked before the state file is read" 테스트(363–366행)에 `scope-topic` 사례를 추가한다. 상태 파일이 `{broken`일 때 `scope-topic --topic=constructor` → 종료 코드 2, stderr `scope-topic: invalid topic name '`으로 시작, 파일 바이트 불변
     - `missing required arguments` 표(142–157행)에 `['scope-topic']` 추가
     - `remove-topic`과 같은 존재 규칙: 값이 객체가 아닌 항목(`topics: { bad: 'x' }`)도 키가 있으면 존재로 본다 → `scope-topic --topic=bad`는 종료 코드 0, `topics`가 `{ bad: 'x' }`, `current_topic === 'bad'` (테스트 1개 추가)
-  - [ ] T1.3 — Implement the scope-topic case in dev-context.js
+  - [x] T1.3 — Implement the scope-topic case in dev-context.js
     - `remove-topic`(578–596행)과 같은 순서: `--topic` 필수(exit 2) → `requireValidTopicName('scope-topic', topic)` → 상태 읽기 → 토픽이 없으면 `fail(EXIT_RULE, \`scope-topic: topic '${topic}' not found\`)`
     - 상태는 `readContext()`가 아니라 원본 파싱 결과(`parseContextFile()`)로 읽는다. `readContext()`는 `currentTask`를 `currentStory`로 옮기고 없거나 객체가 아닌 `config`를 `{}`로 바꾸므로(122–147행) 스펙 §2 목표 4의 유지 조건에 맞지 않는다. 옛 필드 변환은 지금처럼 다음 쓰기 명령이 한다. 파일이 없거나(`null`) `topics`가 객체가 아니면 토픽이 없는 것으로 본다
     - 존재 판정은 `Object.hasOwn(topics, topic)`
@@ -44,15 +44,16 @@
     - 없는 토픽일 때 `writeContext`를 호출하지 않는다(파일 불변, 상태 파일이 없으면 만들지 않음)
     - 718행 `unknown subcommand` 메시지의 `Available:` 목록에 `scope-topic` 추가
     - 파일 길이가 800행을 넘지 않는지 확인(현재 720행)
-  - [ ] T1.4 — Run both dev-context test files
+  - [x] T1.4 — Run both dev-context test files
 - **Completion Criteria**:
-  - [ ] T1.1·T1.2 테스트를 먼저 작성해 실패를 확인한 뒤 구현한다(구현 전 `node --test src/.harness/scripts/dev-context.test.js`가 scope-topic 케이스에서 실패)
-  - [ ] `node --test src/.harness/scripts/dev-context.test.js src/.harness/scripts/dev-context.validation.test.js` 종료 코드 0
-  - [ ] 기존 `remove-topic`·`set-field`·`resolve-base` 테스트가 수정 없이 통과한다(위 명령에 포함)
-  - [ ] 손상된 상태 파일에 잘못된 `--topic`을 준 `scope-topic`이 종료 코드 2와 이름 오류로 끝나고 파일 바이트가 그대로임을 테스트가 확인한다(위 명령에 포함)
-  - [ ] 원본 보존 픽스처 3개(`currentTask`만 있는 토픽, `config` 없음, 객체가 아닌 `config`)의 테스트가 통과한다(위 명령에 포함)
-  - [ ] 없는 토픽에서 파일 바이트가 바뀌지 않음을 테스트가 확인한다(`expectExit`의 `assertUnchanged` 또는 바이트 비교)
-  - [ ] `wc -l src/.harness/scripts/dev-context.js` 결과 800 미만
+  - [x] T1.1·T1.2 테스트를 먼저 작성해 실패를 확인한 뒤 구현한다(구현 전 `node --test src/.harness/scripts/dev-context.test.js`가 scope-topic 케이스에서 실패)
+  - [x] `node --test src/.harness/scripts/dev-context.test.js src/.harness/scripts/dev-context.validation.test.js` 종료 코드 0
+  - [x] 기존 `remove-topic`·`set-field`·`resolve-base` 테스트가 수정 없이 통과한다(위 명령에 포함)
+  - [x] 손상된 상태 파일에 잘못된 `--topic`을 준 `scope-topic`이 종료 코드 2와 이름 오류로 끝나고 파일 바이트가 그대로임을 테스트가 확인한다(위 명령에 포함)
+  - [x] 원본 보존 픽스처 3개(`currentTask`만 있는 토픽, `config` 없음, 객체가 아닌 `config`)의 테스트가 통과한다(위 명령에 포함)
+  - [x] 없는 토픽에서 파일 바이트가 바뀌지 않음을 테스트가 확인한다(`expectExit`의 `assertUnchanged` 또는 바이트 비교)
+  - [x] `wc -l src/.harness/scripts/dev-context.js` 결과 800 미만
+- **Done**: f33d20b3982f7a729d14a55208005582141658cb
 - **Commit**: `feat(script): 토픽 하나만 남기는 dev-context scope-topic 명령 추가`
   ```
   상태 파일의 topics 에 지정 토픽만 남기고 current_topic 을 그 토픽으로 둔다.

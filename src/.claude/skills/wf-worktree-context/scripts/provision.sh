@@ -28,7 +28,8 @@
 # 복사하는 것은 dev-context.json 과 로컬 토픽 폴더(docs/_local/topics/<topic>/)뿐이다.
 #
 # 종료 코드: 0 성공 · 1 자기 동기화 전 링크 발견 · 2 인자·base 오류 · 3 base 미설정·토픽 미등록·
-#            토픽 문서가 base 에 커밋되지 않음·커밋 확인 실행 실패(topic-docs.js check 출력을 stderr 로)
+#            토픽 문서가 base 에 커밋되지 않음·커밋 확인 실행 실패(topic-docs.js check 출력을 stderr 로)·
+#            worktree 상태 사본에 대상 토픽이 없음(사본은 바꾸지 않음)
 #
 # 각 주입 단계는 대상이 이미 있으면 skip 한다(멱등). 재실행하면 누락분만 채운다.
 set -euo pipefail
@@ -231,17 +232,19 @@ if [ -d "$MAIN/docs/_local/topics/$TOPIC" ]; then
 else
   echo "[5] no local topic folder in main — skip"
 fi
-# dev-context.json per-worktree (current_topic 격리). main 에 없으면(/flow-spec 전) 방어적 skip.
+# dev-context.json per-worktree (대상 토픽만 남김). main 에 없으면(/flow-spec 전) 방어적 skip.
 if [ ! -f "$WT/docs/_local/dev-context.json" ] && [ -f "$MAIN/docs/_local/dev-context.json" ]; then
   cp "$MAIN/docs/_local/dev-context.json" "$WT/docs/_local/dev-context.json"
   echo "[5] dev-context.json provisioned (per-worktree)"
 elif [ ! -f "$MAIN/docs/_local/dev-context.json" ]; then
   echo "[5] WARN: main docs/_local/dev-context.json not found — re-provision after /flow-spec" >&2
 fi
-# current_topic 은 복사 여부와 무관하게 실행마다 대상 토픽으로 쓴다(실패하면 set -e 로 종료).
+# 복사 여부와 무관하게 실행마다 사본을 대상 토픽만 남기도록 정리하고 current_topic 을 대상 토픽으로 둔다.
+# worktree .harness 사본은 옛 버전일 수 있으므로, 실행 중인 provision.sh 와 같은 배포본인 hub CLI 를 쓴다.
+# 상태 파일은 resolve_base 와 같이 DEV_CONTEXT_PATH 로 고정한다. 실패(대상 토픽 없음 → 3)는 set -e 로 그대로 종료한다.
 if [ -f "$WT/docs/_local/dev-context.json" ]; then
-  DEV_CONTEXT_PATH="$WT/docs/_local/dev-context.json" node "$WT/.harness/scripts/dev-context.js" set-field --field=current_topic --value="$TOPIC"
-  echo "[5] current_topic set: $TOPIC"
+  DEV_CONTEXT_PATH="$WT/docs/_local/dev-context.json" node "$MAIN/.harness/scripts/dev-context.js" scope-topic --topic="$TOPIC"
+  echo "[5] state copy scoped to $TOPIC"
 fi
 
 # --- 6. git status 누출 처리: 공용 $MAIN/.git/info/exclude 에 실제 주입분만 등록.
