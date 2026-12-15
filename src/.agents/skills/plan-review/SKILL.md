@@ -1,5 +1,5 @@
 ---
-version: 12
+version: 13
 name: plan-review
 description: >-
   Review an implementation plan against an 8-point quality gate. Resolves plan
@@ -37,7 +37,7 @@ Both modes use the same checks, decision rules, and report format, and both name
 
 ## Shell commands
 
-This applies in both modes. Run each shell command this skill names as one shell call on its own, exactly as written with its placeholders filled in; a code block that lists several commands is several calls. Do not join commands with unquoted `&&`, `;`, `|`, `||`, or `$(…)`, and do not add any other command (such as `echo`, `ls`, or `cat`) before, after, or around it. Characters inside a quoted argument belong to that one command and are allowed: the answer-required check's quoted pattern `'## (<ID1>|<ID2>|...)'` contains `|` and still runs as one command, and a `\` line continuation inside one command keeps it one command. Run no shell command that this skill does not name; in particular, run no `ls`, `find`, `cat`, `head`, `echo`, `test`, or `pwd`. To read a file, use the file-reading tool; when you have no file-reading tool, run `grep -n '' <file>`, one call per file (each output line is `<line number>:<text>`). To list a directory or find files (for example the review reports in `<dirname(plan)>`), use the file-listing or file-search tool; when you have neither, run `grep -R -l --include='<pattern>' '' <dir>` (for example `--include='plan-review-*.md'`) and keep only paths directly in `<dir>` (an empty file is not listed). These two `grep` forms are commands this skill names.
+This applies in both modes. Run each shell command this skill names as one shell call on its own, exactly as written with its placeholders filled in; a code block that lists several commands is several calls. Do not join commands with unquoted `&&`, `;`, `|`, `||`, or `$(…)`, and do not add any other command (such as `echo`, `ls`, or `cat`) before, after, or around it. Characters inside a quoted argument belong to that one command and are allowed: the answer-required check's quoted pattern `'## (<ID1>|<ID2>|...)'` contains `|` and still runs as one command, and a `\` line continuation inside one command keeps it one command. Run no shell command that this skill does not name; in particular, run no `ls`, `find`, `cat`, `head`, `echo`, `test`, or `pwd`. To read a file, use the file-reading tool; when you have no file-reading tool, run `grep -n '' <file>`, one call per file (each output line is `<line number>:<text>`). To list a directory or find files (for example the review reports in `<localDir>`), use the file-listing or file-search tool; when you have neither, run `grep -R -l --include='<pattern>' '' <dir>` (for example `--include='plan-review-*.md'`) and keep only paths directly in `<dir>` (an empty file is not listed). These two `grep` forms are commands this skill names.
 
 ## Language and messages
 
@@ -69,7 +69,7 @@ Resolve the plan path using the first matching source:
 
 1. **Explicit argument** — user provides the path directly. User invocation example (do not run):
    ```
-   codex "plan-review 스킬로 docs/_local/active/<topic>/implementation-plan.md를 리뷰해줘"
+   codex "plan-review 스킬로 docs/topics/<topic>/implementation-plan.md를 리뷰해줘"
    ```
 
 2. **Auto-resolution** — read from dev-context.json:
@@ -96,13 +96,14 @@ Do not infer the spec path from the plan path or directory.
 
 ### Derived values
 
-- Review report path → caller-record mode: the path given in the prompt. Manual mode: `<dirname(plan)>/plan-review-<yymmddhhmmss>.md`, where `<yymmddhhmmss>` comes from "Report naming" (e.g. `plan-review-260415143022.md`)
+- Report folder `<localDir>` → the output of `node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir`, with `<topic>` as in "Report naming" (`docs/_local/topics/<topic>` for a topic registered by `/flow-spec`). Review reports go there, not next to the plan in the tracked folder `docs/topics/<topic>/`. Manual mode only: when the command exits non-zero or prints an empty line, output {{msg:REVIEW_NO_LOCAL_DIR}} (`{topic}` is `<topic>`) and stop without writing a report.
+- Review report path → caller-record mode: the path given in the prompt. Manual mode: `<localDir>/plan-review-<yymmddhhmmss>.md`, where `<yymmddhhmmss>` comes from "Report naming" (e.g. `plan-review-260415143022.md`)
 
 ### Report naming
 
 Reserved-name rule: the new report's timestamp is the later of the current time and "the latest reserved timestamp + 1 second". Reserved names are every `spec-review-*` and `plan-review-*` file in the review directory (any extension: `.md`, `.md.pending`, `.md.rejected`, `.md.rejected.<n>`), plus the topic's `reviewBaseline`, `specReview`, and `planReview` values. A pointer whose file no longer exists still counts.
 
-In manual mode, apply the rule immediately before writing the report in step 4. Use only these commands: `date`, `grep`, and `node .harness/scripts/dev-context.js read`. `<dir>` is `<dirname(plan)>`. `<topic>` is the topic whose state step 4 updates (`current_topic`).
+In manual mode, apply the rule immediately before writing the report in step 4. Use only these commands: `date`, `grep`, and `node .harness/scripts/dev-context.js read`. `<dir>` is `<localDir>`. `<topic>` is the topic whose state step 4 updates (`current_topic`).
 
 1. Current time:
    ```bash

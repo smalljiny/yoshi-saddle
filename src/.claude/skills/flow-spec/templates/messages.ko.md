@@ -358,12 +358,6 @@ Required Fix {fix_id}를 기각할까요?
 확정 상태는 그대로 둡니다. 아래 문제를 해결한 뒤 /flow-spec {topic}을 다시 실행하면 남은 단계부터 이어 갑니다.
 ```
 
-## SPEC_COMMIT_PROBLEM
-
-```text
-  - {code}: {detail}
-```
-
 ## SPEC_COMMIT_BRANCH_MISMATCH
 
 ```text
@@ -376,24 +370,6 @@ Required Fix {fix_id}를 기각할까요?
 ```text
 원격 기준 브랜치가 이 체크아웃보다 앞서 있습니다. rebase는 하지 않았습니다.
 {base_branch}를 직접 최신으로 맞춘 뒤(예: rebase로 pull) /flow-spec {topic}을 다시 실행해 push하세요.
-```
-
-## SPEC_COMMIT_NONE
-
-```text
-새 커밋 없음(이미 커밋됨)
-```
-
-## SPEC_PUSH_DONE
-
-```text
-push 완료
-```
-
-## SPEC_PUSH_UP_TO_DATE
-
-```text
-이미 원격에 있음
 ```
 
 ## SPLIT_PARENT_RETIRED

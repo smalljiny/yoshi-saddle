@@ -358,12 +358,6 @@ The spec for {topic} is confirmed, but its documents are not yet committed and p
 The state stays confirmed. Fix the problem below, then run /flow-spec {topic} again to resume from the step left undone.
 ```
 
-## SPEC_COMMIT_PROBLEM
-
-```text
-  - {code}: {detail}
-```
-
 ## SPEC_COMMIT_BRANCH_MISMATCH
 
 ```text
@@ -376,24 +370,6 @@ Run /flow-spec {topic} again in the checkout that has {base_branch} checked out 
 ```text
 The remote base branch is ahead of this checkout. Nothing was rebased.
 Update {base_branch} yourself (for example, pull with rebase), then run /flow-spec {topic} again to push.
-```
-
-## SPEC_COMMIT_NONE
-
-```text
-no new commit (already committed)
-```
-
-## SPEC_PUSH_DONE
-
-```text
-pushed
-```
-
-## SPEC_PUSH_UP_TO_DATE
-
-```text
-already on the remote
 ```
 
 ## SPLIT_PARENT_RETIRED

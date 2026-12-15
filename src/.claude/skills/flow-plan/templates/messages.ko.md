@@ -1,20 +1,20 @@
 ## TOPIC_NOT_IN_BACKLOG
 
 ```text
-'{topic}'이 backlog에 없습니다.
+'{topic}'에는 플랜할 확정 스펙이 없습니다(토픽이 등록되지 않았거나 docs/topics/{topic}/spec.md가 없음).
 먼저 /flow-spec {topic}으로 스펙을 작성하세요.
 ```
 
 ## NO_BACKLOG_TOPIC
 
 ```text
-플랜할 토픽이 없습니다. 먼저 /flow-spec <topic>을 실행하세요.
+스펙이 확정된 플랜 대상 토픽이 없습니다. 먼저 /flow-spec <topic>을 실행하세요.
 ```
 
 ## BACKLOG_LIST_TITLE
 
 ```text
-백로그 토픽 목록:
+스펙이 확정된 토픽 목록:
 ```
 
 ## BACKLOG_LIST_ITEM
@@ -57,7 +57,7 @@ plan-review는 current_topic 기준으로 spec을 해석합니다.
 ## PLAN_WRITTEN
 
 ```text
-구현 계획이 작성되었습니다: docs/_local/active/{topic}/implementation-plan.md
+구현 계획이 작성되었습니다: docs/topics/{topic}/implementation-plan.md
 
 plan-review를 실행하세요:
   {manual_command}
@@ -68,7 +68,7 @@ plan-review를 실행하세요:
 ## PLAN_WRITTEN_NO_COMMAND
 
 ```text
-구현 계획이 작성되었습니다: docs/_local/active/{topic}/implementation-plan.md
+구현 계획이 작성되었습니다: docs/topics/{topic}/implementation-plan.md
 ```
 
 ## AUTO_REVIEW_MAX
@@ -112,4 +112,45 @@ Auto-review Stopped at attempt 3. Maximum attempts reached.
 
 ```text
 (없음)
+```
+
+## LOCAL_DIR_MISSING
+
+```text
+토픽 {topic}에 로컬 폴더(localDir)가 없습니다. 아직 옛 폴더 구조를 쓰고 있습니다.
+node .harness/scripts/dev-context.js migrate-layout으로 새 구조로 옮긴 뒤 /flow-plan {topic}을 다시 실행하세요.
+```
+
+## PLAN_COMMITTED
+
+```text
+구현 계획을 기준 브랜치에 커밋했습니다: {sha} ({push_state})
+```
+
+## PLAN_COMMIT_FAILED
+
+```text
+{topic}의 계획은 확정되었지만 implementation-plan.md가 아직 기준 브랜치에 커밋·push되지 않았습니다.
+확정 상태는 그대로 둡니다. 아래 문제를 해결한 뒤 /flow-plan {topic}을 다시 실행하면 남은 단계부터 이어 갑니다.
+```
+
+## PLAN_COMMIT_BRANCH_MISMATCH
+
+```text
+토픽 문서는 기준 브랜치 {base_branch}를 체크아웃한 곳에서 커밋하는데, 이 체크아웃은 다른 브랜치에 있습니다.
+{base_branch}가 체크아웃된 곳(보통 주 체크아웃)에서 /flow-plan {topic}을 다시 실행하세요. 다른 worktree가 {base_branch}를 쓰고 있지 않으면 여기서 체크아웃해도 됩니다.
+```
+
+## PLAN_COMMIT_PUSH_REJECTED
+
+```text
+원격 기준 브랜치가 이 체크아웃보다 앞서 있습니다. rebase는 하지 않았습니다.
+{base_branch}를 직접 최신으로 맞춘 뒤(예: rebase로 pull) /flow-plan {topic}을 다시 실행해 push하세요.
+```
+
+## SPEC_NOT_COMMITTED
+
+```text
+{topic}의 스펙은 확정되었지만 아직 기준 브랜치에 커밋·push되지 않아 플랜을 멈췄습니다.
+상태는 바꾸지 않았습니다. 아래 문제를 해결한 뒤 /flow-plan {topic}을 다시 실행하세요.
 ```

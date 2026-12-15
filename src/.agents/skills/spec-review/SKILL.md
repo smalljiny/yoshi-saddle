@@ -1,5 +1,5 @@
 ---
-version: 17
+version: 18
 name: spec-review
 description: >-
   Review a spec document against an 8-point quality gate. Resolves spec path from:
@@ -98,7 +98,7 @@ If the user explicitly provides a spec path, always use it regardless of `dev-co
 ### Derived values
 
 - Topic → the last path segment of `<dirname(spec)>` (`docs/topics/<topic>/spec.md` → `<topic>`).
-- Report folder `<localDir>` → the output of `node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir` (`docs/_local/topics/<topic>` for a topic registered by `/flow-spec`). Manual mode only: when the command exits non-zero or prints an empty line, state that the topic has no `localDir` and stop without writing a report. Caller-record mode does not need it to write the report (the path is given), and lists the previous report in the given path's folder.
+- Report folder `<localDir>` → the output of `node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir` (`docs/_local/topics/<topic>` for a topic registered by `/flow-spec`). Manual mode only: when the command exits non-zero or prints an empty line, output {{msg:REVIEW_NO_LOCAL_DIR}} (`{topic}` is `<topic>`) and stop without writing a report. Caller-record mode does not need it to write the report (the path is given), and lists the previous report in the given path's folder.
 - Review report path → caller-record mode: the path given in the prompt. Manual mode: `<localDir>/spec-review-<yymmddhhmmss>.md`, where `<yymmddhhmmss>` comes from "Report naming" (e.g. `spec-review-260415143022.md`)
 - Decision record path → `<dirname(spec)>/spec-decisions.md`
 - Previous report → from a listing of `<localDir>` (caller-record mode: the folder of the given report path) made with the file-listing tool (or, without one, the `grep -R -l` listing command in "Shell commands") before the new report is written, the first `spec-review-*.md` name in descending filename sort; none when no such file exists

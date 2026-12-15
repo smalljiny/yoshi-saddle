@@ -78,7 +78,7 @@
   {"file": ".agents/skills/eval-harness/SKILL.md", "text": "# 원자적 쓰기: jq 실패 시 기존 파일 보존", "reason": "instructions-en: X1"},
   {"file": ".agents/skills/eval-harness/SKILL.md", "text": "codex \"eval-harness 스킬로 stack-exa를 eval해줘\"", "reason": "instructions-en: X1"},
   {"file": ".agents/skills/eval-harness/SKILL.md", "text": "codex \"eval-harness 스킬로 stack-firecrawl를 eval해줘\"", "reason": "instructions-en: X1"},
-  {"file": ".agents/skills/plan-review/SKILL.md", "text": "codex \"plan-review 스킬로 docs/_local/active/<topic>/implementation-plan.md를 리뷰해줘\"", "reason": "instructions-en: X1"},
+  {"file": ".agents/skills/plan-review/SKILL.md", "text": "codex \"plan-review 스킬로 docs/topics/<topic>/implementation-plan.md를 리뷰해줘\"", "reason": "instructions-en: X1"},
   {"file": ".agents/skills/plan-review/SKILL.md", "text": "상태는 호출자가 기록한다", "reason": "parsed data token"},
   {"file": ".agents/skills/plan-review/references/checklist-template.md", "text": "Acceptance: N/M eval 통과", "reason": "consumer-parsed format token"},
   {"file": ".agents/skills/spec-review/SKILL.md", "text": "codex \"spec-review 스킬로 docs/topics/<topic>/spec.md를 리뷰해줘\"", "reason": "instructions-en: X1"},
