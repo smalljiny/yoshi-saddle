@@ -40,6 +40,7 @@
 #   (S2) 기존 worktree 사본에 other-topic 을 다시 넣고 current_topic 을 바꿔 재실행 → 대상 토픽만 남음
 #   (S3) S2 worktree 의 .harness 사본이 scope-topic 을 모르는 옛 버전 → hub CLI 로 정리, 옛 사본 불변
 #   (S4) worktree 사본에 대상 토픽이 없음 → 종료 코드 3, not found, 사본 바이트 불변, provisioned 줄 없음
+#   (S5a·b) docs/_local·상태 사본이 main 링크인 worktree 재실행 → 종료 코드 1, main 상태 파일 불변
 # 의존성 설치(7단계, 스텁 패키지 관리자와 제한 PATH, 모든 R 에서 [8] 출력 없음):
 #   (R0) package.json 없음                  → 스텁 호출 없음, [7] no package.json
 #   (R1) pnpm-lock.yaml 추적               → pnpm install --frozen-lockfile, status clean
@@ -53,6 +54,7 @@
 #   (R9) package-lock.json 추적 + 미추적 pnpm-lock.yaml 잔여물 재실행 → npm ci 한 번, 잔여 파일 불변, ?? 표시
 #   (R10a) package-lock.json/example 디렉터리와 yarn.lock 추적 → yarn 만 선택
 #   (R10b) package-lock.json/example 만 추적 → 설치 없음, R5 와 같은 WARN
+#   (R11) zsh 로 detect_lockfiles·install_deps 실행 → npm ci 를 인자 목록으로 한 번 (zsh 가 없으면 SKIP R11)
 # 하네스 원본 저장소 형태(src/·scripts/ 커밋, 루트 하네스는 self-sync, config.git.baseBranch=integ,
 # main current_topic=other). 이 저장소 밖(배포 대상)에서 실행하면 SKIP 한다:
 #   (A)  최초 프로비저닝                 → 네 항목 실파일·base 의 src/ 내용, main 불변, 공용 exclude 불변,
@@ -372,6 +374,30 @@ check "S4 stderr has not found" stderr_has "$WORK/s/out-s4" "scope-topic: topic 
 check "S4 worktree copy unchanged" same_file_c "$WORK/s/s4.before" "$WDC"
 check "S4 no provisioned line" sh -c '! grep -qF "[wf-worktree-context] provisioned:" "$1/stdout"' _ "$WORK/s/out-s4"
 
+# --- (S5) docs/_local 경로가 main 링크인 worktree → 종료 코드 1, main 상태 파일 불변 ---
+# s5_case <case> <linked item> — 정상 프로비저닝 뒤 그 항목을 main 쪽 같은 경로로 가리키는 링크로 바꾸고 재실행한다.
+s5_case() {
+  local c="$1" item="$2" fix wt mdc
+  fix="$WORK/$c/repo"
+  make_deployed_fixture "$fix" integ other-topic
+  git -C "$fix" branch integ
+  mdc="$fix/docs/_local/dev-context.json"
+  add_topic "$mdc" other-topic
+  wt="$(wt_of "$fix" "$TOPIC")"
+  run_prov "$WORK/$c/out-first" "$TOPIC" "$fix"
+  rm -rf "${wt:?}/$item"
+  ln -s "$fix/$item" "$wt/$item"
+  cp "$mdc" "$WORK/$c/main.before"
+  run_prov "$WORK/$c/out" "$TOPIC" "$fix"
+  check "$c first run exit code 0" rc_is "$WORK/$c/out-first" 0
+  check "$c exit code 1" rc_is "$WORK/$c/out" 1
+  check "$c stderr names the link" stderr_has "$WORK/$c/out" "[5] symlink found: $item — run teardown, then provision again"
+  check "$c main state file unchanged" same_file_c "$WORK/$c/main.before" "$mdc"
+  check "$c main keeps the other topic" keys_are "$mdc" "$TOPIC,other-topic"
+}
+s5_case s5a docs/_local
+s5_case s5b docs/_local/dev-context.json
+
 # --- 의존성 설치 (R0–R10): 스텁 패키지 관리자와 제한 PATH ---
 # 스텁은 이름과 인자를 STUB_LOG 에 한 줄로 남기고 STUB_RC(기본 0)로 끝난다. 파일은 만들지 않는다.
 STUB_ALL="$WORK/stub-bin"
@@ -542,6 +568,26 @@ check "R10b exit code 0" rc_is "$OUT" 0
 check "R10b no package manager call" stub_log_is "$OUT" ""
 check "R10b one WARN like R5" expect_warn "$OUT" "no tracked lockfile" "install skipped" "Install dependencies manually in $WT"
 check "R10b no [8]" no_step8 "$OUT"
+
+# (R11) zsh 에서도 설치 명령을 인자 목록으로 실행한다(단어 분리에 의존하지 않음).
+# provision.sh 의 detect_lockfiles·install_deps 만 떼어 zsh 로 R2 worktree(package-lock.json)에 실행한다.
+if command -v zsh >/dev/null 2>&1; then
+  OUT="$WORK/r/r11"
+  mkdir -p "$OUT"
+  : > "$OUT/stub.log"
+  awk '/^detect_lockfiles\(\) \{$/,/^}$/; /^install_deps\(\) \{$/,/^}$/' "$PROVISION" > "$OUT/fns.sh"
+  check "R11 fixture: both functions extracted" test "$(grep -cE '^(detect_lockfiles|install_deps)\(\) \{$' "$OUT/fns.sh")" = 2
+  check "R11 fixture: both function bodies closed" test "$(grep -c '^}$' "$OUT/fns.sh")" = 2
+  env PATH="$(restricted_path "$STUB_ALL")" STUB_LOG="$OUT/stub.log" WT="$(wt_of "$WORK/r/r2/repo" "$TOPIC")" \
+    zsh -c 'set -eu; source "$1"; detect_lockfiles; install_deps' _ "$OUT/fns.sh" >"$OUT/stdout" 2>"$OUT/stderr"
+  printf '%s\n' "$?" > "$OUT/rc"
+  check "R11 zsh exit code 0" rc_is "$OUT" 0
+  check "R11 zsh stub log is exactly: npm ci" stub_log_is "$OUT" "npm ci"
+  check "R11 zsh stdout has done line" stdout_has "$OUT" "[7] npm ci done"
+  check "R11 zsh no WARN" no_warn "$OUT"
+else
+  printf 'SKIP R11 (zsh not installed)\n'
+fi
 
 # --- (D) config.git.baseBranch 없음 → 기본값 없이 정지 ---
 # develop 브랜치가 있어도 develop 으로 떨어지지 않아야 한다.

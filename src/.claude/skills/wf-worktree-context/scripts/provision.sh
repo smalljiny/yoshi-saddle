@@ -27,7 +27,7 @@
 # 새 worktree 를 만들기 전에 세 문서가 base 에 커밋돼 있고 main 작업 트리와 같은지 확인한다.
 # 복사하는 것은 dev-context.json 과 로컬 토픽 폴더(docs/_local/topics/<topic>/)뿐이다.
 #
-# 종료 코드: 0 성공 · 1 자기 동기화 전 링크 발견 · 2 인자·base 오류 · 3 base 미설정·토픽 미등록·
+# 종료 코드: 0 성공 · 1 자기 동기화 전 링크 발견·docs/_local 경로의 링크 발견 · 2 인자·base 오류 · 3 base 미설정·토픽 미등록·
 #            토픽 문서가 base 에 커밋되지 않음·커밋 확인 실행 실패(topic-docs.js check 출력을 stderr 로)·
 #            worktree 상태 사본에 대상 토픽이 없음(사본은 바꾸지 않음)
 #
@@ -221,6 +221,15 @@ fi
 # --- 5. docs/_local per-worktree 실디렉토리 (blocker-1: codex workspace-write 가
 #         worktree 밖 symlink 쓰기 차단) + 로컬 토픽 폴더(리뷰 보고서 등) copy ---
 # 토픽 문서(docs/topics/<topic>/)는 base 체크아웃이 제공하므로 복사하지 않는다.
+# docs·docs/_local·상태 사본이 링크면 쓰기(특히 scope-topic 의 토픽 삭제)가 링크를 거쳐 main 에 닿으므로 멈춘다.
+LINKED=""
+for item in docs docs/_local docs/_local/topics "docs/_local/topics/$TOPIC" docs/_local/dev-context.json; do
+  if [ -L "$WT/$item" ]; then LINKED="$LINKED $item"; fi
+done
+if [ -n "$LINKED" ]; then
+  echo "[5] symlink found:$LINKED — run teardown, then provision again" >&2
+  exit 1
+fi
 mkdir -p "$WT/docs/_local/topics"
 if [ -d "$MAIN/docs/_local/topics/$TOPIC" ]; then
   if [ ! -e "$WT/docs/_local/topics/$TOPIC" ]; then
@@ -290,7 +299,8 @@ detect_lockfiles() {
   done
 }
 
-# install_deps — detect_lockfiles 결과로 고정 설치한다. 명령 문자열은 고정 리터럴만 쓴다.
+# install_deps — detect_lockfiles 결과로 고정 설치한다. 명령은 고정 리터럴만 쓴다.
+# 명령을 위치 매개변수로 두고 "$@" 로 실행해 bash·zsh 모두에서 단어 분리에 의존하지 않는다.
 install_deps() {
   local pm cmd update_cmd
   if [ -z "$PMS" ]; then
@@ -304,17 +314,18 @@ install_deps() {
   esac
   pm="$PMS"
   case "$pm" in
-    pnpm) cmd="pnpm install --frozen-lockfile"; update_cmd="pnpm install" ;;
-    npm) cmd="npm ci"; update_cmd="npm install" ;;
-    yarn) cmd="yarn install --frozen-lockfile"; update_cmd="yarn install" ;;
-    bun) cmd="bun install --frozen-lockfile"; update_cmd="bun install" ;;
+    pnpm) set -- pnpm install --frozen-lockfile; update_cmd="pnpm install" ;;
+    npm) set -- npm ci; update_cmd="npm install" ;;
+    yarn) set -- yarn install --frozen-lockfile; update_cmd="yarn install" ;;
+    bun) set -- bun install --frozen-lockfile; update_cmd="bun install" ;;
+    *) echo "[7] WARN unknown package manager $pm — install skipped" >&2; return 0 ;;
   esac
+  cmd="$*"
   if ! command -v "$pm" >/dev/null 2>&1; then
     echo "[7] WARN $pm not found in PATH — install skipped. Install $pm, then run in $WT: $cmd" >&2
     return 0
   fi
-  # $cmd 는 위 고정 리터럴이라 단어 분리가 의도대로다.
-  if ( cd "$WT" && $cmd >/dev/null 2>&1 ); then
+  if ( cd "$WT" && "$@" >/dev/null 2>&1 ); then
     echo "[7] $cmd done"
   else
     echo "[7] WARN $cmd failed (the lockfile may not match package.json) — run it in $WT to see the error. If the lockfile is stale, run $update_cmd there and commit the updated lockfile." >&2

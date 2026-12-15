@@ -39,7 +39,7 @@ src/.claude/skills/flow-worktree/
 | 2. 링크 주입 | `.claude`·`.codex`·`.agents`·`.mcp.json`·`AGENTS.md`·`CLAUDE.md`·`.serena` 중 worktree에 없는 항목만 main으로 링크한다 |
 | 3. `.harness` 복사 | worktree에 없을 때만 main에서 복사한다 |
 | 4. `.secrets` 복사 | main에 있고 worktree에 없을 때 복사한다 |
-| 5. `docs/_local` | per-worktree 실디렉토리. main의 로컬 토픽 폴더(`docs/_local/topics/<topic>/`, 리뷰 보고서 등)와 `dev-context.json`만 없을 때 복사한다. 스펙·계획·결정 기록(`docs/topics/<topic>/`)은 base 체크아웃이 제공하므로 복사하지 않는다. main에 로컬 토픽 폴더가 없으면 빈 `docs/_local/topics/`만 둔다. 사본이 있으면 실행마다 hub의 `dev-context.js scope-topic --topic=<topic>`으로 사본에 대상 토픽만 남기고 `current_topic`을 대상 토픽으로 둔다(`[5] state copy scoped to <topic>`). 사본에 대상 토픽이 없으면 종료 코드 3으로 멈추고 사본은 바꾸지 않는다 |
+| 5. `docs/_local` | per-worktree 실디렉토리. main의 로컬 토픽 폴더(`docs/_local/topics/<topic>/`, 리뷰 보고서 등)와 `dev-context.json`만 없을 때 복사한다. 스펙·계획·결정 기록(`docs/topics/<topic>/`)은 base 체크아웃이 제공하므로 복사하지 않는다. main에 로컬 토픽 폴더가 없으면 빈 `docs/_local/topics/`만 둔다. 사본이 있으면 실행마다 hub의 `dev-context.js scope-topic --topic=<topic>`으로 사본에 대상 토픽만 남기고 `current_topic`을 대상 토픽으로 둔다(`[5] state copy scoped to <topic>`). 사본에 대상 토픽이 없으면 종료 코드 3으로 멈추고 사본은 바꾸지 않는다. 쓰기 전에 worktree의 `docs`·`docs/_local`·`docs/_local/topics`·`docs/_local/topics/<topic>`·`docs/_local/dev-context.json`이 심볼릭 링크인지 확인하고, 하나라도 링크면 `[5] symlink found: <항목> — run teardown, then provision again`을 stderr에 내고 종료 코드 1로 끝난다(링크를 거쳐 main 상태 파일의 토픽을 지우지 않게 한다) |
 | 6. exclude | 실제로 주입·복사한 항목만 main의 공용 `.git/info/exclude`에 등록한다 |
 | 7. 의존성 설치 | `package.json`이 있으면 worktree에서 git이 추적하는 lockfile로 패키지 관리자를 정해 고정 설치한다(아래 Behavior). 없으면 `[7] no package.json — install skip` |
 | 9. 검증 출력 | 격리 확인(worktree 상태 파일의 `current_topic`)과 `git status --short` |
@@ -81,7 +81,7 @@ worktree 루트에서 `git -C "$WT" ls-files -- <file>` 출력이 후보 이름�
 | `yarn.lock` | `yarn install --frozen-lockfile` | `yarn install` |
 | `bun.lock`·`bun.lockb` | `bun install --frozen-lockfile` | `bun install` |
 
-고정 설치는 lockfile을 쓰지 않으므로, 예전 8단계(lockfile 드리프트 되돌림)는 없다. Yarn Berry(4.19.0 확인)도 `--frozen-lockfile`을 폐기 경고와 함께 받아들인다. 설치 출력은 버리고 결과만 한 줄로 낸다. 성공하면 `[7] <명령> done`(stdout)이고, 아래 경우는 `[7] WARN ` 한 줄을 stderr로 내고 다음 단계로 계속한다(종료 코드는 바뀌지 않는다).
+고정 설치는 lockfile을 쓰지 않으므로, 예전 8단계(lockfile 드리프트 되돌림)는 없다. Yarn Berry(4.19.0 확인)도 `--frozen-lockfile`을 폐기 경고와 함께 받아들인다. 명령은 위치 매개변수로 두고 `"$@"`로 실행해 셸의 단어 분리에 의존하지 않는다(zsh에서도 같다). 설치 출력은 버리고 결과만 한 줄로 낸다. 성공하면 `[7] <명령> done`(stdout)이고, 아래 경우는 `[7] WARN ` 한 줄을 stderr로 내고 다음 단계로 계속한다(종료 코드는 바뀌지 않는다).
 
 | 경우 | WARN 내용 |
 |---|---|
@@ -142,8 +142,8 @@ T3은 블록 안에서 `MAIN`을 다시 정한다. 그다음 main 상태 파일�
 
 | 픽스처 | 케이스 |
 |---|---|
-| 배포 대상 형태 | C(설정 base, 링크·복사본, 격리), C2(`.harness` 링크 회귀를 격리 확인이 드러냄), D(`develop` 폴백), E(`--base` 우선), E2·E3(잘못된 base 거부), L(`null` 거부), L2(줄바꿈 토픽 거부), R0–R10b(7단계: 관리자별 고정 설치 명령, lockfile 없음·복수·명령 없음·설치 실패 WARN, 추적되지 않는 lockfile 무시·보존, 같은 이름 디렉터리 제외, 8단계 출력 없음; 관리자 명령은 PATH 스텁) |
-| 하네스 원본 저장소 (이 저장소 HEAD의 `src/`·`scripts/`) | A(최초 프로비저닝), B(재실행 건너뜀), B2(기존 HEAD 유지), H(`DEV_CONTEXT_PATH` 미끼), I(`current_topic`이 대상 토픽, 대상 항목과 `config` 유지), S1–S4(다른 토픽 제거, 재실행 정리, 옛 `.harness` 사본에서도 hub CLI로 정리, 대상 토픽 없음 → 종료 코드 3·사본 불변), F·J(링크 오류), G·G2(`settings.local.json` 교체), K·M(`CLAUDE.md` 추적 여부), N(표식 삭제 뒤 복원) |
+| 배포 대상 형태 | C(설정 base, 링크·복사본, 격리), C2(`.harness` 링크 회귀를 격리 확인이 드러냄), D(base 미설정이면 `develop`이 있어도 기본값 없이 종료 코드 3), S1–S4(다른 토픽 제거, 재실행 정리, 옛 `.harness` 사본에서도 hub CLI로 정리, 대상 토픽 없음 → 종료 코드 3·사본 불변), S5a·S5b(`docs/_local`·상태 사본이 main 링크 → 종료 코드 1·main 상태 파일 불변), E(`--base` 우선), E2·E3(잘못된 base 거부), L(`null` 거부), L2(줄바꿈 토픽 거부), R0–R10b(7단계: 관리자별 고정 설치 명령, lockfile 없음·복수·명령 없음·설치 실패 WARN, 추적되지 않는 lockfile 무시·보존, 같은 이름 디렉터리 제외, 8단계 출력 없음; 관리자 명령은 PATH 스텁), R11(zsh로 설치 함수를 실행해도 명령을 인자 목록으로 실행; zsh가 없으면 SKIP) |
+| 하네스 원본 저장소 (이 저장소 HEAD의 `src/`·`scripts/`) | A(최초 프로비저닝), B(재실행 건너뜀), B2(기존 HEAD 유지), H(`DEV_CONTEXT_PATH` 미끼), I(`current_topic`이 대상 토픽, 대상 항목과 `config` 유지), F·J(링크 오류), G·G2(`settings.local.json` 교체), K·M(`CLAUDE.md` 추적 여부), N(표식 삭제 뒤 복원) |
 
 하네스 원본 저장소 케이스는 원본 저장소 밖에서 실행하면 SKIP한다.
 

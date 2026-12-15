@@ -126,7 +126,7 @@
 
 - 파싱 실패, 최상위 값이 객체가 아님, 읽기 실패: `dev-context: cannot parse <path>: <원인>` (exit 1). 파일이 없으면 기본값으로 시작한다.
 - 쓰기 실패: `dev-context: cannot write <path>: <원인>` (exit 1). 남은 임시 파일은 지운다.
-- 대상 토픽 값이 객체가 아님: `read --topic`·`set-field --topic`·`update-state`·`force-state`는 `dev-context: topic '<name>' in <path> is not an object` (exit 1). `register-topic`은 같은 이름이 있으면 값과 무관하게 exit 3, `remove-topic`은 키를 지운다. 다른 토픽과 전역 필드 명령은 영향이 없다.
+- 대상 토픽 값이 객체가 아님: `read --topic`·`set-field --topic`·`update-state`·`force-state`는 `dev-context: topic '<name>' in <path> is not an object` (exit 1). `register-topic`은 같은 이름이 있으면 값과 무관하게 exit 3, `remove-topic`은 키를 지운다. `scope-topic`은 키가 있으면 값과 무관하게 그 항목만 그대로 남긴다. 다른 토픽과 전역 필드 명령은 영향이 없다.
 
 #### resolve-base
 
