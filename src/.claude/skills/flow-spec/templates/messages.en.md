@@ -405,3 +405,17 @@ Restore it with git restore --staged --worktree -- 'docs/topics/{topic}', then r
 The spec of {topic} is not in the tracked topic folder (spec field: {spec}).
 Run node .harness/scripts/dev-context.js migrate-layout first, then run /flow-spec {topic} again.
 ```
+
+## STATE_UNKNOWN
+
+```text
+{topic} is in a state /flow-spec does not handle: {phase}:{status}. Nothing was changed.
+Check the topic state, then run /flow-spec {topic} again.
+```
+
+## PHASE_NOT_SPEC
+
+```text
+{topic} is no longer in the spec phase (current state: {phase}:{status}). Nothing was changed.
+Next command: {command}
+```

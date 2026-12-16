@@ -405,3 +405,17 @@ git restore --staged --worktree -- 'docs/topics/{topic}'로 되살린 뒤 /flow-
 {topic}의 스펙이 추적 토픽 폴더에 있지 않습니다(spec 필드: {spec}).
 먼저 node .harness/scripts/dev-context.js migrate-layout을 실행한 뒤 /flow-spec {topic}을 다시 실행하세요.
 ```
+
+## STATE_UNKNOWN
+
+```text
+{topic}은(는) /flow-spec이 다루지 않는 상태입니다: {phase}:{status}. 아무것도 바꾸지 않았습니다.
+토픽 상태를 확인한 뒤 /flow-spec {topic}을 다시 실행하세요.
+```
+
+## PHASE_NOT_SPEC
+
+```text
+{topic}은(는) 이미 스펙 단계가 아닙니다(현재 상태: {phase}:{status}). 아무것도 바꾸지 않았습니다.
+다음 명령: {command}
+```

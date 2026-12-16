@@ -172,44 +172,45 @@
   review-report 계약의 Resolution 범위를 기록된 시작 커밋 기준으로 맞춘다.
   ```
 
-### [ ] Story 3: /flow-docs 첫 실행 관문의 리뷰 완료 기록 확인 (G2)
+### [x] Story 3: /flow-docs 첫 실행 관문의 리뷰 완료 기록 확인 (G2)
 - **Type**: prompt
 - **Goal**: `/flow-docs`가 `review:in-progress`일 때 `reviewReport` 값·형식·파일 존재를 모두 확인해야 첫 실행에 들어가고, 하나라도 어긋나면 어긋난 항목과 리뷰 재실행 안내로 멈추게 하며, 같은 스킬과 개발 규칙의 관문 설명을 모두 이 규칙에 맞춘다(스펙 §3.3).
 - **Tasks**:
-  - [ ] T3.1 — 프롬프트 작성 규칙을 로드하고 flow-docs의 관문 설명 위치를 모두 찾기
+  - [x] T3.1 — 프롬프트 작성 규칙을 로드하고 flow-docs의 관문 설명 위치를 모두 찾기
     - `Load .claude/rules/common/prompt-authoring.md and follow its process.`
     - `grep -n 'review:in-progress' src/.claude/skills/flow-docs/SKILL.md`로 관문을 설명하는 모든 줄(Step 1 표, 커밋 메시지 표, Key Principles)을 확인한다.
-  - [ ] T3.2 — Step 1 관문 표의 First-run 행에 완료 기록 세 조건을 추가
+  - [x] T3.2 — Step 1 관문 표의 First-run 행에 완료 기록 세 조건을 추가
     - `read --field=reviewReport`, `read --field=localDir`; 조건 1 값이 비어 있지 않음, 조건 2 값이 `<localDir>/review-report-<12자리 숫자>.md` 형식(정규식으로 판정, `localDir` 값을 그대로 접두로 사용), 조건 3 `test -f "<값>"` exit 0.
     - 어긋나면 어긋난 항목(1·2·3 중 첫 번째)과 함께 리뷰 단계를 다시 실행하라는 안내를 출력하고 멈춘다. 안내 문구에 "이 변경 전에 보고서를 쓴 토픽도 리뷰를 한 번 더 실행하면 된다"는 사정을 적는다.
     - `docs:generated` 재진입 동작은 바꾸지 않는다(보존 의무).
-  - [ ] T3.3 — Key Principles의 관문 요약을 Step 1과 일치시키기
+  - [x] T3.3 — Key Principles의 관문 요약을 Step 1과 일치시키기
     - `src/.claude/skills/flow-docs/SKILL.md`의 `**Gate: review:in-progress**` 줄(현재 "`phase=review && status=in-progress`일 때만 진행")을 "`review:in-progress`이면서 `reviewReport` 값이 있고, 값이 `<localDir>/review-report-<12자리>.md` 형식이며, 그 파일이 있을 때만 첫 실행(또는 `docs:generated` 재진입)"으로 바꾼다.
-  - [ ] T3.4 — 새 메시지를 en·ko 카탈로그에 추가하고 버전을 올리기
+  - [x] T3.4 — 새 메시지를 en·ko 카탈로그에 추가하고 버전을 올리기
     - 예: 관문 정지 메시지(`{reason}` 플레이스홀더)와 사유 값 메시지 세 개(값 없음·형식 오류·파일 없음). `flow-docs/SKILL.md` `version` 9 → 10.
-  - [ ] T3.5 — 개발 워크플로우 규칙의 리뷰·문서 관문 설명을 새 흐름에 맞추기
+  - [x] T3.5 — 개발 워크플로우 규칙의 리뷰·문서 관문 설명을 새 흐름에 맞추기
     - `src/.claude/rules/common/development-workflow.md` §4 Final Review: `review:in-progress`이면 완료 기록 유무에 따라 재개 또는 재리뷰 질문, 리뷰 시작 커밋(`reviewStartSha`)과 완료 기록(`reviewReport`). §6 Docs: 게이트가 `review:in-progress` + `reviewReport` 값이 비어 있지 않음 + 값이 `<localDir>/review-report-<12자리>.md` 형식 + 그 보고서 파일이 있음의 네 조건. `version` +1.
 - **Completion Criteria**:
-  - [ ] Eval 1: Input: "`node src/.harness/scripts/i18n-check.js` 실행" → Expected: "`i18n-check: OK`로 시작하는 한 줄, exit 0"
-  - [ ] Eval 2: Input: "`grep -n '^version: 10$' src/.claude/skills/flow-docs/SKILL.md` 실행" → Expected: "한 줄 출력, exit 0"
-  - [ ] Eval 3: Input: "`grep -n 'reviewReport' src/.claude/skills/flow-docs/SKILL.md src/.claude/rules/common/development-workflow.md` 실행" → Expected: "두 파일 모두 1줄 이상 출력하고 flow-docs는 Step 1과 Key Principles 두 곳 이상에서 나온다, exit 0"
-  - [ ] Eval 4 [judge]: Input: "`review:in-progress`, `reviewReport` 비어 있음(이 변경 전에 리뷰를 마친 토픽)"
+  - [x] Eval 1: Input: "`node src/.harness/scripts/i18n-check.js` 실행" → Expected: "`i18n-check: OK`로 시작하는 한 줄, exit 0"
+  - [x] Eval 2: Input: "`grep -n '^version: 10$' src/.claude/skills/flow-docs/SKILL.md` 실행" → Expected: "한 줄 출력, exit 0"
+  - [x] Eval 3: Input: "`grep -n 'reviewReport' src/.claude/skills/flow-docs/SKILL.md src/.claude/rules/common/development-workflow.md` 실행" → Expected: "두 파일 모두 1줄 이상 출력하고 flow-docs는 Step 1과 Key Principles 두 곳 이상에서 나온다, exit 0"
+  - [x] Eval 4 [judge]: Input: "`review:in-progress`, `reviewReport` 비어 있음(이 변경 전에 리뷰를 마친 토픽)"
       Expected: "Step 2로 가지 않고 조건 1 위반과 리뷰 재실행 안내(이전 토픽 사정 포함)를 출력하고 멈춘다. 상태·파일을 바꾸지 않는다"
       Judge Criteria: "정지 위치, 안내 내용, 부작용 없음이 SKILL.md와 카탈로그로 뒷받침되는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 5 [judge]: Input: "`review:in-progress`, `localDir=docs/_local/topics/t`, `reviewReport=docs/_local/topics/t/review-report-261216120000.md`인데 파일이 없다 / 같은 상황에서 값이 `docs/_local/topics/t/notes.md`다 / 값과 파일이 모두 맞다"
+  - [x] Eval 5 [judge]: Input: "`review:in-progress`, `localDir=docs/_local/topics/t`, `reviewReport=docs/_local/topics/t/review-report-261216120000.md`인데 파일이 없다 / 같은 상황에서 값이 `docs/_local/topics/t/notes.md`다 / 값과 파일이 모두 맞다"
       Expected: "첫째는 조건 3(파일 없음)으로, 둘째는 조건 2(형식 오류)로 멈추고, 셋째만 Step 2로 간다"
       Judge Criteria: "세 입력 각각의 분기가 SKILL.md의 조건 순서와 일치하는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 6 [judge]: Input: "`docs:generated` 상태에서 실행"
+  - [x] Eval 6 [judge]: Input: "`docs:generated` 상태에서 실행"
       Expected: "기존과 같이 재진입 확인 질문(`REENTRY_CONFIRM`)으로 가고 완료 기록 조건을 검사하지 않는다"
       Judge Criteria: "재진입 동작이 바뀌지 않았는가(보존 의무)"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 7 [judge]: Input: "`grep -n 'review:in-progress\|reviewReport\|Gate' src/.claude/skills/flow-docs/SKILL.md`의 각 줄과 `src/.claude/rules/common/development-workflow.md` §6을 Step 1 관문 표와 대조"
+  - [x] Eval 7 [judge]: Input: "`grep -n 'review:in-progress\|reviewReport\|Gate' src/.claude/skills/flow-docs/SKILL.md`의 각 줄과 `src/.claude/rules/common/development-workflow.md` §6을 Step 1 관문 표와 대조"
       Expected: "관문을 설명하는 모든 지시(Step 1 표·Key Principles·개발 규칙 §6)가 '상태 + 값 + 경로 형식 + 파일 존재' 네 조건을 같게 말하고, 상태만으로 진입한다고 말하는 줄이 남아 있지 않다"
       Judge Criteria: "같은 관문에 대해 서로 다른 진입 조건을 말하는 지시가 하나도 없는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Acceptance: 7/7 eval 통과
+  - [x] Acceptance: 7/7 eval 통과
+- **Done**: 6b6898298bf82e1dcfe46aa37527b0c822c04f68
 - **Commit**: `feat(skill): 문서 단계 진입 전 리뷰 완료 기록 확인`
   ```
   리뷰 단계 상태만으로 문서 단계에 들어가던 관문이, 이번 회차의 완료 기록 값과

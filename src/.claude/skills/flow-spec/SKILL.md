@@ -1,5 +1,5 @@
 ---
-version: 15
+version: 16
 name: flow-spec
 description: Write a spec for a new topic. Registers the topic in dev-context.json, writes a spec draft using the brainstorming skill, runs the review loop with the engine selected by config.review.engine, and confirms the spec before planning.
 origin: harness
@@ -78,6 +78,26 @@ If no argument:
 
 **Detect current state and resume from the right step:**
 
+Run these steps in order before applying the re-entry table below.
+
+1. **Read the state.** Run:
+
+   ```bash
+   node .harness/scripts/dev-context.js read --topic=<topic> --field=phase
+   ```
+
+   Exit 0 means the topic is registered; the printed line is `<phase>`. Then read `<status>` with `node .harness/scripts/dev-context.js read --topic=<topic> --field=status`. Exit 3 from the `phase` read (`topic '<topic>' not found`) means the topic is not registered yet. Any other non-zero exit from either read: output {{msg:common:COMMAND_FAILED}} (`{command}` is the command line, `{error}` is its stderr) and stop.
+
+2. **Remove leftover temp files.** Step 3 writes each draft file to a `.tmp` name first and moves it to the final name, so a final-name file means its save finished and a `.tmp` file is an unfinished save. Delete both leftovers (`rm -f` exits 0 when they are absent):
+
+   ```bash
+   rm -f "docs/topics/<topic>/spec.md.tmp" "docs/topics/<topic>/spec-decisions.md.tmp"
+   ```
+
+   When it exits non-zero, output {{msg:common:COMMAND_FAILED}} (`{command}` is the command line, `{error}` is its stderr) and stop.
+
+3. **Check the draft files.** For a registered topic at `spec:drafting`, check `docs/topics/<topic>/spec.md` (the spec file) and `docs/topics/<topic>/spec-decisions.md` (the decision record) with `test -f "<path>"` (exit 0 = exists).
+
 When the topic is `spec:reviewing`, run the report selection command once and parse its one-line JSON stdout:
 
 ```bash
@@ -86,19 +106,34 @@ node .harness/scripts/review-guard.js select --topic=<topic> --kind=spec
 
 `report` is the repository-relative path of this round's report or `null`; `decision` is that report's `- Decision:` value or `null`. When the command exits non-zero or prints `"ok":false`, output {{msg:common:COMMAND_FAILED}} (`{command}` is the command line, `{error}` is the JSON `error` or stderr) and stop. Use this `report` as the only decision source for this round: do not pick a review file by name, date, or any other rule, even when a newer `spec-review-*.md` exists.
 
+Apply the first row, from the top, whose conditions all match. Every registered topic matches exactly one row; an unregistered topic matches only the last row.
+
 | `phase:status` | `select` result | Action |
 |----------------|-----------------|--------|
 | `spec:confirmed` | not run | Output {{msg:SPEC_ALREADY_CONFIRMED}}, then apply the first matching case in order. (1) The `spec` field (`node .harness/scripts/dev-context.js read --topic=<topic> --field=spec`) is not exactly `docs/topics/<topic>/spec.md`: output {{msg:SPEC_NOT_TRACKED_LAYOUT}} (`{spec}` is the field value, or `-` when it is empty) and stop; do not run Step 6.5, Step 7, or `remove-topic`. (2) `docs/topics/<topic>/spec.md` is absent from the working tree and `git cat-file -e 'HEAD:docs/topics/<topic>/spec.md'` exits 0 (the spec is still committed, so no retire commit exists): output {{msg:SPEC_FILE_MISSING}} and stop without committing, retiring, or removing the topic. (3) The file is absent from both the working tree and `HEAD` (an approved split already made the parent's retire commit): skip Step 6.5 and the Step 7 question, run the Step 7 **Retire the parent** procedure (it pushes a retire commit not yet pushed), and stop after it. (4) Otherwise run Step 6.5 (commit the confirmed spec; it resumes from the step left undone), then go to Step 7 only when Step 6.5 succeeds |
 | `spec:reviewing` | `report` is a path | Jump to Step 5 with this `report` and `decision` (reflect this round's review) |
 | `spec:reviewing` | `report` is `null` | Jump to Step 4 (resume: the round is already open) |
-| `spec:drafting` + spec file exists | not run | Jump to Step 4 (new round) |
-| topic not yet registered | not run | Continue to Step 2 (normal flow) |
+| `spec:drafting` + spec file absent | not run | **Draft again.** Continue to Step 2 (it creates the two folders only when they are absent, so a rerun gives the same result), then Step 2.5 and Step 3. Step 3 runs its save sequence and skips `register-topic` because the topic is already registered, so `spec-decisions.md` ends with only the header for the new draft. When Step 2 fails, the topic stays registered at `spec:drafting` with no spec file, and the next `/flow-spec <topic>` comes back to this row |
+| `spec:drafting` + spec file exists + decision record absent | not run | **Header recovery** (the draft was saved and the run stopped before the header was saved). Keep `spec.md` as it is. Count its lines with the Step 3 line-count command, save the header for that count with save-sequence actions 5a–5b of Step 3 (`.tmp`, then `mv`), then jump to Step 4 (new round). When a command fails, stop as the save sequence says; the next run comes back to this row |
+| `spec:drafting` + spec file exists + decision record exists | not run | Jump to Step 4 (new round) |
+| `spec:` + any other `status` | not run | Output {{msg:STATE_UNKNOWN}} and stop without changing anything |
+| `plan:*`, `impl:*`, `review:*`, `docs:*`, or `pr:*` (any status) | not run | Output {{msg:PHASE_NOT_SPEC}} and stop without changing anything. `{command}` is `/flow-plan` for `plan`, `/flow-impl` for `impl`, `/flow-review` for `review`, `/flow-pr` for `docs`, and `/flow-done` for `pr` |
+| any other registered `phase:status` | not run | Output {{msg:STATE_UNKNOWN}} and stop without changing anything |
+| topic not yet registered | not run | Continue to Step 2 (normal flow). This includes a first run that stopped inside Step 3 before `register-topic`: the draft is written again from Step 2 → 2.5 → 3, and the header recovery row is not used (it applies only to a registered `spec:drafting` topic) |
+
+Placeholders for the two stop messages: `{topic}` is the topic name, `{phase}` is `<phase>` and `{status}` is `<status>`, each `-` when it is empty.
 
 > **Step 2.5 re-entry (v1)**: Step 2.5 is not idempotent — every re-entry re-runs the full question sequence from scratch, regardless of any prior `docs/research/research-<topic>-*.md` file. Reuse of an existing report is out of scope for v1 (see spec Open Question #2).
 
 ### 2. Prepare working directory
 
-- Create `docs/topics/<topic>/` (tracked: spec and decision record) and `docs/_local/topics/<topic>/` (local: review reports) when they do not exist
+Create `docs/topics/<topic>/` (tracked: spec and decision record) and `docs/_local/topics/<topic>/` (local: review reports) when they do not exist; `mkdir -p` leaves existing folders as they are:
+
+```bash
+mkdir -p "docs/topics/<topic>" "docs/_local/topics/<topic>"
+```
+
+When it exits non-zero, output {{msg:common:COMMAND_FAILED}} (`{command}` is the command line, `{error}` is its stderr) and stop without writing a file or changing the topic state.
 
 ### 2.5 (Optional) Research the topic
 
@@ -173,32 +208,52 @@ If `RESEARCH_CONTEXT` is empty, proceed with the existing brainstorming flow unc
 
 Follow the brainstorming process using the contract as the spec document format.
 When `SOURCE_ISSUE` is set, put the header line `**Issue**: #<SOURCE_ISSUE>` right after `**Author**`; when `SOURCE_ISSUE_PARTIAL` is also set, append ` (partial)` to that line in the spec (contract `.harness/contracts/spec.md` > Required Sections).
-When brainstorming announces completion, save the presented spec to `docs/topics/<topic>/spec.md`. Do not commit it while the spec is drafted or reviewed; Step 6.5 commits it once it is confirmed.
+When brainstorming announces completion, save the presented spec with the save sequence below. Do not commit it while the spec is drafted or reviewed; Step 6.5 commits it once it is confirmed.
 
-Immediately after saving, count the spec lines with this command. It is the only line-count method for the first draft, the current spec, and every Reset (contract `.harness/contracts/spec-decisions.md` > Line Counting); do not use `wc -l`:
+**Save sequence** (every topic that reaches Step 3: a new unregistered topic and a registered `spec:drafting` topic with no spec file). Run the actions in this order. When an action fails, output {{msg:common:COMMAND_FAILED}} (`{command}` is the command line, or `Write <path>` for a file write; `{error}` is its stderr or the write error) and stop without running the next action:
 
-```bash
-node -e 'const s=require("fs").readFileSync(process.argv[1],"utf8");const p=s.split("\n");if(p[p.length-1]==="")p.pop();console.log(p.length)' "docs/topics/<topic>/spec.md"
-```
+1. Write the whole presented spec to `docs/topics/<topic>/spec.md.tmp` with the Write tool.
+2. Delete the previous draft's decision record before the new spec gets its final name, so an old header never sits next to the new spec:
 
-Write `docs/topics/<topic>/spec-decisions.md` with this header, `<N>` being the printed count. When the file already exists (an earlier run stopped before registration), overwrite it with the header for the new draft:
+   ```bash
+   rm -f "docs/topics/<topic>/spec-decisions.md"
+   ```
 
-```text
-# Spec Decisions
+3. Publish the spec:
 
-- Spec: docs/topics/<topic>/spec.md
-- Initial spec lines: <N>
-```
+   ```bash
+   mv "docs/topics/<topic>/spec.md.tmp" "docs/topics/<topic>/spec.md"
+   ```
 
-Then register the topic in `dev-context.json`:
+4. Count the spec lines with this command (the line-count command). It is the only line-count method for the first draft, the current spec, the Step 1 header recovery, and every Reset (contract `.harness/contracts/spec-decisions.md` > Line Counting); do not use `wc -l`:
 
-```bash
-node .harness/scripts/dev-context.js register-topic \
-  --topic=<topic> \
-  --spec=docs/topics/<topic>/spec.md
-```
+   ```bash
+   node -e 'const s=require("fs").readFileSync(process.argv[1],"utf8");const p=s.split("\n");if(p[p.length-1]==="")p.pop();console.log(p.length)' "docs/topics/<topic>/spec.md"
+   ```
 
-`register-topic` also records `localDir` (`docs/_local/topics/<topic>`), the folder for this topic's review reports.
+5. Save the header, `<N>` being the printed count: (5a) write this header to `docs/topics/<topic>/spec-decisions.md.tmp` with the Write tool, then (5b) run `mv "docs/topics/<topic>/spec-decisions.md.tmp" "docs/topics/<topic>/spec-decisions.md"`.
+
+   ```text
+   # Spec Decisions
+
+   - Spec: docs/topics/<topic>/spec.md
+   - Initial spec lines: <N>
+   ```
+
+6. Only when Step 1 found the topic unregistered, register it in `dev-context.json`. A registered topic skips this action:
+
+   ```bash
+   node .harness/scripts/dev-context.js register-topic \
+     --topic=<topic> \
+     --spec=docs/topics/<topic>/spec.md
+   ```
+
+   `register-topic` also records `localDir` (`docs/_local/topics/<topic>`), the folder for this topic's review reports.
+
+**Where an interrupted save resumes.** Action 2 runs before action 3, so no state pairs an earlier header with the new spec.
+
+- Registered `spec:drafting` topic: a stop before action 3 leaves no `spec.md`, so the next run takes the Step 1 "spec file absent" row and runs Step 3 again (Step 1 deletes the leftover `.tmp`). A stop after action 3 and before action 5b leaves `spec.md` without `spec-decisions.md`, so the next run takes the Step 1 header recovery row, which writes the header from the new spec's line count. A stop after action 5b leaves both files, and the next run goes to Step 4.
+- Unregistered topic (first run): every stop happens before action 6, so the topic is still unregistered and the next run takes the Step 1 "topic not yet registered" row, then Step 2 → 2.5 → 3, where the draft is written again. The header recovery row is not used, because it applies only to a registered `spec:drafting` topic, and the registration order is unchanged. The rerun's action 2 deletes any `spec-decisions.md` left by the stopped run (for example one written before a stop just ahead of `register-topic`) before action 3 publishes the new spec, and action 3 replaces any leftover `spec.md`. So an earlier header is never used for the new draft.
 
 ### 4. Request review
 
@@ -398,6 +453,8 @@ Answer-required IDs: `SPLIT_RECOMMENDATION_LINE`, the `{recommendation}` value m
 ## Key Principles
 
 - **Topic initialization IS included** — `/flow-spec` registers the topic in `dev-context.json` at `spec:drafting` immediately after saving the spec draft (Step 3).
+- **Every registered topic has one re-entry row** — the Step 1 table is read top-down and its first matching row is used; states outside the spec phase point to that phase's command and stop
+- **Save through `.tmp`, old record first** — Step 3 writes `spec.md` and `spec-decisions.md` to `.tmp` names and moves them, and deletes the previous `spec-decisions.md` before the new `spec.md` is published; Step 1 deletes leftover `.tmp` files and restores only a missing header for a registered `spec:drafting` topic
 - **Tracked spec, local reports** — `spec.md` and `spec-decisions.md` live in `docs/topics/<topic>/` (git-tracked) from the first draft; review reports live in `localDir` (`docs/_local/topics/<topic>/`, git-ignored). No folder is moved between phases
 - **Commit on confirmation only** — the draft and review rounds are not committed; Step 6.5 commits the two documents to the base branch and pushes them after `spec:confirmed`. A failed commit or push stops without undoing the transition and without rebasing; a rerun resumes from the step left undone
 - **Brainstorming owns content, /flow-spec owns persistence** — the brainstorming skill presents the spec inline and announces completion; `/flow-spec` is responsible for saving to file and registering the topic.

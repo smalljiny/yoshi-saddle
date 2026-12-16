@@ -1,6 +1,6 @@
 # Contract: Spec Decisions Record
 
-- **Producer**: Claude `/flow-spec` (Step 3 draft save, Step 4 auto-review loop, Step 5 manual reflection)
+- **Producer**: Claude `/flow-spec` (Step 3 draft save, Step 1 header recovery, Step 4 auto-review loop, Step 5 manual reflection)
 - **Consumers**: Codex `spec-review` (resolution check for accepted decisions, re-raise check against rejected decisions), Claude `/flow-spec` early warning (baseline line count, Reset, Round position)
 
 ## File Location
@@ -52,7 +52,10 @@ The file lives in the tracked topic folder next to `spec.md`: `docs/topics/<topi
 - When `/flow-spec` next enters Step 4 after a `rework` choice, append a `Reset` section before requesting the review. Its `<spec-review file name>` is the report of the Round whose effective `- Early warning:` value is `rework`; its `Spec lines` is the `spec.md` line count at that moment (see Line Counting). The last valid Reset's `Spec lines` replaces `Initial spec lines` as the lines baseline.
 - `<spec-review file name>` is the report's basename (`spec-review-<YYMMDDHHmmss>.md`), not a path.
 - Headings, field keys, column names, `accepted`, `rejected`, and warning values are fixed English tokens. Summaries and rationales use the docs language.
-- The file is append-only. Content already written is never edited. Exception: `/flow-spec` Step 3 overwrites the file with a fresh header when the file exists but the topic is not registered yet (an earlier run stopped before registration).
+- The file is append-only. Content already written is never edited or deleted, except in these two cases:
+  - `/flow-spec` Step 3 deletes the existing file before the new draft is published as `spec.md`, then writes it again with a fresh header for the new draft. Step 3 runs for an unregistered topic and for a registered topic that has no spec file.
+  - `/flow-spec` Step 1 writes only the header when a registered `spec:drafting` topic has `spec.md` but no `spec-decisions.md` (a save that stopped after the spec was published). The header's `Initial spec lines` is the current `spec.md` line count.
+- `/flow-spec` Step 3 and the Step 1 header recovery save `spec.md` and the header of this file by writing each to `<name>.tmp` in the same folder and then moving it to the final name with `mv` (in Step 3, `spec.md` first). A file under its final name is therefore a finished save of those steps. Other writes (the first header created when a NOT READY report is reflected without a record, Round and Reset appends, spec edits during reflection) do not use `.tmp`. `/flow-spec` Step 1 deletes leftover `.tmp` files on re-entry.
 - A Round block is written in one write: the Round heading, its `- Early warning:` line, the table, and every Anchor block go to the file together.
 - Round completion: the "record trace" of a Round is every table line and `### Anchor ` heading after its last `- Early warning:` line (after the Round heading when that line is absent) up to the next `## ` heading or the end of the file.
   - A `rework` or `stop` Round is normal when it has a `- Early warning:` line and no record trace.
