@@ -218,54 +218,55 @@
   리뷰를 다시 실행하라고 안내하고 멈춘다. 스킬 요약과 워크플로우 규칙의 관문 설명도 맞춘다.
   ```
 
-### [ ] Story 4: /flow-spec 재개 표 보완과 초안 저장 규칙 (G3)
+### [x] Story 4: /flow-spec 재개 표 보완과 초안 저장 규칙 (G3)
 - **Type**: prompt
 - **Goal**: `/flow-spec` Step 1 재개 표가 등록된 토픽의 모든 `phase:status`에서 행 하나를 정하고, Step 3이 이전 결정 기록을 먼저 치운 뒤 `spec.md`·`spec-decisions.md`를 임시 이름에 쓰고 옮겨 저장해, 어느 지점에서 끊겨도 이전 헤더가 새 초안의 것으로 쓰이지 않게 한다(스펙 §3.4 중 분할과 무관한 행). 미등록 토픽의 첫 실행 중단은 지금처럼 Step 2부터 다시 하는 경로로 정한다.
 - **Tasks**:
-  - [ ] T4.1 — 프롬프트 작성 규칙을 로드하고 재개 표 변경 범위를 확정
+  - [x] T4.1 — 프롬프트 작성 규칙을 로드하고 재개 표 변경 범위를 확정
     - `Load .claude/rules/common/prompt-authoring.md and follow its process.`
     - 이 Story는 `splitTopics` 판정과 `spec:confirmed` 행 변경을 넣지 않는다(Story 5).
-  - [ ] T4.2 — 재개 표 판정 전에 남은 tmp 파일 정리를 추가
+  - [x] T4.2 — 재개 표 판정 전에 남은 tmp 파일 정리를 추가
     - 재진입 때 `docs/topics/<topic>/spec.md.tmp`·`spec-decisions.md.tmp`를 지운다(없으면 건너뜀).
-  - [ ] T4.3 — spec:drafting이면서 스펙 파일이 없는 행을 추가
+  - [x] T4.3 — spec:drafting이면서 스펙 파일이 없는 행을 추가
     - Step 2(폴더 준비, 없을 때만 생성) → Step 2.5 → Step 3. 이미 등록됐으므로 Step 3의 `register-topic`은 건너뛰고, `spec-decisions.md`는 T4.6의 순서로 새 초안 기준 헤더만 남긴다. 폴더 준비 실패는 실패한 명령과 오류를 보여 주고 상태를 바꾸지 않고 멈춘다.
-  - [ ] T4.4 — 스펙은 있고 결정 기록이 없는 행을 기존 행보다 앞에 추가
+  - [x] T4.4 — 스펙은 있고 결정 기록이 없는 행을 기존 행보다 앞에 추가
     - 등록된 `spec:drafting` 토픽에만 적용한다. 초안은 그대로 두고 Step 3의 줄 수 명령으로 줄 수를 세어 헤더만 저장 규칙대로 쓴 뒤 Step 4(새 회차).
-  - [ ] T4.5 — 표에 없는 spec status 행과 phase가 spec이 아닌 행을 추가
+  - [x] T4.5 — 표에 없는 spec status 행과 phase가 spec이 아닌 행을 추가
     - 전자: 상태 값을 보여 주고 멈춘다. 후자: 현재 `phase:status`와 단계 명령(`plan` → `/flow-plan`, `impl` → `/flow-impl`, `review` → `/flow-review`, `docs` → `/flow-pr`, `pr` → `/flow-done`)을 안내하고 멈춘다.
-  - [ ] T4.6 — Step 3의 초안 저장 순서를 이전 기록 제거 후 tmp 뒤 mv로 바꾸기
+  - [x] T4.6 — Step 3의 초안 저장 순서를 이전 기록 제거 후 tmp 뒤 mv로 바꾸기
     - 순서(모든 토픽의 Step 3에 적용): (1) `spec.md.tmp`에 새 초안을 끝까지 쓴다. (2) `docs/topics/<topic>/spec-decisions.md`가 있으면 지운다(`rm -f`) — 새 `spec.md`를 최종 이름으로 공개하기 **전에** 이전 헤더를 없앤다. (3) `mv spec.md.tmp spec.md`. (4) 줄 수를 센다. (5) 헤더를 `spec-decisions.md.tmp`에 쓰고 `mv`. (6) 미등록 토픽만 `register-topic`. 각 명령이 실패하면 실패한 명령과 오류를 보여 주고 다음 명령을 실행하지 않고 멈춘다.
     - 등록된 토픽의 중단 지점별 결과를 본문에 적는다: (2) 뒤 (3) 전 → 스펙 없음 행으로 Step 3을 다시 한다. (3) 뒤 (5) 전 → 스펙만 있고 결정 기록 없음 행이 새 초안의 줄 수로 헤더를 쓴다.
     - 미등록 토픽(첫 실행)의 중단은 등록 전이라 재개 표의 `spec:drafting` 행에 들어가지 않는다. 스펙 §3.4의 헤더 복구 행은 `spec:drafting`(등록된 토픽)에 대한 행이고, 초안 보존을 미등록 토픽까지 넓히지 않으므로, 이 경우는 지금의 "topic not yet registered → Step 2" 행을 그대로 쓴다(Step 2 → 2.5 → 3에서 초안을 다시 작성). 다시 실행한 Step 3은 (2)에서 남은 결정 기록을 지운 뒤 새 초안을 공개하므로, (3) 뒤 중단이든 (5) 뒤 등록 전 중단이든 이전 헤더가 새 초안의 것으로 쓰이지 않는다. 이 결정을 본문에 적는다(등록 순서는 바꾸지 않는다).
     - 어느 경우에도 이전 헤더가 새 초안과 함께 남는 상태는 생기지 않는다.
-  - [ ] T4.7 — spec-decisions 계약의 헤더 재작성 예외를 새 순서에 맞추기
+  - [x] T4.7 — spec-decisions 계약의 헤더 재작성 예외를 새 순서에 맞추기
     - `src/.harness/contracts/spec-decisions.md` Rules의 append-only 예외를 "Step 3은 새 초안을 공개하기 전에 기존 파일을 지우고 새 헤더로 다시 만든다(미등록 토픽, 등록됐지만 스펙 파일이 없는 토픽)"와 "Step 1은 등록된 `spec:drafting` 토픽에서 스펙은 있고 기록 파일이 없을 때 헤더만 쓴다"로 바꾼다. Producer 줄에 Step 1 헤더 복구를 더한다. 두 파일의 tmp 뒤 mv 저장을 적는다.
-  - [ ] T4.8 — 새 메시지를 en·ko 카탈로그에 추가하고 버전을 올리기
+  - [x] T4.8 — 새 메시지를 en·ko 카탈로그에 추가하고 버전을 올리기
     - 예: 알 수 없는 spec status 정지, phase가 spec이 아닐 때의 다음 명령 안내(`{phase}`·`{status}`·`{command}`). 폴더 준비·저장 실패는 `common:COMMAND_FAILED`를 쓴다. `flow-spec/SKILL.md` `version` 15 → 16.
 - **Completion Criteria**:
-  - [ ] Eval 1: Input: "`node src/.harness/scripts/i18n-check.js` 실행" → Expected: "`i18n-check: OK`로 시작하는 한 줄, exit 0"
-  - [ ] Eval 2: Input: "`grep -n '^version: 16$' src/.claude/skills/flow-spec/SKILL.md` 실행" → Expected: "한 줄 출력, exit 0"
-  - [ ] Eval 3 [judge]: Input: "등록된 토픽의 `phase:status`를 `spec:drafting`(스펙 없음 / 스펙만 있음 / 둘 다 있음), `spec:reviewing`(report 있음 / 없음), `spec:confirmed`, `spec:unknown`, `plan:ready`, `impl:in-progress`, `review:in-progress`, `docs:generated`, `pr:created` 각각으로 두고 Step 1 재개 표를 적용"
+  - [x] Eval 1: Input: "`node src/.harness/scripts/i18n-check.js` 실행" → Expected: "`i18n-check: OK`로 시작하는 한 줄, exit 0"
+  - [x] Eval 2: Input: "`grep -n '^version: 16$' src/.claude/skills/flow-spec/SKILL.md` 실행" → Expected: "한 줄 출력, exit 0"
+  - [x] Eval 3 [judge]: Input: "등록된 토픽의 `phase:status`를 `spec:drafting`(스펙 없음 / 스펙만 있음 / 둘 다 있음), `spec:reviewing`(report 있음 / 없음), `spec:confirmed`, `spec:unknown`, `plan:ready`, `impl:in-progress`, `review:in-progress`, `docs:generated`, `pr:created` 각각으로 두고 Step 1 재개 표를 적용"
       Expected: "모든 입력이 정확히 한 행에 맞고, 스펙만 있음 입력은 헤더 복구 행에, `docs:generated`는 `/flow-pr`, `pr:created`는 `/flow-done` 안내 행에 맞는다"
       Judge Criteria: "행이 정해지지 않거나 두 행이 경합하는 입력이 없는가(위에서부터 첫 행 규칙 포함)"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 4 [judge]: Input: "등록된 `spec:drafting` 토픽, `docs/topics/<topic>/spec.md.tmp`만 있고 `spec.md`·로컬 폴더는 없음"
+  - [x] Eval 4 [judge]: Input: "등록된 `spec:drafting` 토픽, `docs/topics/<topic>/spec.md.tmp`만 있고 `spec.md`·로컬 폴더는 없음"
       Expected: "`.tmp`를 지우고 스펙 없음 행으로 Step 2에서 두 폴더를 만들고 Step 2.5·3을 진행한다. Step 3은 T4.6 순서로 저장하고 `register-topic`을 실행하지 않는다"
       Judge Criteria: "tmp 정리, 행 선택, 저장 순서, 등록 건너뜀이 SKILL.md로 뒷받침되는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 5 [judge]: Input: "`src/.harness/contracts/spec-decisions.md`의 append-only 예외를 SKILL.md의 Step 1·Step 3과 대조"
+  - [x] Eval 5 [judge]: Input: "`src/.harness/contracts/spec-decisions.md`의 append-only 예외를 SKILL.md의 Step 1·Step 3과 대조"
       Expected: "계약의 예외 목록이 스킬이 결정 기록을 지우거나 헤더를 새로 쓰는 모든 경우(Step 3의 공개 전 삭제·재작성, Step 1의 헤더 복구)를 담고 그 밖의 편집을 허용하지 않는다"
       Judge Criteria: "스킬이 하는 삭제·헤더 쓰기 중 계약 예외에 없는 것이 없는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 6 [judge]: Input: "등록된 `spec:drafting` 토픽, `spec.md` 없음, 이전 초안의 `spec-decisions.md`(`Initial spec lines: 120`, `## Round 1` 포함)가 남아 있다. Step 3이 새 초안(80줄)을 `spec.md`로 옮긴 직후, `spec-decisions.md`를 쓰기 전에 세션이 끊긴다. 다시 `/flow-spec <topic>`"
+  - [x] Eval 6 [judge]: Input: "등록된 `spec:drafting` 토픽, `spec.md` 없음, 이전 초안의 `spec-decisions.md`(`Initial spec lines: 120`, `## Round 1` 포함)가 남아 있다. Step 3이 새 초안(80줄)을 `spec.md`로 옮긴 직후, `spec-decisions.md`를 쓰기 전에 세션이 끊긴다. 다시 `/flow-spec <topic>`"
       Expected: "이전 `spec-decisions.md`는 새 `spec.md`를 공개하기 전에 지워졌으므로 재진입 상태는 '스펙 있음·결정 기록 없음'이다. 헤더 복구 행이 새 스펙의 줄 수로 `Initial spec lines: 80` 헤더만 쓰고 Step 4(새 회차)로 간다. 이전 Round 내용과 120이라는 기준은 쓰이지 않는다"
       Judge Criteria: "두 저장 사이 중단에서 이전 헤더가 새 초안의 것으로 쓰일 수 있는 순서가 SKILL.md에 없는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 7 [judge]: Input: "미등록 새 토픽 `new-topic`의 첫 실행. (a) Step 3이 `spec.md`를 최종 이름으로 옮긴 직후(결정 기록 쓰기 전) 끊긴다 / (b) 두 파일을 모두 공개한 뒤 `register-topic` 직전에 끊긴다. 각 경우 다시 `/flow-spec new-topic`"
+  - [x] Eval 7 [judge]: Input: "미등록 새 토픽 `new-topic`의 첫 실행. (a) Step 3이 `spec.md`를 최종 이름으로 옮긴 직후(결정 기록 쓰기 전) 끊긴다 / (b) 두 파일을 모두 공개한 뒤 `register-topic` 직전에 끊긴다. 각 경우 다시 `/flow-spec new-topic`"
       Expected: "두 경우 모두 토픽이 미등록이라 재개 표의 'topic not yet registered → Step 2' 행으로 가 Step 2 → 2.5 → 3에서 초안을 다시 작성한다(헤더 복구 행은 쓰지 않는다). 다시 실행한 Step 3은 남은 `spec-decisions.md`((b)의 이전 헤더)를 새 `spec.md` 공개 전에 지우고, 새 초안의 줄 수로 헤더를 쓴 뒤 `register-topic`을 실행한다. 이전 헤더가 새 초안의 것으로 쓰이지 않는다"
       Judge Criteria: "미등록 첫 실행의 두 중단 지점에 대한 진입 행과 저장 순서가 SKILL.md에 명시돼 있고, 스펙 §3.4(헤더 복구 행은 등록된 `spec:drafting`용)와 모순이 없는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Acceptance: 7/7 eval 통과
+  - [x] Acceptance: 7/7 eval 통과
+- **Done**: 2fab4725d91d378e6464c128458c104f6f2423be
 - **Commit**: `feat(skill): 스펙 재개 표가 모든 등록 토픽 상태를 다루도록 보완`
   ```
   스펙 파일이 없는 초안 상태, 헤더 기록 전에 끊긴 초안, 표에 없는 스펙 상태,

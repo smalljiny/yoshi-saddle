@@ -419,3 +419,78 @@ git restore --staged --worktree -- 'docs/topics/{topic}'로 되살린 뒤 /flow-
 {topic}은(는) 이미 스펙 단계가 아닙니다(현재 상태: {phase}:{status}). 아무것도 바꾸지 않았습니다.
 다음 명령: {command}
 ```
+
+## SPLIT_CONFLICT_REGISTERED
+
+```text
+  {sub_topic}은(는) 이미 등록된 토픽입니다.
+```
+
+## SPLIT_CONFLICT_FOREIGN
+
+```text
+  {sub_topic}은(는) 등록돼 있지만 이 분할이 만든 토픽이 아닙니다(splitFrom: {split_from}).
+```
+
+## SPLIT_CONFLICT_PATH
+
+```text
+  {path}이(가) 이미 있으며 이 분할이 만든 것이 아닙니다.
+```
+
+## SPLIT_APPROVAL_NOT_RECORDED
+
+```text
+위 이름 충돌 때문에 {topic}의 분할을 기록하지 않았습니다. 아무것도 쓰지 않았습니다.
+이름을 비우거나 폴더를 지운 뒤 /flow-spec {topic}을 다시 실행하면 분할 검사가 다시 묻습니다.
+```
+
+## SPLIT_RESUME_CONFLICT
+
+```text
+위 충돌 때문에 {topic}의 분할을 멈췄습니다. 아무것도 등록하거나 지우지 않았습니다.
+충돌을 해결한 뒤 /flow-spec {topic}을 다시 실행하세요. 분할을 그만두려면 분할 기록을 비우세요:
+  node .harness/scripts/dev-context.js set-field --topic={topic} --field=splitTopics --value=null
+```
+
+## SPLIT_PLAN_SCOPE_MISSING
+
+```text
+{topic}의 분할을 멈췄습니다: {path}에 {sub_topics}의 범위 줄이 없습니다. 아무것도 등록하거나 지우지 않았습니다.
+줄(- <이름>: <범위>)을 복원한 뒤 /flow-spec {topic}을 다시 실행하세요. 분할을 그만두려면 분할 기록을 비우세요:
+  node .harness/scripts/dev-context.js set-field --topic={topic} --field=splitTopics --value=null
+```
+
+## SPLIT_SUBTOPICS_REMAINING
+
+```text
+{topic}의 분할이 다음 하위 토픽의 초안을 기다리고 있습니다: {sub_topics}
+/flow-spec {topic}을 다시 실행하면 분할을 이어 갑니다.
+```
+
+## SPLIT_PARENT_STAGED
+
+```text
+docs/topics/{topic}/ 아래에 스테이징된 변경이 남아 있어 아무것도 지우지 않았습니다:
+{paths}
+스테이징을 해제한 뒤(예: git restore --staged -- 'docs/topics/{topic}') /flow-spec {topic}을 다시 실행하세요.
+```
+
+## SPLIT_PARENT_DELETE_FAILED
+
+```text
+  지우지 못함: {path} ({error})
+```
+
+## SPLIT_PARENT_DELETE_STOPPED
+
+```text
+부모 {topic}의 등록과 분할 기록은 그대로 둡니다. 위 문제를 해결한 뒤 /flow-spec {topic}을 다시 실행하면 정리를 마칩니다.
+```
+
+## SPLIT_PARENT_REMOVED_UNCOMMITTED
+
+```text
+커밋된 적 없는 부모 {topic}을(를) 지웠습니다: docs/topics/{topic}/, {local_dir}, 토픽 등록. 커밋은 만들지 않았습니다.
+각 하위 토픽은 /flow-spec <하위-토픽>으로 이어 가세요.
+```

@@ -1,7 +1,7 @@
 # Contract: Spec Document Format
 
 - **Producer**: Claude brainstorming skill (content) + `/flow-spec` (persistence)
-- **Consumer**: `/flow-spec` Step 7 (split analysis), Codex `spec-review` skill (quality validation)
+- **Consumer**: `/flow-spec` split check in a new Step 4 round (before the first review), Codex `spec-review` skill (quality validation)
 
 This contract defines the section structure a spec document must have and the criteria for judging a mergeable PR unit.
 `/flow-spec` injects this file as the format reference when it invokes brainstorming.
@@ -58,7 +58,7 @@ Use exactly one `## 3.` heading: the optional section that fits the topic type. 
 
 ## Split Criteria (Mergeable Unit Check)
 
-While writing a spec, check with the questions below whether the unit is suitable for a single PR merge. `/flow-spec` Step 7 (split recommendation) uses the same criteria.
+While writing a spec, check with the questions below whether the unit is suitable for a single PR merge. The split check of a new `/flow-spec` Step 4 round (before the first review) uses the same criteria.
 
 | Criterion | Question |
 |-----------|----------|
