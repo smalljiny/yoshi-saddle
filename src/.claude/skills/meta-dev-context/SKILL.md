@@ -1,5 +1,5 @@
 ---
-version: 13
+version: 14
 name: meta-dev-context
 description: Shared contract for reading and writing dev-context.json via the dev-context.js CLI. Load this skill whenever a command needs to inspect or mutate topic lifecycle state.
 origin: harness
@@ -259,6 +259,7 @@ Then check `$PHASE:$STATUS` against the required state. If it does not match, ha
 
 | Step | Call |
 |------|------|
+| `/flow-docs` Step 1 review completion check (first run, `review:in-progress` only) | `read --topic=<name> --field=reviewReport`, `read --topic=<name> --field=localDir` |
 | `/flow-docs` Step 3 (before collecting the diff) and `/flow-pr` Step 3 (Read config) | `resolve-base --topic=<name> --pin` |
 
 ### `/flow-worktree` (worktree provisioning and teardown)

@@ -10,6 +10,32 @@ There is no topic to generate a reference document for.
 The topic is already in docs:generated state. Run again? (y/n)
 ```
 
+## REVIEW_RECORD_REQUIRED
+
+```text
+The review completion record is not usable, so /flow-docs cannot start (condition {condition}: {reason}).
+Recorded value: {report_path}
+Run /flow-review again, then run /flow-docs. A topic whose review report was written before this check was added also needs only one more /flow-review run to record it.
+```
+
+## REVIEW_REASON_EMPTY
+
+```text
+no review report is recorded for this round
+```
+
+## REVIEW_REASON_FORMAT
+
+```text
+the path is not review-report-<YYMMDDHHmmss>.md in the topic's local folder
+```
+
+## REVIEW_REASON_MISSING
+
+```text
+the report file does not exist
+```
+
 ## VERIFY_NOT_PASSED
 
 ```text

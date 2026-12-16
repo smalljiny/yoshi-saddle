@@ -1,5 +1,5 @@
 ---
-version: 9
+version: 10
 name: flow-docs
 description: Reconcile spec with implementation, update existing docs/specs/ files (or create new ones), carry still-valid decisions into them, and commit them together with the deletion of the topic's tracked documents. Run before /flow-pr.
 origin: harness
@@ -54,9 +54,24 @@ Determine the entry mode based on `phase:status`:
 
 | `phase:status` | Mode |
 |---|---|
-| `review:in-progress` | First-run |
-| `docs:generated` | Re-entry (re-run entire flow) |
+| `review:in-progress` | First-run, only after the **review completion check** below passes |
+| `docs:generated` | Re-entry (re-run entire flow); the review completion check is not run |
 | anything else | Stop |
+
+**Review completion check** (`review:in-progress` only): the review step is complete only when this round's completion record is usable. Read the record and the local folder:
+
+```bash
+node .harness/scripts/dev-context.js read --topic=<topic> --field=reviewReport
+node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir
+```
+
+When either read exits non-zero, show its stderr and stop. When the `localDir` read exits 0 but prints an empty line, show `localDir is not set` and stop. In both cases do not check the conditions below, do not write any state, field, or file, and do not run Step 2 or any later step. For `reviewReport`, an empty line with exit 0 means the record is empty. Check these three conditions in this order and stop at the first one that fails:
+
+1. (value) the `reviewReport` value is not empty.
+2. (format) the value is the `<localDir>` value followed by `/review-report-` and exactly 12 digits and `.md` — the value starts with `<localDir>/` and the rest matches `^review-report-[0-9]{12}\.md$`.
+3. (file) `test -f "<value>"` exits 0.
+
+When all three pass, go to Step 2. When one fails, output {{msg:REVIEW_RECORD_REQUIRED}} and stop. `{condition}` is the number of the first failing condition (`1`, `2`, or `3`); `{report_path}` is the `reviewReport` value, or `-` when it is empty; `{reason}` is {{msg:REVIEW_REASON_EMPTY}} for condition 1, {{msg:REVIEW_REASON_FORMAT}} for condition 2, and {{msg:REVIEW_REASON_MISSING}} for condition 3. Do not write any state, field, or file and do not run Step 2 or any later step. A topic whose review report was written before this check existed has an empty record and stops at condition 1; running `/flow-review` once more writes the record.
 
 **Re-entry** (`docs:generated`): ask {{msg:REENTRY_CONFIRM}} as a plain-text question. Answer-required ID: `REENTRY_CONFIRM`. Apply the answer-required check; if it stops, do not continue to Step 2 or any later step.
 - `n`: stop
@@ -291,7 +306,7 @@ Output {{msg:DOCS_COMPLETE}}. `{files}` is the updated and created `docs/specs/`
 
 ## Key Principles
 
-- **Gate: review:in-progress** — `/flow-docs` only proceeds when `phase=review && status=in-progress` (or re-entry from `docs:generated`)
+- **Gate: review:in-progress + completion record** — the first run proceeds only when the topic is `review:in-progress`, its `reviewReport` value is not empty, the value is `<localDir>/review-report-<12 digits>.md`, and that report file exists (Step 1 review completion check); re-entry from `docs:generated` keeps its confirmation question and skips this check
 - **Spec reconciliation first** — update `spec.md` before touching `docs/specs/`, so the corrected spec drives the document update; on re-entry after the deletion, read the spec from the pre-deletion commit and apply corrections to the `docs/specs/` documents
 - **Decisions carry over** — still-valid decisions from the spec and the rejected rows of the decision record move into the reference document's `## Decisions` section; no new decisions are made here
 - **Existing files first** — update existing `docs/specs/` files before creating new ones; create new files only when no existing file covers the content

@@ -69,100 +69,101 @@
   reviewStartSha와 reviewReport를 비워, 구현으로 돌아갔다 온 토픽이 이전 리뷰 기록을 쓰지 않게 한다.
   ```
 
-### [ ] Story 2: /flow-review 재개 경로와 회차 기록 (G1)
+### [x] Story 2: /flow-review 재개 경로와 회차 기록 (G1)
 - **Type**: prompt
 - **Goal**: `/flow-review`가 리뷰 도중 끊겨도 저장된 시작 커밋·리뷰어 출력·단계 완료 표식·결정 기록으로 이어 가고, 보고서를 쓴 뒤에만 `reviewReport`를 기록하게 한다(스펙 §3.2). 회차 작업에 필요한 입력(`localDir`·기준 브랜치·pull remote)은 처음 쓰기 전에 읽고, 회차 초기화와 완료 기록의 각 명령은 성공을 확인한 뒤에만 다음으로 간다. 리뷰어 구성·수정 규칙·adversarial 활성화 조건은 바꾸지 않는다.
 - **Tasks**:
-  - [ ] T2.1 — 프롬프트 작성 규칙을 로드하고 flow-review 변경 범위를 확정
+  - [x] T2.1 — 프롬프트 작성 규칙을 로드하고 flow-review 변경 범위를 확정
     - `Load .claude/rules/common/prompt-authoring.md and follow its process.`
     - 대상: `src/.claude/skills/flow-review/SKILL.md`, `templates/messages.{en,ko}.md`, `src/.harness/contracts/review-report.md`.
-  - [ ] T2.2 — Step 1 관문을 스펙 3.2의 5행 상태 표로 바꾸기
+  - [x] T2.2 — Step 1 관문을 스펙 3.2의 5행 상태 표로 바꾸기
     - `impl:in-progress` → Step 2부터(새 회차 시작). `review:in-progress` + `reviewReport` 비어 있음 → **재개**. 값 있음 + 형식(`<localDir>/review-report-<12자리>.md`)·파일 존재 만족 → 보고서 경로를 보여 주고 AskUserQuestion으로 재리뷰 여부를 묻는다(새 질문, 첫 옵션 권장: 재리뷰하지 않음). 재리뷰하지 않음을 고르면 다음 단계 명령 `/flow-verify`를 안내하는 메시지를 출력하고 멈춘다. 값 있음 + 어긋남 → 어긋난 조건을 알리고 `set-field --field=reviewReport --value=null` 뒤 **재개**(이 쓰기가 실패하면 `common:COMMAND_FAILED`로 멈춘다). 그 밖 → 기존 `GATE_FAILED`.
-  - [ ] T2.3 — 회차 작업 입력을 처음 쓰기 전에 읽는 단계를 추가
+  - [x] T2.3 — 회차 작업 입력을 처음 쓰기 전에 읽는 단계를 추가
     - 관문 표의 진행 행(1~4행)이 정해지면, 표의 형식 판정·회차 폴더 삭제·생성보다 **먼저** `node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir`를 읽는다. exit 0이 아니거나 빈 줄이면 `common:COMMAND_FAILED`(`{error}`는 stderr 또는 `localDir is not set`)를 출력하고, `review-run/` 삭제·생성, 상태 쓰기 없이 멈춘다.
     - 같은 단계에서 `config.git.pullRemote`를 읽고(빈 값이면 `origin`), 기준 브랜치를 정한다: 새 회차(첫 실행)는 `resolve-base --topic=<topic> --pin`, 재개·재리뷰는 `resolve-base --topic=<topic>`. `resolve-base` 결과 처리(설정 없음 → `BASE_NOT_CONFIGURED`, 그 밖 비-0 → stderr 후 정지)는 지금 Step 3 규칙을 그대로 쓴다.
     - 이 세 값(`<localDir>`·`<pullRemote>`·`<baseBranch>`)을 Step 4(변경 범위), Step 7(companion `--base`), Step 8, Step 9(보고서 경로·헤더 `baseBranch`)가 다시 읽지 않고 쓴다. 저장된 출력과 두 완료 표식이 있어 Step 8로 바로 가는 재개도 이 단계를 지난다.
-  - [ ] T2.4 — Step 3을 새 회차 시작 순서로 바꾸고 각 명령의 성공을 확인
+  - [x] T2.4 — Step 3을 새 회차 시작 순서로 바꾸고 각 명령의 성공을 확인
     - T2.3의 입력을 읽은 뒤 이 순서로 실행하고, 각 명령이 성공했을 때만 다음으로 간다: (1) `rm -rf "<localDir>/review-run"` 뒤 `test ! -e "<localDir>/review-run"`로 폴더가 없음을 확인한다. 삭제 명령이 실패하거나 폴더가 남아 있으면 `common:COMMAND_FAILED`를 출력하고 시작 커밋을 쓰지 않고 멈춘다. (2) `set-field reviewStartSha=$(git rev-parse HEAD)`(`git rev-parse`나 `set-field`가 비-0이면 멈춘다). (3) `set-field reviewReport=null`(비-0이면 멈춘다). (4) 첫 실행만 `update-state review:in-progress`(비-0이면 멈춘다). 재리뷰는 1~3 뒤 Step 4(전이 없음).
     - 중단·실패 지점별 다음 진입을 본문에 적는다: 첫 실행에서 (4) 전에 멈추면 `impl:in-progress`라 처음부터 다시 한다. 재리뷰에서 (1)·(2)가 실패하면 `reviewReport`가 이전 보고서를 가리킨 채 남아 다음 실행이 재리뷰 여부를 다시 묻는다. (3) 이후에는 **재개**가 (2)의 시작 커밋을 쓴다. 이전 회차 폴더가 남은 채 새 시작 커밋이 기록되는 경로는 없다.
     - 시작 커밋을 쓰는 모든 경로(새 회차, 대체 시작 커밋)는 쓰기 직전에 `review-run/`을 통째로 지우고 없어진 것을 확인한다는 규칙을 한 곳에 적는다.
-  - [ ] T2.5 — 재개 절차(대체 시작 커밋·재개 지점·tmp 정리)를 추가
+  - [x] T2.5 — 재개 절차(대체 시작 커밋·재개 지점·tmp 정리)를 추가
     - 재개: 전이 없음, T2.3의 `<baseBranch>`, `reviewStartSha`를 시작 커밋으로 사용.
     - `reviewStartSha`가 비어 있으면 `git merge-base <pullRemote>/<baseBranch> HEAD`(T2.3에서 읽은 pull remote)로 대체 시작 커밋을 정하고, T2.4 (1)과 같은 삭제·확인 → `reviewStartSha` 기록 → Step 4. 어느 명령이든 실패하면 `common:COMMAND_FAILED`로 멈춘다(삭제가 확인되지 않으면 기록하지 않는다).
     - 회차 폴더 `<localDir>/review-run/<reviewStartSha>/`: 남은 `*.tmp`를 지운다. `code-reviewer.md`·`security-reviewer.md` 둘 다 있으면 Step 5를 건너뛰고 단계 완료 표식 표로, 아니면 Step 4부터 하고 Step 5에서는 저장되지 않은 리뷰어만 호출.
-  - [ ] T2.6 — Step 5·7의 출력 저장과 저장 완료 규칙(tmp 뒤 mv)을 명시
+  - [x] T2.6 — Step 5·7의 출력 저장과 저장 완료 규칙(tmp 뒤 mv)을 명시
     - 회차 폴더는 `mkdir -p`로 만들고, 실패하면 `common:COMMAND_FAILED`로 멈춘다. 각 리뷰어 원문은 받는 즉시 `<reviewer>.md.tmp`에 쓰고 `mv`로 최종 이름. `adversarial-review.md`·`adversarial-result.md`·`decisions.md`·`step6.done`·`step7.done`도 같은 규칙.
-  - [ ] T2.7 — Step 6·7의 단계 완료 표식·결정 대조·wontfix 기록을 추가
+  - [x] T2.7 — Step 6·7의 단계 완료 표식·결정 대조·wontfix 기록을 추가
     - `step6.done`: 남은 CRITICAL·HIGH 처리와 지금의 "수정 후 재검토"를 마친 뒤 쓴다.
     - `step6.done` 없이 재개해 Step 6에 들어가면: 결정 대조로 남은 이슈를 처리하고, **결정 대조 뒤 남은 이슈가 0건이어도 재검토를 실행**한 다음 `step6.done`을 쓰고 Step 7로 간다(수정 커밋 직후 끊긴 실행과 재검토까지 마친 실행을 구별할 기록이 없기 때문).
     - `step7.done`: 수정 단계까지 마친 뒤 또는 건너뜀이 정해진 뒤 쓴다.
     - `wontfix`: 사용자가 말한 즉시 `decisions.md`에 `- <key> wontfix: <이유>` 한 줄 추가(기존 내용 + 새 줄을 `.tmp`에 쓴 뒤 `mv`). 이유를 묻거나 추론하지 않는다.
     - 결정 대조(재개해 Step 6에 들어갈 때, Step 7이 `status: run`으로 저장 출력을 쓸 때): 그 단계가 다루는 출력의 이슈 키(`[<reviewer>] <file>:<line>`, 계약의 키 규칙)마다 `reviewStartSha..HEAD` 커밋 본문의 `- <key>` 줄이나 `decisions.md`의 `- <key> wontfix:` 줄이 있으면 뺀다. 대조 전 `git status --short`에 미커밋 변경이 있으면 보여 주고 AskUserQuestion(새 질문)으로 남은 이슈의 수정인지 확인한다. 수정이라고 답하면 이어서 완성해 review-fix 커밋에 넣는다. 수정이 아니라고 답하면 그 변경 경로를 스테이징하지 않고 review-fix 커밋에서 뺀 채 남은 이슈 처리를 계속한다.
     - Step 6의 심각도 분류·CRITICAL·HIGH 수정 규칙·별도 review-fix 커밋·amend 금지·`- <key>` 본문 줄 규칙은 그대로 둔다(보존 의무).
-  - [ ] T2.8 — Step 7 adversarial 결과 파일과 재개 분기를 추가
+  - [x] T2.8 — Step 7 adversarial 결과 파일과 재개 분기를 추가
     - `adversarial-result.md`: 첫 줄 `status: run|skipped`, 둘째 줄 `reason: <skipReason>`(`run`이면 `reason: -`), 비-0 종료 시 stdout 일부를 그 뒤에. `run`이면 `adversarial-review.md`를 먼저 쓰고 결과 파일을 뒤에 쓴다.
     - 최초 실행에서 건너뜀이 정해지면(활성화 조건 1~3, baseBranch 형식 오류, companion 없음) 그리고 companion이 비-0으로 끝나면, `status: skipped`와 사유(비-0 종료는 stdout 일부 포함)를 결과 파일에 저장한 뒤 `step7.done`을 쓴다.
     - 재개 표: 결과 파일 없음 → 남은 `adversarial-review.md` 삭제 후 조건 평가부터; `status: run` → 호출 건너뛰고 수정 단계(결정 대조 적용); `status: skipped` → 설정 읽기·조건 평가·companion 호출을 하지 않고 기록된 사유로 `step7.done`.
     - 리뷰어 구성(code-reviewer·security-reviewer 병렬, adversarial 순차)·활성화 조건 4단계와 순서·skipReason 값·companion 경로 해결·baseBranch 형식 검증은 바꾸지 않는다(Non-goal, 보존 의무).
-  - [ ] T2.9 — Step 8·9를 저장 출력과 reviewStartSha 기준으로 바꾸고 완료 기록의 실패 처리를 추가
+  - [x] T2.9 — Step 8·9를 저장 출력과 reviewStartSha 기준으로 바꾸고 완료 기록의 실패 처리를 추가
     - Step 8: 이슈 목록은 회차 폴더의 저장 출력으로 만들고(심각도·요약 포함), 범위는 `git log <reviewStartSha>..HEAD --format='%h%n%B'`, `wontfix`와 이유는 `decisions.md`에서 읽는다.
     - Step 9: T2.3의 `<localDir>`·`<baseBranch>`를 쓰고, Adversarial 상태·사유·원문을 두 파일에서 읽는다. 보고서 파일을 쓰고(쓰기가 실패하면 `common:COMMAND_FAILED`로 멈춘다) **그 뒤에** `set-field --field=reviewReport --value=<localDir>/review-report-<YYMMDDHHmmss>.md`. 이 `set-field`가 비-0이면 `common:COMMAND_FAILED`를 출력하고 Step 10 완료 안내 없이 멈춘다(보고서 파일 하나가 기록 없이 남고, 다음 실행은 **재개**로 새 보고서를 쓴다). `review-run/`은 지우지 않는다.
     - Step 10 완료 안내(`REVIEW_COMPLETE`)는 Step 9의 파일 쓰기와 `reviewReport` 기록이 모두 성공했을 때만 출력한다.
-  - [ ] T2.10 — 새 메시지를 en·ko 카탈로그에 추가하고 버전을 올리기
+  - [x] T2.10 — 새 메시지를 en·ko 카탈로그에 추가하고 버전을 올리기
     - 예: 재리뷰 질문(`_Q`·`_HEADER`·옵션 label/desc), 보고서 경로 안내, 재리뷰 거절 시 `/flow-verify` 안내, 완료 기록 오류 사유(형식 오류·파일 없음), 재개 안내, 미커밋 변경 확인 질문. ID 이름은 구현자가 정하되 en을 먼저 추가한다. `_HEADER`는 12자 이하.
     - `flow-review/SKILL.md` `version` 8 → 9.
-  - [ ] T2.11 — review-report 계약의 시작 커밋·전이 책임을 새 흐름에 맞추기
+  - [x] T2.11 — review-report 계약의 시작 커밋·전이 책임을 새 흐름에 맞추기
     - `src/.harness/contracts/review-report.md` Resolution Algorithm 1번을 "`/flow-review`가 새 회차 시작(또는 대체 시작 커밋)에서 `reviewStartSha`를 기록한다"로, 3번 범위를 `<reviewStartSha>..HEAD`로, `wontfix` 근거를 `decisions.md`로 바꾼다.
     - "latest review report is determined by descending filename sort" 문장에 완료 기록은 토픽의 `reviewReport` 필드라는 점을 더하고, State Transition Responsibility에 Step 9가 파일을 쓴 뒤 `reviewReport`를 기록한다는 점을 적는다. 회차 폴더 `review-run/<reviewStartSha>/`는 Step 9 뒤에도 남고 `/flow-done`의 로컬 폴더 삭제에 함께 지워진다는 점도 적는다.
 - **Completion Criteria**:
-  - [ ] Eval 1: Input: "`grep -rn 'SAVED_SHA' src/.claude src/.harness` 실행" → Expected: "출력 없이 exit 1"
-  - [ ] Eval 2: Input: "`node src/.harness/scripts/i18n-check.js` 실행" → Expected: "`i18n-check: OK`로 시작하는 한 줄, exit 0"
-  - [ ] Eval 3: Input: "`grep -n '^version: 9$' src/.claude/skills/flow-review/SKILL.md` 실행" → Expected: "한 줄 출력, exit 0"
-  - [ ] Eval 4 [judge]: Input: "`review:in-progress`, `reviewReport` 비어 있음, `reviewStartSha=<S>`, `<localDir>/review-run/<S>/`에 `code-reviewer.md`와 `security-reviewer.md.tmp`만 있음. SKILL.md만 보고 다음 동작을 서술하라"
+  - [x] Eval 1: Input: "`grep -rn 'SAVED_SHA' src/.claude src/.harness` 실행" → Expected: "출력 없이 exit 1"
+  - [x] Eval 2: Input: "`node src/.harness/scripts/i18n-check.js` 실행" → Expected: "`i18n-check: OK`로 시작하는 한 줄, exit 0"
+  - [x] Eval 3: Input: "`grep -n '^version: 9$' src/.claude/skills/flow-review/SKILL.md` 실행" → Expected: "한 줄 출력, exit 0"
+  - [x] Eval 4 [judge]: Input: "`review:in-progress`, `reviewReport` 비어 있음, `reviewStartSha=<S>`, `<localDir>/review-run/<S>/`에 `code-reviewer.md`와 `security-reviewer.md.tmp`만 있음. SKILL.md만 보고 다음 동작을 서술하라"
       Expected: "전이하지 않는다. `localDir`·pull remote·기준 브랜치를 먼저 읽고, `.tmp`를 지우고 Step 4부터 진행하며 Step 5에서 security-reviewer만 호출하고, 그 원문을 `.tmp`에 쓴 뒤 `mv`로 `security-reviewer.md`를 만든다"
       Judge Criteria: "입력 선행 읽기, 전이 없음, tmp 삭제, 저장되지 않은 리뷰어만 호출, tmp→mv 저장이 모두 SKILL.md 문장에서 근거로 댈 수 있는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 5 [judge]: Input: "회차 폴더에 두 리뷰어 출력과 `step6.done`이 있고 `step7.done`은 없다. `adversarial-result.md`는 `status: run` / `reason: -`. `adversarial-review.md` 원문에는 `**HIGH**: \`b.ts:10\` — 캐시 무효화 누락`, `**HIGH**: \`c.ts:20\` — 경쟁 조건`, `**CRITICAL**: \`d.ts:5\` — 권한 검사 우회` 세 이슈가 있다. `decisions.md`에 `- [adversarial-review] b.ts:10 wontfix: 의도된 동작`이 있고, `reviewStartSha..HEAD`에 본문에 `- [adversarial-review] c.ts:20 잠금 추가` 줄이 있는 커밋이 있다. 작업 트리에 미커밋 변경 `notes.txt`가 있다. (a) 사용자가 이 변경이 남은 이슈의 수정이라고 답한다 / (b) 리뷰 수정과 무관하다고 답한다"
+  - [x] Eval 5 [judge]: Input: "회차 폴더에 두 리뷰어 출력과 `step6.done`이 있고 `step7.done`은 없다. `adversarial-result.md`는 `status: run` / `reason: -`. `adversarial-review.md` 원문에는 `**HIGH**: \`b.ts:10\` — 캐시 무효화 누락`, `**HIGH**: \`c.ts:20\` — 경쟁 조건`, `**CRITICAL**: \`d.ts:5\` — 권한 검사 우회` 세 이슈가 있다. `decisions.md`에 `- [adversarial-review] b.ts:10 wontfix: 의도된 동작`이 있고, `reviewStartSha..HEAD`에 본문에 `- [adversarial-review] c.ts:20 잠금 추가` 줄이 있는 커밋이 있다. 작업 트리에 미커밋 변경 `notes.txt`가 있다. (a) 사용자가 이 변경이 남은 이슈의 수정이라고 답한다 / (b) 리뷰 수정과 무관하다고 답한다"
       Expected: "Step 6을 건너뛰고 Step 7에 들어가 조건 평가와 companion 호출을 하지 않는다. 미커밋 변경을 `git status --short`로 보여 주고 남은 이슈의 수정인지 묻는다. 결정 대조로 `b.ts:10`(wontfix)과 `c.ts:20`(fixed)을 빼고 `d.ts:5` 하나만 수정 단계에서 다룬다. (a) 그 변경을 이어서 완성해 review-fix 커밋에 넣는다. (b) `notes.txt`를 스테이징하지 않아 review-fix 커밋에 들어가지 않고, `d.ts:5` 처리는 계속한다. 끝나면 `step7.done`을 쓰고 Step 8로 간다"
       Judge Criteria: "adversarial 저장 원문의 이슈 키 대조로 두 이슈를 빼고 하나만 다루는 규칙, 그리고 무관한 변경을 review-fix 커밋에서 빼는 규칙이 SKILL.md로 뒷받침되는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 6 [judge]: Input: "`review:in-progress`, `reviewStartSha` 비어 있음(이 변경 전에 리뷰를 시작한 토픽), `config.git.pullRemote=upstream`, 기준 브랜치 `develop`, `review-run/<옛 sha>/`에 두 리뷰어 출력이 남아 있음"
+  - [x] Eval 6 [judge]: Input: "`review:in-progress`, `reviewStartSha` 비어 있음(이 변경 전에 리뷰를 시작한 토픽), `config.git.pullRemote=upstream`, 기준 브랜치 `develop`, `review-run/<옛 sha>/`에 두 리뷰어 출력이 남아 있음"
       Expected: "Step 4 전에 pull remote `upstream`을 읽어 `git merge-base upstream/develop HEAD`로 대체 시작 커밋을 정하고, `review-run/`을 통째로 지워 없어진 것을 확인한 뒤 그 값을 `reviewStartSha`에 기록하고, 저장된 출력을 쓰지 않고 Step 4부터 두 리뷰어를 모두 호출한다"
       Judge Criteria: "pull remote를 대체 시작 커밋 계산 전에 읽고(기본값 `origin`이 아닌 값을 그대로 씀), 삭제 확인이 기록보다 먼저이며, 이전 출력이 재사용되지 않음을 SKILL.md가 명시하는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 7 [judge]: Input: "`review:in-progress`, `reviewReport=docs/_local/topics/t/review-report-261216120000.md`이고 그 파일이 있다. (a) 사용자가 재리뷰를 고른다 / (b) 재리뷰하지 않음을 고른다"
+  - [x] Eval 7 [judge]: Input: "`review:in-progress`, `reviewReport=docs/_local/topics/t/review-report-261216120000.md`이고 그 파일이 있다. (a) 사용자가 재리뷰를 고른다 / (b) 재리뷰하지 않음을 고른다"
       Expected: "보고서 경로를 보여 주고 AskUserQuestion으로 묻는다(첫 옵션 권장은 재리뷰하지 않음). (a) `review-run/` 삭제·확인 → `reviewStartSha`에 현재 HEAD 기록 → `reviewReport` 비우기를 한 뒤 전이 없이 Step 4부터 진행하고, Step 9에서 새 보고서 파일을 쓴 뒤에 `reviewReport`를 새 경로로 기록한다. (b) 다음 단계 `/flow-verify`를 안내하고 멈춘다"
       Judge Criteria: "질문 채널·권장 옵션, 새 회차 시작 1~3의 순서, 전이 없음, 완료 기록이 파일 쓰기 뒤라는 순서, 거절 시 `/flow-verify` 안내가 SKILL.md와 카탈로그에 있는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 8 [judge]: Input: "`src/.harness/contracts/review-report.md`의 Resolution Algorithm, State Transition Responsibility, 파일·폴더 수명 설명을 SKILL.md Step 3·8·9와 대조"
+  - [x] Eval 8 [judge]: Input: "`src/.harness/contracts/review-report.md`의 Resolution Algorithm, State Transition Responsibility, 파일·폴더 수명 설명을 SKILL.md Step 3·8·9와 대조"
       Expected: "계약이 `reviewStartSha`·`<reviewStartSha>..HEAD`·`decisions.md`의 wontfix·보고서 작성 뒤 `reviewReport` 기록을 말하고, 회차 폴더 `review-run/<reviewStartSha>/`가 Step 9 뒤에도 남으며 `/flow-done`의 로컬 폴더 삭제에 함께 지워진다고 적는다. SKILL.md Step 9도 `review-run/`을 지우지 않으며 둘 사이에 모순이 없다"
       Judge Criteria: "계약과 스킬 사이에 시작 커밋 출처·범위·완료 기록 순서·회차 폴더 보존과 정리 시점의 불일치가 없는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 9 [judge]: Input: "회차 폴더 `security-reviewer.md`에 `**HIGH**: \`api.ts:88\` — 입력 검증 없음`이 있고, `reviewStartSha..HEAD`에 본문에 `- [security-reviewer] api.ts:88 입력 검증 추가` 줄이 있는 커밋 `a1b2c3d`가 있다. `step6.done`이 없는 상태에서 재개해 Step 9까지 진행"
+  - [x] Eval 9 [judge]: Input: "회차 폴더 `security-reviewer.md`에 `**HIGH**: \`api.ts:88\` — 입력 검증 없음`이 있고, `reviewStartSha..HEAD`에 본문에 `- [security-reviewer] api.ts:88 입력 검증 추가` 줄이 있는 커밋 `a1b2c3d`가 있다. `step6.done`이 없는 상태에서 재개해 Step 9까지 진행"
       Expected: "결정 대조로 이 이슈는 이미 고친 것으로 빠지고, 남은 이슈가 0건이어도 재검토를 실행한 뒤 `step6.done`을 쓴다. 보고서 Resolution 표에 이 이슈가 `HIGH`·`security-reviewer`·`fixed`·`a1b2c3d`로 나온다"
       Judge Criteria: "남은 이슈 0건에서도 재검토를 하는 조건과, 저장 출력의 심각도·커밋 키로 Resolution 행을 만드는 규칙이 SKILL.md와 계약으로 뒷받침되는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 10 [judge]: Input: "회차 폴더에 `step6.done`이 있고 `step7.done`은 없으며 `adversarial-result.md`가 `status: skipped` / `reason: codex unavailable`이다. 그 사이 사용자가 `config.review.adversarial_enabled`를 바꿨다"
+  - [x] Eval 10 [judge]: Input: "회차 폴더에 `step6.done`이 있고 `step7.done`은 없으며 `adversarial-result.md`가 `status: skipped` / `reason: codex unavailable`이다. 그 사이 사용자가 `config.review.adversarial_enabled`를 바꿨다"
       Expected: "설정을 읽거나 조건을 평가하지 않고 companion을 호출하지 않는다. 기록된 사유 `codex unavailable`로 `step7.done`을 쓰고 Step 8로 간다. 보고서 Reviewers 표의 adversarial-review 행은 `skipped`·`codex unavailable`이다"
       Judge Criteria: "저장된 skipped 결과가 재평가 없이 재사용되고 Step 9가 이 파일에서 사유를 읽는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 11 [judge]: Input: "첫 실행 Step 7에서 (a) `adversarial_enabled`가 미설정이다 / (b) 조건은 모두 true인데 companion이 exit 1로 끝나며 stdout을 남긴다"
+  - [x] Eval 11 [judge]: Input: "첫 실행 Step 7에서 (a) `adversarial_enabled`가 미설정이다 / (b) 조건은 모두 true인데 companion이 exit 1로 끝나며 stdout을 남긴다"
       Expected: "(a) `adversarial-result.md`에 `status: skipped`, `reason: disabled`를 tmp→mv로 쓰고 `step7.done`을 쓴다. (b) `adversarial-review.md`를 쓰지 않고 `adversarial-result.md`에 `status: skipped`, `reason: companion exited non-zero`, 뒤에 stdout 일부를 쓴 뒤 `step7.done`을 쓴다"
       Judge Criteria: "최초 건너뜀과 비정상 종료 모두 결과 파일과 완료 표식을 저장하는 순서가 SKILL.md에 있는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 12 [judge]: Input: "`git show <기준 커밋>:src/.claude/skills/flow-review/SKILL.md`와 현재 SKILL.md의 Step 5·6·7을 비교"
+  - [x] Eval 12 [judge]: Input: "`git show <기준 커밋>:src/.claude/skills/flow-review/SKILL.md`와 현재 SKILL.md의 Step 5·6·7을 비교"
       Expected: "리뷰어 구성(code-reviewer·security-reviewer 병렬과 각 검토 항목, adversarial 순차), 심각도 분류와 CRITICAL·HIGH 수정 후 재검토 규칙, review-fix 커밋 규칙(별도 커밋·amend 금지·`- <key>` 줄), 활성화 조건 4단계의 순서와 skipReason 값, companion 경로 해결과 baseBranch 형식 검증이 의미 그대로 남아 있다. 바뀐 것은 출력 저장·완료 표식·결과 파일·결정 대조 추가뿐이다"
       Judge Criteria: "스펙 Non-goal(리뷰어 구성·수정 규칙·adversarial 조건 변경 금지)을 어긴 변경이 없는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 13 [judge]: Input: "(a) `review:in-progress`, `reviewReport` 비어 있음, `reviewStartSha=<S>`, 회차 폴더에 두 리뷰어 출력·`adversarial-result.md`·`step6.done`·`step7.done`이 모두 있음 / (b) 같은 상태에서 `read --field=localDir`가 빈 줄을 출력함"
+  - [x] Eval 13 [judge]: Input: "(a) `review:in-progress`, `reviewReport` 비어 있음, `reviewStartSha=<S>`, 회차 폴더에 두 리뷰어 출력·`adversarial-result.md`·`step6.done`·`step7.done`이 모두 있음 / (b) 같은 상태에서 `read --field=localDir`가 빈 줄을 출력함"
       Expected: "(a) Step 8로 바로 가지만, 그 전에 `localDir`·pull remote·기준 브랜치(`resolve-base --topic=<topic>`)를 읽어 Step 9 보고서 경로 `<localDir>/review-report-<YYMMDDHHmmss>.md`와 헤더 `baseBranch`를 채우고, 파일을 쓴 뒤 `reviewReport`를 기록한다. (b) `COMMAND_FAILED`(`localDir is not set`)를 출력하고 회차 폴더를 지우거나 만들지 않고 상태를 쓰지 않고 멈춘다"
       Judge Criteria: "재개가 어느 Step으로 건너뛰든 회차 입력을 처음 쓰기 전에 읽고, `localDir` 조회 실패에서 회차 폴더 작업 전에 멈추는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Eval 14 [judge]: Input: "HEAD가 `<H>`인 `review:in-progress` 토픽, `reviewReport`가 이전 보고서를 가리키고 파일이 있으며, 이전 회차도 같은 `<H>`에서 시작해 `review-run/<H>/`에 이전 출력과 `step6.done`·`step7.done`이 남아 있다. 사용자가 재리뷰를 고른다. (a) `rm -rf "<localDir>/review-run"`이 실패하고 폴더가 남는다 / (b) 삭제는 확인됐으나 `set-field --field=reviewStartSha`가 exit 1로 끝난다 / (c) 회차가 끝나 Step 9가 보고서 파일을 썼으나 `set-field --field=reviewReport`가 exit 1로 끝난다. 각 경우 다음 `/flow-review` 실행"
+  - [x] Eval 14 [judge]: Input: "HEAD가 `<H>`인 `review:in-progress` 토픽, `reviewReport`가 이전 보고서를 가리키고 파일이 있으며, 이전 회차도 같은 `<H>`에서 시작해 `review-run/<H>/`에 이전 출력과 `step6.done`·`step7.done`이 남아 있다. 사용자가 재리뷰를 고른다. (a) `rm -rf "<localDir>/review-run"`이 실패하고 폴더가 남는다 / (b) 삭제는 확인됐으나 `set-field --field=reviewStartSha`가 exit 1로 끝난다 / (c) 회차가 끝나 Step 9가 보고서 파일을 썼으나 `set-field --field=reviewReport`가 exit 1로 끝난다. 각 경우 다음 `/flow-review` 실행"
       Expected: "(a) 오류를 보여 주고 `reviewStartSha`·`reviewReport`를 쓰지 않고 멈춘다. 다음 실행은 `reviewReport`가 그대로라 재리뷰 여부를 다시 묻고, 이전 출력은 새 회차 입력이 되지 않는다. (b) 오류를 보여 주고 `reviewReport`를 비우지 않고 멈춘다. 다음 실행은 재리뷰 여부를 다시 묻는다. (c) `COMMAND_FAILED`를 출력하고 완료 안내 없이 멈춘다. 다음 실행은 `reviewReport`가 비어 있어 **재개**로 들어가고, 이번 회차 폴더의 출력·표식으로 Step 8부터 이어 새 보고서를 쓴 뒤 기록한다"
       Judge Criteria: "삭제·기록 쓰기 실패마다 다음 단계로 넘어가지 않아, 같은 SHA의 이전 출력이 새 회차로 쓰이거나 완료 기록 없이 완료 안내가 나가는 경로가 SKILL.md에 없는가"
       Pass: judge verdict == ACCEPT
-  - [ ] Acceptance: 14/14 eval 통과
+  - [x] Acceptance: 14/14 eval 통과
+- **Done**: 0b7a32942bcc923b296e1c734fc061d7a98fef0a
 - **Commit**: `feat(skill): 중단된 최종 리뷰를 저장된 회차 기록으로 이어 가기`
   ```
   리뷰 시작 커밋을 토픽에 기록하고, 리뷰어 출력·단계 완료 표식·wontfix 결정을

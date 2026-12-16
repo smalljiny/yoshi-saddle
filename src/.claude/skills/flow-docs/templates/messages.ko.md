@@ -10,6 +10,32 @@
 docs:generated 상태입니다. 다시 실행하시겠습니까? (y/n)
 ```
 
+## REVIEW_RECORD_REQUIRED
+
+```text
+리뷰 완료 기록을 쓸 수 없어 /flow-docs를 시작하지 않습니다 (조건 {condition}: {reason}).
+기록된 값: {report_path}
+/flow-review를 다시 실행한 뒤 /flow-docs를 실행하세요. 이 확인이 생기기 전에 리뷰 보고서를 쓴 토픽도 /flow-review를 한 번 더 실행하면 기록이 남습니다.
+```
+
+## REVIEW_REASON_EMPTY
+
+```text
+이번 회차의 리뷰 보고서가 기록되지 않았습니다
+```
+
+## REVIEW_REASON_FORMAT
+
+```text
+경로가 토픽 로컬 폴더의 review-report-<YYMMDDHHmmss>.md 형식이 아닙니다
+```
+
+## REVIEW_REASON_MISSING
+
+```text
+보고서 파일이 없습니다
+```
+
 ## VERIFY_NOT_PASSED
 
 ```text
