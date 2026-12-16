@@ -17,49 +17,50 @@
 
 ## Story List
 
-### [ ] Story 1: dev-context.js 토픽 필드 네 개·분할 등록·전이 정리 추가
+### [x] Story 1: dev-context.js 토픽 필드 네 개·분할 등록·전이 정리 추가
 - **Type**: infra
 - **Goal**: 스펙 §3.1의 `dev-context.js` 책임(필드 네 개의 쓰기·읽기·`null` 비우기, `register-topic --split-from`, `update-state`·`force-state`의 목표 phase가 `spec`·`plan`·`impl`일 때 `reviewStartSha`·`reviewReport` 정리)을 실패 테스트로 먼저 고정한 뒤 구현한다. 변경 대상이 실행형 CLI(`.harness/scripts/dev-context.js`)라 Story Type은 `infra`이며, 진행은 RED 우선(실패 확인 → 구현 → 통과)을 따른다.
 - **Tasks**:
-  - [ ] T1.1 — 새 필드의 쓰기·읽기·값 규칙 실패 테스트를 먼저 작성
+  - [x] T1.1 — 새 필드의 쓰기·읽기·값 규칙 실패 테스트를 먼저 작성
     - 대상: `src/.harness/scripts/dev-context.validation.test.js`의 `READ_FIELDS`·`WRITE_VALUES`·`WRITABLE_FIELDS`에 네 필드를 더한다(예: `reviewStartSha: 'a'.repeat(40)`, `reviewReport: 'docs/_local/topics/t/review-report-261216120000.md'`, `splitTopics: 'foo-bar,baz-qux'`, `splitFrom: 'parent-topic'`).
     - 거부 케이스(exit 2, 한 줄 메시지 `set-field: invalid value for <field>: `, 파일 불변): `reviewStartSha`에 대문자 hex·39자·41자·`HEAD`; `splitTopics`에 `foo`(하이픈 없음)·`foo-bar,`(끝 쉼표)·`foo-bar,,baz-qux`·`Foo-bar`; `splitFrom`에 `-x`·`__proto__`·`a b`; `reviewReport`에 `../x.md`(경로 규칙 위반).
     - 미설정 네 필드 read → 빈 줄, exit 0. `--value=null` → JSON null 저장.
     - 값 규칙 위반은 상태 파일을 읽기 전에 exit 2(손상 파일로 확인).
-  - [ ] T1.2 — register-topic의 split-from 옵션 실패 테스트를 먼저 작성
+  - [x] T1.2 — register-topic의 split-from 옵션 실패 테스트를 먼저 작성
     - 대상: `src/.harness/scripts/dev-context.test.js`의 `register-topic` describe.
     - `--split-from=parent-topic` → 새 토픽에 `splitFrom: 'parent-topic'`이 등록과 같은 한 번의 쓰기로 저장되고 `phase:status`는 `spec:drafting`.
     - 옵션 없이 등록 → `splitFrom` 키가 생기지 않는다(기존 등록 결과와 deepEqual 유지).
     - 값 없는 `--split-from` → exit 2(값 없는 옵션). 이름 규칙 위반(`--split-from=-x`) → 상태 파일을 읽기 전 exit 2, 파일 불변.
-  - [ ] T1.3 — 전이 시 리뷰 기록 두 필드 정리의 실패 테스트를 먼저 작성
+  - [x] T1.3 — 전이 시 리뷰 기록 두 필드 정리의 실패 테스트를 먼저 작성
     - `update-state review:in-progress → impl:in-progress`: 두 필드가 `null`, 다른 필드(`localDir`·`baseBranch`·`splitTopics` 등) 불변.
     - `update-state impl:in-progress → review:in-progress`, `docs:generated → review:in-progress`, `review:in-progress → docs:generated`: 두 필드 불변.
     - `update-state spec:reviewing → spec:drafting`, `plan:reviewing → plan:ready`: 두 필드가 있으면 `null`.
     - `force-state`로 `impl:in-progress`·`plan:ready`·`spec:drafting`(역방향) → 두 필드 `null`; `force-state ... --allow-unsafe-force`로 `review:in-progress`·`docs:generated` → 불변.
     - 같은 상태로의 `update-state`·`force-state`(no-op) → 파일 내용 불변.
     - 두 키가 없는 토픽을 `spec`/`plan`/`impl`로 전이 → 키를 새로 만들지 않는다(기존 테스트의 deepEqual 보존, review-guard 검증과의 충돌 방지).
-  - [ ] T1.4 — TOPIC_FIELDS에 네 필드와 값 규칙을 추가
+  - [x] T1.4 — TOPIC_FIELDS에 네 필드와 값 규칙을 추가
     - `reviewStartSha`: `patternRule(/^[0-9a-f]{40}$/)`.
     - `reviewReport`: `pathRule`.
     - `splitTopics`: `patternRule(/^[a-z0-9]+(-[a-z0-9]+)+(,[a-z0-9]+(-[a-z0-9]+)+)*$/)`.
     - `splitFrom`: `isValidTopicName`을 쓰는 규칙 함수(위반 시 한 줄 사유).
     - `read` 사용법 안내의 필드 목록에 네 필드를 더한다.
-  - [ ] T1.5 — register-topic에 split-from 옵션을 구현
+  - [x] T1.5 — register-topic에 split-from 옵션을 구현
     - `STRING_OPTIONS`에 `split-from`을 더한다. 값 검사는 `readContext()` 전에 한다. 옵션이 있을 때만 새 토픽 객체에 `splitFrom`을 넣는다(같은 `writeContext` 한 번).
     - 스펙에 없는 규칙(부모 존재 확인, 자기 자신 지정 거부)은 넣지 않는다.
-  - [ ] T1.6 — update-state·force-state가 spec·plan·impl로 전이하면 두 필드를 비우기
+  - [x] T1.6 — update-state·force-state가 spec·plan·impl로 전이하면 두 필드를 비우기
     - 공통 헬퍼(예: `clearReviewRecord(t, phase)`)로 두 서브커맨드가 같은 규칙을 쓴다. 키가 있을 때만 `null`로 바꾸고, 상태 갱신과 같은 `writeContext` 한 번에 쓴다. no-op(같은 상태) 분기는 건드리지 않는다.
-  - [ ] T1.7 — meta-dev-context 스킬 문서에 새 필드·옵션·정리 규칙을 반영
+  - [x] T1.7 — meta-dev-context 스킬 문서에 새 필드·옵션·정리 규칙을 반영
     - `src/.claude/skills/meta-dev-context/SKILL.md`: `register-topic` 절에 `--split-from=<parent>`, `update-state` 절과 `force-state` 설명에 정리 규칙, Topic Field Table에 네 행(값 규칙 포함). `version` +1.
-  - [ ] T1.8 — 기존 스크립트 테스트 전체로 회귀를 확인
+  - [x] T1.8 — 기존 스크립트 테스트 전체로 회귀를 확인
 - **Completion Criteria**:
-  - [ ] T1.1~T1.3의 새 테스트가 구현 전에 실패하는 것을 확인했다(RED 기록을 Story 보고서에 남긴다).
-  - [ ] `node --test src/.harness/scripts/dev-context.test.js src/.harness/scripts/dev-context.validation.test.js src/.harness/scripts/dev-context.migrate.test.js` 가 exit 0.
-  - [ ] `node --test src/.harness/scripts/*.test.js` 가 exit 0(review-guard·topic-docs·topic-lifecycle·story-check 회귀 포함).
-  - [ ] `DEV_CONTEXT_PATH=<임시 파일>`로 `register-topic --topic=child-topic --spec=docs/topics/child-topic/spec.md --split-from=parent-topic` 실행 뒤 `read --topic=child-topic --field=splitFrom` 출력이 `parent-topic`.
-  - [ ] 키가 없는 토픽을 `spec`·`plan`·`impl`로 전이해도 `reviewStartSha`·`reviewReport` 키가 생기지 않음을 테스트가 검증한다(보존 의무).
-  - [ ] 같은 상태 no-op 전이에서 파일 내용이 바뀌지 않음을 테스트가 검증한다(보존 의무).
-  - [ ] `grep -n 'reviewStartSha\|reviewReport\|splitTopics\|splitFrom\|--split-from' src/.claude/skills/meta-dev-context/SKILL.md` 가 Topic Field Table 네 행과 `register-topic` 옵션을 출력하고, 같은 파일의 `version`이 1 올라 있다.
+  - [x] T1.1~T1.3의 새 테스트가 구현 전에 실패하는 것을 확인했다(RED 기록을 Story 보고서에 남긴다).
+  - [x] `node --test src/.harness/scripts/dev-context.test.js src/.harness/scripts/dev-context.validation.test.js src/.harness/scripts/dev-context.migrate.test.js` 가 exit 0.
+  - [x] `node --test src/.harness/scripts/*.test.js` 가 exit 0(review-guard·topic-docs·topic-lifecycle·story-check 회귀 포함).
+  - [x] `DEV_CONTEXT_PATH=<임시 파일>`로 `register-topic --topic=child-topic --spec=docs/topics/child-topic/spec.md --split-from=parent-topic` 실행 뒤 `read --topic=child-topic --field=splitFrom` 출력이 `parent-topic`.
+  - [x] 키가 없는 토픽을 `spec`·`plan`·`impl`로 전이해도 `reviewStartSha`·`reviewReport` 키가 생기지 않음을 테스트가 검증한다(보존 의무).
+  - [x] 같은 상태 no-op 전이에서 파일 내용이 바뀌지 않음을 테스트가 검증한다(보존 의무).
+  - [x] `grep -n 'reviewStartSha\|reviewReport\|splitTopics\|splitFrom\|--split-from' src/.claude/skills/meta-dev-context/SKILL.md` 가 Topic Field Table 네 행과 `register-topic` 옵션을 출력하고, 같은 파일의 `version`이 1 올라 있다.
+- **Done**: c46fa3ed3e9d06820b207180e9f4714c003f58d6
 - **Commit**: `feat(script): 리뷰 재개·분할 기록용 토픽 필드와 전이 시 정리 추가`
   ```
   reviewStartSha·reviewReport·splitTopics·splitFrom 필드를 쓰기·읽기 규칙과 함께 추가한다.

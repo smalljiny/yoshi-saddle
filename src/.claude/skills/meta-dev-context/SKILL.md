@@ -1,5 +1,5 @@
 ---
-version: 12
+version: 13
 name: meta-dev-context
 description: Shared contract for reading and writing dev-context.json via the dev-context.js CLI. Load this skill whenever a command needs to inspect or mutate topic lifecycle state.
 origin: harness
@@ -246,9 +246,14 @@ Then check `$PHASE:$STATUS` against the required state. If it does not match, ha
 
 | Step | Call |
 |------|------|
-| Gate check | `read --topic=<name> --field=phase` + `read --topic=<name> --field=status` → must be `impl:in-progress` |
-| Before the transition | `resolve-base --topic=<name> --pin` |
-| On start | `update-state --topic=<name> --phase=review --status=in-progress` |
+| Gate check | `read --topic=<name> --field=phase` + `read --topic=<name> --field=status` → `impl:in-progress` (new round) or `review:in-progress` (then `read --topic=<name> --field=reviewReport` picks resume, re-review question, or invalid record) |
+| Round inputs (every run, before any write) | `read --topic=<name> --field=localDir`, `read --field=config.git.pullRemote`, `resolve-base --topic=<name>` (no `--pin`) |
+| New round, first run only, before deleting `review-run/` | `resolve-base --topic=<name> --pin` (stop if it fails or differs from the value read above) |
+| New round start (first run and re-review) | `set-field --topic=<name> --field=reviewStartSha --value=<HEAD sha>`, then `set-field --topic=<name> --field=reviewReport --value=null` |
+| New round start, first run only | `update-state --topic=<name> --phase=review --status=in-progress` |
+| Invalid `reviewReport` record | `set-field --topic=<name> --field=reviewReport --value=null`, then resume |
+| Resume | `read --topic=<name> --field=reviewStartSha`; when empty, `set-field --topic=<name> --field=reviewStartSha --value=<merge-base sha>` |
+| Step 9, after the report file is written | `set-field --topic=<name> --field=reviewReport --value=<report-path>` |
 
 ### `/flow-docs`, `/flow-pr`
 
