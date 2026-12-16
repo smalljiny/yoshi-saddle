@@ -51,7 +51,20 @@ const reviewBaselineRule = (value) => (value === '' ? null : reviewBaselineNameR
 // 리뷰 시작 커밋: 40자리 소문자 hex 전체 SHA.
 const reviewStartShaRule = patternRule(/^[0-9a-f]{40}$/)
 // 분할 하위 토픽 목록: 하이픈이 하나 이상 든 소문자·숫자 이름을 쉼표로 잇는다(빈 항목 없음).
-const splitTopicsRule = patternRule(/^[a-z0-9]+(-[a-z0-9]+)+(,[a-z0-9]+(-[a-z0-9]+)+)*$/)
+const splitTopicsPatternRule = patternRule(/^[a-z0-9]+(-[a-z0-9]+)+(,[a-z0-9]+(-[a-z0-9]+)+)*$/)
+// 형식 검사 뒤 항목마다 글자 포함(숫자·하이픈만인 이름 거부)·토픽 이름 규칙·중복 없음을 확인한다.
+function splitTopicsRule(value) {
+  const patternReason = splitTopicsPatternRule(value)
+  if (patternReason !== null) return patternReason
+  const seen = new Set()
+  for (const entry of value.split(',')) {
+    if (!/[a-z]/.test(entry)) return `entry '${entry}' has no letter`
+    if (!isValidTopicName(entry)) return `entry '${entry}' is not a valid topic name`
+    if (seen.has(entry)) return `entry '${entry}' is repeated`
+    seen.add(entry)
+  }
+  return null
+}
 // 분할 부모 토픽: 토픽 이름 규칙(isValidTopicName)을 그대로 쓴다.
 function splitFromRule(value) {
   return isValidTopicName(value) ? null : `'${quoteForMessage(value)}' is not a valid topic name`
@@ -596,6 +609,11 @@ switch (subcommand) {
     }
     requireValidTopicName('set-field', topic)
     requireValidFieldValue('set-field', field, fieldSpec, value)
+    // 필드 규칙(validate)은 값만 받으므로 토픽 이름을 모른다. 하위 토픽 목록에 부모 토픽 자신이
+    // 들어가는 경우는 --topic을 아는 이곳에서 거부한다(상태 파일을 읽기 전, 다른 값 규칙과 같은 exit 2).
+    if (field === 'splitTopics' && value !== 'null' && value.split(',').includes(topic)) {
+      fail(EXIT_USAGE, `set-field: invalid value for splitTopics: entry '${quoteForMessage(topic)}' is the topic itself`)
+    }
 
     const ctx = readContext()
     const t = findTopic('set-field', ctx, topic)

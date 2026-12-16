@@ -1,5 +1,5 @@
 ---
-version: 14
+version: 15
 name: meta-dev-context
 description: Shared contract for reading and writing dev-context.json via the dev-context.js CLI. Load this skill whenever a command needs to inspect or mutate topic lifecycle state.
 origin: harness
@@ -174,7 +174,7 @@ Every subcommand that takes `--topic` applies this rule before reading the state
 | `baseBranch` | yes | yes | Branch Name Rule |
 | `reviewStartSha` | yes | yes | `^[0-9a-f]{40}$` (full lowercase commit SHA) |
 | `reviewReport` | yes | yes | Same path rule as `spec` (`resolveSafePath`) |
-| `splitTopics` | yes | yes | `^[a-z0-9]+(-[a-z0-9]+)+(,[a-z0-9]+(-[a-z0-9]+)+)*$` (comma-separated child topic names) |
+| `splitTopics` | yes | yes | `^[a-z0-9]+(-[a-z0-9]+)+(,[a-z0-9]+(-[a-z0-9]+)+)*$` (comma-separated child topic names); each entry also has a letter, passes the topic name rule, and appears once; `set-field` rejects an entry equal to `--topic` |
 | `splitFrom` | yes | yes | Topic Name Rule (also set by `register-topic --split-from`) |
 
 A rejected value exits 2 with `<subcommand>: invalid value for <field>: <reason>` and leaves the file unchanged.

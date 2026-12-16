@@ -56,6 +56,12 @@ The review for this topic is already complete.
 Report: {report_path}
 ```
 
+## REPORT_STALE
+
+```text
+Commits were made after this report, so they have not been reviewed: {report_path}
+```
+
 ## RE_REVIEW_Q
 
 ```text

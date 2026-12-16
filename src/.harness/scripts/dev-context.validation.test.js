@@ -801,6 +801,22 @@ describe('topic field write value rules (spec §3.3, goal 4)', () => {
     expectInvalidValue('reviewReport', '../x.md')
     for (const v of ['foo-bar', 'foo-bar,baz-qux', 'a1-b2-c3,x-y']) expectValidValue('splitTopics', v)
     for (const v of ['foo', 'foo-bar,', 'foo-bar,,baz-qux', 'Foo-bar']) expectInvalidValue('splitTopics', v)
+    // 항목마다 글자 포함·토픽 이름 규칙·중복 없음·부모 토픽(--topic=t)과 다름을 확인한다.
+    for (const v of ['1-2', 'foo-bar,1-2', 'foo-bar,foo-bar', 'a-b,c-d,a-b', 'null-x,null-x']) {
+      expectInvalidValue('splitTopics', v)
+    }
+    expectValidValue('splitTopics', 'v2-a,1-b')
+    test('splitTopics entry equal to the topic itself → exit 2', () => {
+      seedTopic('t-x')
+      const r = expectExit(EXIT_USAGE, ['set-field', '--topic=t-x', '--field=splitTopics', '--value=foo-bar,t-x'])
+      assertOneLineError(r.stderr, 'set-field: invalid value for splitTopics: ')
+      assert.equal(readCtx().topics['t-x'].splitTopics, undefined)
+    })
+    test('splitTopics self-reference is rejected before reading the state file', () => {
+      writeFileSync(CTX_PATH, '{broken', 'utf8')
+      expectExit(EXIT_USAGE, ['set-field', '--topic=t-x', '--field=splitTopics', '--value=t-x'],
+        { stderr: /^set-field: invalid value for splitTopics: / })
+    })
     for (const v of ['parent-topic', 'Parent_1']) expectValidValue('splitFrom', v)
     for (const v of ['-x', '__proto__', 'a b']) expectInvalidValue('splitFrom', v)
 

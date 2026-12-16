@@ -1,5 +1,5 @@
 ---
-version: 9
+version: 10
 name: flow-review
 description: Perform a final full code review. Runs code-reviewer and security-reviewer in parallel, then adversarial-review sequentially (opt-in). Records the review start commit and saves reviewer outputs per round, so an interrupted review resumes from the saved records.
 origin: harness
@@ -80,7 +80,7 @@ For `impl:in-progress` and `review:in-progress`, read these three inputs before 
    ```bash
    node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir
    ```
-   When it exits non-zero or prints an empty line, output {{msg:common:COMMAND_FAILED}} (`{command}` is that read command, `{error}` is its stderr or `localDir is not set`) and stop. Do not delete or create `review-run/` and do not write any state.
+   When it exits non-zero or prints an empty line, output {{msg:common:COMMAND_FAILED}} (`{command}` is that read command, `{error}` is its stderr or `localDir is not set`) and stop. When it prints a value other than exactly `docs/_local/topics/<topic>`, output {{msg:common:COMMAND_FAILED}} (`{command}` is that read command, `{error}` is `localDir is not docs/_local/topics/<topic>: <value>`) and stop. In both cases do not delete or create `review-run/` and do not write any state.
 2. `pullRemote`:
    ```bash
    node .harness/scripts/dev-context.js read --field=config.git.pullRemote
@@ -117,7 +117,18 @@ Apply the first matching row:
 | `review:in-progress` | set, format or file check fails | **Invalid record** (below), then **Resume** |
 | (other) | — | Covered above: {{msg:GATE_FAILED}} and stop |
 
-**Completed round**: output {{msg:REPORT_RECORDED}} (`{report_path}` is the `reviewReport` value). Then ask with AskUserQuestion; the first option KEEP is the recommended one:
+**Completed round**: output {{msg:REPORT_RECORDED}} (`{report_path}` is the `reviewReport` value). Then check whether a commit was made after the report. `<report time>` is the 12 digits in the recorded file name (`review-report-<YYMMDDHHmmss>.md`, local time, set in Step 9). Read the committer date of HEAD in the same form and local time:
+
+```bash
+git log -1 --format=%cd --date=format-local:%y%m%d%H%M%S HEAD
+```
+
+When it exits non-zero, output {{msg:common:COMMAND_FAILED}} (`{command}` is that command, `{error}` is its stderr) and stop. Compare its output (trailing newline removed) with `<report time>` as 12-character strings. Every commit made after the report makes HEAD's committer date later than the report, so checking HEAD covers them all.
+
+- Output greater than `<report time>` (commits after the report): output {{msg:REPORT_STALE}} (`{report_path}` is the `reviewReport` value). RUN is the recommended option: list RUN first with ` (Recommended)` after its label, then KEEP.
+- Otherwise: KEEP is the recommended option: list KEEP first with ` (Recommended)` after its label, then RUN.
+
+Then ask with AskUserQuestion, in the option order chosen above:
 
 {{ask:RE_REVIEW|KEEP|RUN}}
 
@@ -284,7 +295,7 @@ Work from the saved outputs `code-reviewer.md` and `security-reviewer.md` (plus 
 
 **수정 및 재리뷰**: Fix CRITICAL and HIGH issues, then re-review.
 
-**What the re-review is**: invoke code-reviewer and security-reviewer again, in parallel, with the same Language line rule and the same examination lists as Step 5, on the change scope of Step 4 (`<pullRemote>/<baseBranch>...HEAD`, which now includes the review-fix commits). Ask each to confirm the CRITICAL·HIGH fixes and to report any issue that remains or is new, in the same format. Save each output as soon as it returns to `re-review-<n>-<reviewer>.md` in the round folder (save rule), where `<n>` is 1 plus the highest `<n>` already saved in the round folder (1 when none). Do not overwrite `code-reviewer.md` or `security-reviewer.md`. CRITICAL·HIGH issues the re-review reports are handled with the same fix rule as the original issues. Step 8 reads the re-review outputs too.
+**What the re-review is**: invoke code-reviewer and security-reviewer again, in parallel, with the same Language line rule and the same examination lists as Step 5, on the change scope of Step 4 (`<pullRemote>/<baseBranch>...HEAD`, which now includes the review-fix commits). Ask each to confirm the CRITICAL·HIGH fixes and to report any issue that remains or is new, in the same format. In each reviewer's delegation prompt, give the paths of its earlier outputs in the round folder: `<reviewer>.md` and every `re-review-<n>-<reviewer>.md` already saved for that reviewer. Tell the reviewer to report an issue already listed in one of those outputs with its location text copied exactly from the earliest output that lists it (for an issue without a location, the first 60 characters of its issue text copied exactly from that output), even when fix commits moved the lines, so the issue key stays the same; give a current location only for an issue not listed in those outputs. Save each output as soon as it returns to `re-review-<n>-<reviewer>.md` in the round folder (save rule), where `<n>` is 1 plus the highest `<n>` already saved in the round folder (1 when none). Do not overwrite `code-reviewer.md` or `security-reviewer.md`. CRITICAL·HIGH issues the re-review reports are handled with the same fix rule as the original issues. Step 8 reads the re-review outputs too.
 
 **Commit 규칙** — 모든 수정은 별도 commit으로 분리한다. plan의 `**Commit**` 필드를 amend하거나 덮어쓰지 않는다.
 

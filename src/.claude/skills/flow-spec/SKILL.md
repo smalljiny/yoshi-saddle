@@ -1,5 +1,5 @@
 ---
-version: 17
+version: 18
 name: flow-spec
 description: Write a spec for a new topic. Registers the topic in dev-context.json, writes a spec draft using the brainstorming skill, runs the review loop with the engine selected by config.review.engine, and confirms the spec before planning.
 origin: harness
@@ -522,7 +522,7 @@ The procedure starts from stage 1 on every run while the parent's registration a
   When it exits non-zero (for example another run registered the same name after the recheck), output {{msg:common:COMMAND_FAILED}} (`{command}` is the command line, `{error}` is its stderr) and stop without running the sub-topic. The parent registration, `splitTopics`, and `split-plan.md` stay, so the next run starts again from the stage 1 pre-check. On exit 0, run the sub-topic.
 - draft unfinished: run the sub-topic.
 
-**Run the sub-topic** means: follow this skill from Step 1 with `<s>` as the argument. Pass the scope from its `split-plan.md` line and the parent spec `docs/topics/<topic>/spec.md` as input to the Step 3 brainstorming of `<s>`. When the parent spec has a line matching `^\*\*Issue\*\*: #([0-9]+)`, set `SOURCE_ISSUE` to that number and `SOURCE_ISSUE_PARTIAL` to `true` for every sub-topic run, so each sub-topic spec gets `**Issue**: #<n> (partial)`. One sub-topic pull request must not close the issue the other sub-topics still share. The sub-topic run may continue into its own review loop. However it ends (confirmed, stopped, or waiting for a manual review), return here and continue with the next sub-topic.
+**Run the sub-topic** means: follow this skill from Step 1 with `<s>` as the argument. Pass the scope from its `split-plan.md` line and the parent spec `docs/topics/<topic>/spec.md` as input to the Step 3 brainstorming of `<s>`. When the parent spec has a line matching `^\*\*Issue\*\*: #([0-9]+)`, set `SOURCE_ISSUE` to that number and `SOURCE_ISSUE_PARTIAL` to `true` for every sub-topic run, so each sub-topic spec gets `**Issue**: #<n> (partial)`. One sub-topic pull request must not close the issue the other sub-topics still share. The sub-topic run may continue into its own review loop. When it ends (confirmed, stopped, or waiting for a manual review), return here and continue with the next sub-topic. On return, `<topic>` is the parent again, and values set while running `<s>` (`<topic>`, `SOURCE_ISSUE`, `SOURCE_ISSUE_PARTIAL`, and every other value that run set) do not carry over: stages 2 and 3 use the parent and the values read at the start of this procedure. Exception: when the sub-topic run stopped because an answer-required check failed (a question's catalog file or ID was missing), stop the whole Split resume there; do not run the next sub-topic or stages 2 and 3.
 
 **Stage 2 — wait for every sub-topic.** Classify every `<s>` again. When every `<s>` is created, go to stage 3. Otherwise output {{msg:SPLIT_SUBTOPICS_REMAINING}} (`{topic}` is the parent, `{sub_topics}` is the names not created, joined with `, `) and stop. The next `/flow-spec <topic>` starts again from stage 1.
 

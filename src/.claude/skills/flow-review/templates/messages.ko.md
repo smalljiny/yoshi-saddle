@@ -56,6 +56,12 @@ skipped ({skip_reason})
 보고서: {report_path}
 ```
 
+## REPORT_STALE
+
+```text
+이 보고서 뒤에 만든 커밋이 있어, 그 커밋은 리뷰되지 않았습니다: {report_path}
+```
+
 ## RE_REVIEW_Q
 
 ```text
