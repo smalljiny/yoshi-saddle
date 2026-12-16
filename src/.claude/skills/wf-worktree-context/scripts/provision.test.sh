@@ -33,6 +33,28 @@
 #   (p7) 계획 필드가 빈 값          → 종료 코드 3, field-not-set, worktree 없음
 #   (p8) 커밋 확인 스크립트 없음    → 종료 코드 3, 실행 실패 안내, worktree 없음
 #   (p6) p1 의 격리 확인이 대상 토픽, worktree git status clean
+# 상태 사본 범위(worktree docs/_local/dev-context.json 에 대상 토픽만 남김):
+#   (S1) main 에 demo-topic·other-topic, current_topic=other-topic → worktree 사본 topics 는 demo-topic 만,
+#        current_topic=demo-topic, config.git.baseBranch=integ 유지, main 상태 파일 불변, [5] scoped 줄
+#   (S1b) S1 뒤 worktree 에서 remove-topic demo-topic → worktree current_topic 이 null(빈 출력)
+#   (S2) 기존 worktree 사본에 other-topic 을 다시 넣고 current_topic 을 바꿔 재실행 → 대상 토픽만 남음
+#   (S3) S2 worktree 의 .harness 사본이 scope-topic 을 모르는 옛 버전 → hub CLI 로 정리, 옛 사본 불변
+#   (S4) worktree 사본에 대상 토픽이 없음 → 종료 코드 3, not found, 사본 바이트 불변, provisioned 줄 없음
+#   (S5a·b) docs/_local·상태 사본이 main 링크인 worktree 재실행 → 종료 코드 1, main 상태 파일 불변
+# 의존성 설치(7단계, 스텁 패키지 관리자와 제한 PATH, 모든 R 에서 [8] 출력 없음):
+#   (R0) package.json 없음                  → 스텁 호출 없음, [7] no package.json
+#   (R1) pnpm-lock.yaml 추적               → pnpm install --frozen-lockfile, status clean
+#   (R2) package-lock.json 추적            → npm ci
+#   (R3) yarn.lock 추적                    → yarn install --frozen-lockfile
+#   (R4a·b·c) bun.lock·bun.lockb·둘 다 추적 → bun install --frozen-lockfile 한 번
+#   (R5) lockfile 없음                     → 설치 없음, no tracked lockfile WARN 한 줄
+#   (R6) pnpm·npm lockfile 추적            → 설치 없음, more than one package manager WARN 한 줄
+#   (R7) bun.lock 추적, PATH 에 bun 없음   → bun not found WARN 한 줄 (시스템에 bun 이 있으면 SKIP R7)
+#   (R8) npm ci 실패                       → npm ci failed WARN 한 줄(재실행·npm install·커밋 안내), 계속 진행
+#   (R9) package-lock.json 추적 + 미추적 pnpm-lock.yaml 잔여물 재실행 → npm ci 한 번, 잔여 파일 불변, ?? 표시
+#   (R10a) package-lock.json/example 디렉터리와 yarn.lock 추적 → yarn 만 선택
+#   (R10b) package-lock.json/example 만 추적 → 설치 없음, R5 와 같은 WARN
+#   (R11) zsh 로 detect_lockfiles·install_deps 실행 → npm ci 를 인자 목록으로 한 번 (zsh 가 없으면 SKIP R11)
 # 하네스 원본 저장소 형태(src/·scripts/ 커밋, 루트 하네스는 self-sync, config.git.baseBranch=integ,
 # main current_topic=other). 이 저장소 밖(배포 대상)에서 실행하면 SKIP 한다:
 #   (A)  최초 프로비저닝                 → 네 항목 실파일·base 의 src/ 내용, main 불변, 공용 exclude 불변,
@@ -41,7 +63,7 @@
 #   (B)  A 뒤 재실행                     → 1b 건너뜀
 #   (B2) A 뒤 --base other-branch 재실행 → 종료 코드 3(기록 integ 와 충돌), worktree 와 브랜치 HEAD 유지
 #   (H)  DEV_CONTEXT_PATH 미끼 파일       → base=integ, 미끼 불변
-#   (I)  A 뒤 current_topic·status 변경   → current_topic 만 대상 토픽으로, topics·config 유지
+#   (I)  A 뒤 current_topic·status 변경   → current_topic 이 대상 토픽으로, 대상 토픽 항목과 config 유지
 #   (F)  표식 없는 worktree 의 .claude 링크 → 종료 코드 1, teardown 안내, 표식 없음, main 불변
 #   (G)  worktree 에 다른 settings.local.json 만 있음 → 실파일화, main 것으로 덮어씀
 #   (G2) worktree settings.local.json 이 main 파일 링크 → 실파일로 교체, main 파일 불변
@@ -262,6 +284,310 @@ rm -rf "$FIX/docs/_local/topics"
 run_prov "$WORK/p5/out" "$TOPIC" "$FIX"
 check "p5 exit code 0" rc_is "$WORK/p5/out" 0
 check "p5 empty local topics folder" test -d "$(wt_of "$FIX" "$TOPIC")/docs/_local/topics" -a ! -e "$(wt_of "$FIX" "$TOPIC")/docs/_local/topics/$TOPIC"
+
+# --- 상태 사본 범위 (S1–S4) ---
+# add_topic <dev-context.json> <name> — 다른 토픽 항목을 추가한다.
+add_topic() {
+  node -e '
+    const fs = require("fs"); const [f, t] = process.argv.slice(1)
+    const c = JSON.parse(fs.readFileSync(f, "utf8"))
+    c.topics[t] = { phase: "spec", status: "drafting", spec: `docs/topics/${t}/spec.md` }
+    fs.writeFileSync(f, JSON.stringify(c, null, 2) + "\n")
+  ' "$1" "$2"
+}
+# set_current <dev-context.json> <name> — current_topic 을 직접 바꾼다(CLI 를 거치지 않음).
+set_current() {
+  node -e '
+    const fs = require("fs"); const [f, t] = process.argv.slice(1)
+    const c = JSON.parse(fs.readFileSync(f, "utf8")); c.current_topic = t
+    fs.writeFileSync(f, JSON.stringify(c, null, 2) + "\n")
+  ' "$1" "$2"
+}
+# topic_keys <dev-context.json> — 정렬한 topics 키를 쉼표로 출력한다.
+topic_keys() {
+  node -e '
+    const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
+    process.stdout.write(Object.keys(c.topics).sort().join(","))
+  ' "$1"
+}
+keys_are() { [ "$(topic_keys "$1")" = "$2" ]; }
+# current_is <dev-context.json> <value> — current_topic 원값(null 은 빈 문자열).
+current_is() {
+  [ "$(node -e '
+    const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
+    process.stdout.write(c.current_topic === null || c.current_topic === undefined ? "" : String(c.current_topic))
+  ' "$1")" = "$2" ]
+}
+
+FIX="$WORK/s/repo"
+make_deployed_fixture "$FIX" integ other-topic
+git -C "$FIX" branch integ
+MDC="$FIX/docs/_local/dev-context.json"
+add_topic "$MDC" other-topic
+WT="$(wt_of "$FIX" "$TOPIC")"
+WDC="$WT/docs/_local/dev-context.json"
+
+# --- (S1) 최초 프로비저닝: 사본에 대상 토픽만 남김, main 불변 ---
+run_prov "$WORK/s/out-s1" "$TOPIC" "$FIX"
+check "S1 exit code 0" rc_is "$WORK/s/out-s1" 0
+check "S1 worktree copy keeps only the target topic" keys_are "$WDC" "$TOPIC"
+check "S1 worktree current_topic is the target topic" current_is "$WDC" "$TOPIC"
+check "S1 worktree copy keeps config.git.baseBranch integ" test "$(DEV_CONTEXT_PATH="$WDC" node "$FIX/.harness/scripts/dev-context.js" read --field=config.git.baseBranch)" = integ
+check "S1 main topics unchanged" keys_are "$MDC" "$TOPIC,other-topic"
+check "S1 main current_topic unchanged" current_is "$MDC" other-topic
+check "S1 stdout has scoped line" stdout_has "$WORK/s/out-s1" "[5] state copy scoped to $TOPIC"
+
+# --- (S1b) worktree 에서 토픽 제거 → current_topic 이 null ---
+cp "$WDC" "$WORK/s/s1-copy.json"
+DEV_CONTEXT_PATH="$WORK/s/s1-copy.json" node "$WT/.harness/scripts/dev-context.js" remove-topic --topic="$TOPIC"
+check "S1b current_topic is null after removing the topic" test -z "$(DEV_CONTEXT_PATH="$WORK/s/s1-copy.json" node "$WT/.harness/scripts/dev-context.js" read --field=current_topic)"
+
+# --- (S2) 기존 worktree 재실행이 다른 토픽을 정리 ---
+add_topic "$WDC" other-topic
+set_current "$WDC" other-topic
+run_prov "$WORK/s/out-s2" "$TOPIC" "$FIX"
+check "S2 exit code 0" rc_is "$WORK/s/out-s2" 0
+check "S2 worktree copy keeps only the target topic" keys_are "$WDC" "$TOPIC"
+check "S2 worktree current_topic is the target topic" current_is "$WDC" "$TOPIC"
+
+# --- (S3) 옛 .harness 사본(scope-topic 없음)에서도 hub CLI 로 정리, 사본은 그대로 ---
+sed 's/case '"'"'scope-topic'"'"':/case '"'"'scope-topic-absent'"'"':/' "$WT/.harness/scripts/dev-context.js" > "$WORK/s/old-dev-context.js"
+cp "$WORK/s/old-dev-context.js" "$WT/.harness/scripts/dev-context.js"
+check "S3 fixture: worktree .harness copy lacks scope-topic" test "$(grep -c "case 'scope-topic':" "$WT/.harness/scripts/dev-context.js")" = 0
+check "S3 fixture: scope-topic case renamed in the copy" test "$(grep -c "case 'scope-topic-absent':" "$WT/.harness/scripts/dev-context.js")" = 1
+add_topic "$WDC" other-topic
+rm -rf "$WORK/s/harness-before"
+cp -R "$WT/.harness" "$WORK/s/harness-before"
+run_prov "$WORK/s/out-s3" "$TOPIC" "$FIX"
+check "S3 exit code 0" rc_is "$WORK/s/out-s3" 0
+check "S3 worktree copy keeps only the target topic" keys_are "$WDC" "$TOPIC"
+check "S3 isolation probe is the target topic" probe_is "$WORK/s/out-s3" "$TOPIC"
+same_tree() { local d; d="$(diff -r "$1" "$2")" && [ -z "$d" ]; }
+check "S3 old .harness copy unchanged" same_tree "$WORK/s/harness-before" "$WT/.harness"
+
+# --- (S4) worktree 사본에 대상 토픽이 없음 → 종료 코드 3, 사본 불변 ---
+DEV_CONTEXT_PATH="$WDC" node "$FIX/.harness/scripts/dev-context.js" remove-topic --topic="$TOPIC"
+cp "$WDC" "$WORK/s/s4.before"
+run_prov "$WORK/s/out-s4" "$TOPIC" "$FIX"
+check "S4 exit code 3" rc_is "$WORK/s/out-s4" 3
+check "S4 stderr has not found" stderr_has "$WORK/s/out-s4" "scope-topic: topic '$TOPIC' not found"
+check "S4 worktree copy unchanged" same_file_c "$WORK/s/s4.before" "$WDC"
+check "S4 no provisioned line" sh -c '! grep -qF "[wf-worktree-context] provisioned:" "$1/stdout"' _ "$WORK/s/out-s4"
+
+# --- (S5) docs/_local 경로가 main 링크인 worktree → 종료 코드 1, main 상태 파일 불변 ---
+# s5_case <case> <linked item> — 정상 프로비저닝 뒤 그 항목을 main 쪽 같은 경로로 가리키는 링크로 바꾸고 재실행한다.
+s5_case() {
+  local c="$1" item="$2" fix wt mdc
+  fix="$WORK/$c/repo"
+  make_deployed_fixture "$fix" integ other-topic
+  git -C "$fix" branch integ
+  mdc="$fix/docs/_local/dev-context.json"
+  add_topic "$mdc" other-topic
+  wt="$(wt_of "$fix" "$TOPIC")"
+  run_prov "$WORK/$c/out-first" "$TOPIC" "$fix"
+  rm -rf "${wt:?}/$item"
+  ln -s "$fix/$item" "$wt/$item"
+  cp "$mdc" "$WORK/$c/main.before"
+  run_prov "$WORK/$c/out" "$TOPIC" "$fix"
+  check "$c first run exit code 0" rc_is "$WORK/$c/out-first" 0
+  check "$c exit code 1" rc_is "$WORK/$c/out" 1
+  check "$c stderr names the link" stderr_has "$WORK/$c/out" "[5] symlink found: $item — run teardown, then provision again"
+  check "$c main state file unchanged" same_file_c "$WORK/$c/main.before" "$mdc"
+  check "$c main keeps the other topic" keys_are "$mdc" "$TOPIC,other-topic"
+}
+s5_case s5a docs/_local
+s5_case s5b docs/_local/dev-context.json
+
+# --- 의존성 설치 (R0–R10): 스텁 패키지 관리자와 제한 PATH ---
+# 스텁은 이름과 인자를 STUB_LOG 에 한 줄로 남기고 STUB_RC(기본 0)로 끝난다. 파일은 만들지 않는다.
+STUB_ALL="$WORK/stub-bin"
+STUB_NOBUN="$WORK/stub-nobun"
+TOOLS_BIN="$WORK/tools-bin"
+mkdir -p "$STUB_ALL" "$STUB_NOBUN" "$TOOLS_BIN"
+for pm in pnpm npm yarn bun; do
+  cat > "$STUB_ALL/$pm" <<'STUB'
+#!/bin/sh
+printf '%s %s\n' "$(basename "$0")" "$*" >> "$STUB_LOG"
+exit "${STUB_RC:-0}"
+STUB
+  chmod +x "$STUB_ALL/$pm"
+  if [ "$pm" != bun ]; then cp "$STUB_ALL/$pm" "$STUB_NOBUN/$pm"; fi
+done
+ln -s "$(command -v node)" "$TOOLS_BIN/node"
+ln -s "$(command -v git)" "$TOOLS_BIN/git"
+restricted_path() { printf '%s:%s:/usr/bin:/bin' "$1" "$TOOLS_BIN"; }
+
+# run_prov_path <stub dir> <outdir> <topic> <main> [args...] — 제한 PATH 로 실행, 스텁 로그는 <outdir>/stub.log.
+run_prov_path() {
+  local stub="$1" out="$2" topic="$3" main="$4"; shift 4
+  mkdir -p "$out"
+  : > "$out/stub.log"
+  env PATH="$(restricted_path "$stub")" STUB_LOG="$out/stub.log" "$BASH" "$PROVISION" "$topic" --main "$main" "$@" >"$out/stdout" 2>"$out/stderr"
+  printf '%s\n' "$?" > "$out/rc"
+}
+
+# make_pm_fixture <dir> <tracked files...> — 배포 대상 픽스처에 package.json 과 지정 파일을 커밋하고 integ 를 만든다.
+make_pm_fixture() {
+  local dir="$1" f; shift
+  make_deployed_fixture "$dir" integ other
+  printf '{}\n' > "$dir/package.json"
+  git -C "$dir" add package.json
+  for f in "$@"; do
+    mkdir -p "$(dirname "$dir/$f")"
+    printf 'lockfile fixture\n' > "$dir/$f"
+    git -C "$dir" add "$f"
+  done
+  git_q -C "$dir" commit -q -m pm
+  git -C "$dir" branch integ
+}
+
+# stub_log_is <outdir> <expected> — 스텁 로그 전체가 정확히 expected(빈 값이면 로그 없음).
+stub_log_is() {
+  if [ -z "$2" ]; then [ ! -s "$1/stub.log" ]; else [ "$(cat "$1/stub.log")" = "$2" ]; fi
+}
+no_warn() { ! grep -q '^\[7\] WARN ' "$1/stderr"; }
+no_step8() { ! grep -qF '[8]' "$1/stdout" && ! grep -qF '[8]' "$1/stderr"; }
+# expect_warn <outdir> <fragment...> — [7] WARN 줄이 정확히 한 줄이고 모든 조각을 포함한다.
+expect_warn() {
+  local out="$1" line frag; shift
+  [ "$(grep -c '^\[7\] WARN ' "$out/stderr")" = 1 ] || return 1
+  line="$(grep '^\[7\] WARN ' "$out/stderr")"
+  for frag in "$@"; do
+    case "$line" in *"$frag"*) ;; *) return 1 ;; esac
+  done
+}
+
+# r_case <case> <stub dir> <tracked files...> — 픽스처를 만들고 실행한다. FIX·WT·OUT 을 둔다.
+r_case() {
+  local c="$1" stub="$2"; shift 2
+  FIX="$WORK/r/$c/repo"
+  make_pm_fixture "$FIX" "$@"
+  WT="$(wt_of "$FIX" "$TOPIC")"
+  OUT="$WORK/r/$c/out"
+  run_prov_path "$stub" "$OUT" "$TOPIC" "$FIX"
+}
+
+# (R0) package.json 없음
+FIX="$WORK/r/r0/repo"
+make_deployed_fixture "$FIX" integ other
+git -C "$FIX" branch integ
+OUT="$WORK/r/r0/out"
+run_prov_path "$STUB_ALL" "$OUT" "$TOPIC" "$FIX"
+check "R0 exit code 0" rc_is "$OUT" 0
+check "R0 no package manager call" stub_log_is "$OUT" ""
+check "R0 stdout has no package.json" stdout_has "$OUT" "[7] no package.json — install skip"
+check "R0 no [8]" no_step8 "$OUT"
+
+for spec in "r1|pnpm-lock.yaml|pnpm install --frozen-lockfile" \
+            "r2|package-lock.json|npm ci" \
+            "r3|yarn.lock|yarn install --frozen-lockfile" \
+            "r4a|bun.lock|bun install --frozen-lockfile" \
+            "r4b|bun.lockb|bun install --frozen-lockfile"; do
+  c="${spec%%|*}"; rest="${spec#*|}"; lock="${rest%%|*}"; expected="${rest#*|}"
+  r_case "$c" "$STUB_ALL" "$lock"
+  check "$c exit code 0" rc_is "$OUT" 0
+  check "$c stub log is exactly: $expected" stub_log_is "$OUT" "$expected"
+  check "$c stdout has done line" stdout_has "$OUT" "[7] $expected done"
+  check "$c no WARN" no_warn "$OUT"
+  check "$c worktree status clean" test -z "$(git -C "$WT" status --porcelain)"
+  check "$c no [8]" no_step8 "$OUT"
+done
+
+# (R4c) bun.lock·bun.lockb 둘 다 → 같은 관리자라 한 번만
+r_case r4c "$STUB_ALL" bun.lock bun.lockb
+check "R4c exit code 0" rc_is "$OUT" 0
+check "R4c stub log is one bun call" stub_log_is "$OUT" "bun install --frozen-lockfile"
+check "R4c no WARN" no_warn "$OUT"
+check "R4c no [8]" no_step8 "$OUT"
+
+# (R5) lockfile 없음
+r_case r5 "$STUB_ALL"
+check "R5 exit code 0" rc_is "$OUT" 0
+check "R5 no package manager call" stub_log_is "$OUT" ""
+check "R5 one WARN with reason and guidance" expect_warn "$OUT" "no tracked lockfile" "install skipped" "Install dependencies manually in $WT"
+check "R5 no [8]" no_step8 "$OUT"
+
+# (R6) 관리자 둘
+r_case r6 "$STUB_ALL" pnpm-lock.yaml package-lock.json
+check "R6 exit code 0" rc_is "$OUT" 0
+check "R6 no package manager call" stub_log_is "$OUT" ""
+check "R6 one WARN with reason and guidance" expect_warn "$OUT" "more than one package manager" "pnpm-lock.yaml" "package-lock.json" "install skipped" "install manually in $WT"
+check "R6 no [8]" no_step8 "$OUT"
+
+# (R7) bun 명령 없음
+if env PATH="$(restricted_path "$STUB_NOBUN")" sh -c 'command -v bun' >/dev/null 2>&1; then
+  printf 'SKIP R7 (bun found on the restricted PATH)\n'
+else
+  r_case r7 "$STUB_NOBUN" bun.lock
+  check "R7 exit code 0" rc_is "$OUT" 0
+  check "R7 no package manager call" stub_log_is "$OUT" ""
+  check "R7 one WARN with reason and guidance" expect_warn "$OUT" "bun not found in PATH" "install skipped" "run in $WT: bun install --frozen-lockfile"
+  check "R7 no [8]" no_step8 "$OUT"
+fi
+
+# (R8) 고정 설치 실패 → WARN 후 계속
+FIX="$WORK/r/r8/repo"
+make_pm_fixture "$FIX" package-lock.json
+WT="$(wt_of "$FIX" "$TOPIC")"
+OUT="$WORK/r/r8/out"
+mkdir -p "$OUT"; : > "$OUT/stub.log"
+env PATH="$(restricted_path "$STUB_ALL")" STUB_LOG="$OUT/stub.log" STUB_RC=1 "$BASH" "$PROVISION" "$TOPIC" --main "$FIX" >"$OUT/stdout" 2>"$OUT/stderr"
+printf '%s\n' "$?" > "$OUT/rc"
+check "R8 exit code 0" rc_is "$OUT" 0
+check "R8 stub log is npm ci" stub_log_is "$OUT" "npm ci"
+check "R8 one WARN with rerun, update and commit guidance" expect_warn "$OUT" "npm ci failed" "run it in $WT to see the error" "run npm install there" "commit the updated lockfile"
+check "R8 later steps ran (isolation probe)" stdout_has "$OUT" "=== isolation probe"
+check "R8 provisioned line" stdout_has "$OUT" "[wf-worktree-context] provisioned:"
+check "R8 no [8]" no_step8 "$OUT"
+
+# (R9) #118 잔여물: 추적되지 않는 pnpm-lock.yaml 은 판별에 쓰지 않고 지우지 않는다
+r_case r9 "$STUB_ALL" package-lock.json
+check "R9 first run exit code 0" rc_is "$OUT" 0
+printf 'leftover lockfile\n' > "$WT/pnpm-lock.yaml"
+cp "$WT/pnpm-lock.yaml" "$WORK/r/r9/leftover.before"
+OUT="$WORK/r/r9/out2"
+run_prov_path "$STUB_ALL" "$OUT" "$TOPIC" "$FIX"
+status_section_has() { awk '/^=== worktree git status/{f=1; next} f' "$1/stdout" | grep -qxF -- "$2"; }
+check "R9 rerun exit code 0" rc_is "$OUT" 0
+check "R9 rerun stub log is exactly npm ci" stub_log_is "$OUT" "npm ci"
+check "R9 leftover file unchanged" same_file_c "$WORK/r/r9/leftover.before" "$WT/pnpm-lock.yaml"
+check "R9 git status shows the untracked leftover" status_section_has "$OUT" "?? pnpm-lock.yaml"
+check "R9 no WARN" no_warn "$OUT"
+check "R9 no [8]" no_step8 "$OUT"
+
+# (R10a) 후보 이름의 디렉터리와 루트 yarn.lock
+r_case r10a "$STUB_ALL" package-lock.json/example yarn.lock
+check "R10a exit code 0" rc_is "$OUT" 0
+check "R10a stub log is yarn only" stub_log_is "$OUT" "yarn install --frozen-lockfile"
+check "R10a no WARN" no_warn "$OUT"
+check "R10a no [8]" no_step8 "$OUT"
+
+# (R10b) 후보 이름의 디렉터리만
+r_case r10b "$STUB_ALL" package-lock.json/example
+check "R10b exit code 0" rc_is "$OUT" 0
+check "R10b no package manager call" stub_log_is "$OUT" ""
+check "R10b one WARN like R5" expect_warn "$OUT" "no tracked lockfile" "install skipped" "Install dependencies manually in $WT"
+check "R10b no [8]" no_step8 "$OUT"
+
+# (R11) zsh 에서도 설치 명령을 인자 목록으로 실행한다(단어 분리에 의존하지 않음).
+# provision.sh 의 detect_lockfiles·install_deps 만 떼어 zsh 로 R2 worktree(package-lock.json)에 실행한다.
+if command -v zsh >/dev/null 2>&1; then
+  OUT="$WORK/r/r11"
+  mkdir -p "$OUT"
+  : > "$OUT/stub.log"
+  awk '/^detect_lockfiles\(\) \{$/,/^}$/; /^install_deps\(\) \{$/,/^}$/' "$PROVISION" > "$OUT/fns.sh"
+  check "R11 fixture: both functions extracted" test "$(grep -cE '^(detect_lockfiles|install_deps)\(\) \{$' "$OUT/fns.sh")" = 2
+  check "R11 fixture: both function bodies closed" test "$(grep -c '^}$' "$OUT/fns.sh")" = 2
+  env PATH="$(restricted_path "$STUB_ALL")" STUB_LOG="$OUT/stub.log" WT="$(wt_of "$WORK/r/r2/repo" "$TOPIC")" \
+    zsh -c 'set -eu; source "$1"; detect_lockfiles; install_deps' _ "$OUT/fns.sh" >"$OUT/stdout" 2>"$OUT/stderr"
+  printf '%s\n' "$?" > "$OUT/rc"
+  check "R11 zsh exit code 0" rc_is "$OUT" 0
+  check "R11 zsh stub log is exactly: npm ci" stub_log_is "$OUT" "npm ci"
+  check "R11 zsh stdout has done line" stdout_has "$OUT" "[7] npm ci done"
+  check "R11 zsh no WARN" no_warn "$OUT"
+else
+  printf 'SKIP R11 (zsh not installed)\n'
+fi
 
 # --- (D) config.git.baseBranch 없음 → 기본값 없이 정지 ---
 # develop 브랜치가 있어도 develop 으로 떨어지지 않아야 한다.

@@ -595,6 +595,21 @@ switch (subcommand) {
     break
   }
 
+  // worktree 상태 사본 정리용: topics에 대상 토픽만 남기고 current_topic을 대상으로 둔다.
+  // readContext()는 옛 필드 변환·config 정규화를 하므로 원본 파싱 결과를 그대로 쓴다.
+  case 'scope-topic': {
+    const { topic } = args
+    if (!topic) fail(EXIT_USAGE, 'scope-topic: --topic required')
+    requireValidTopicName('scope-topic', topic)
+
+    const raw = parseContextFile()
+    const topics = raw !== null && isPlainObject(raw.topics) ? raw.topics : {}
+    if (!Object.hasOwn(topics, topic)) fail(EXIT_RULE, `scope-topic: topic '${topic}' not found`)
+
+    writeContext({ ...raw, topics: { [topic]: topics[topic] }, current_topic: topic })
+    break
+  }
+
   case 'read': {
     const { topic, field } = args
     if (!field) fail(EXIT_USAGE, [
@@ -715,5 +730,5 @@ switch (subcommand) {
   }
 
   default:
-    fail(EXIT_USAGE, `unknown subcommand: ${subcommand}\nAvailable: register-topic, update-state, set-field, remove-topic, read, force-state, resolve-base, migrate-layout`)
+    fail(EXIT_USAGE, `unknown subcommand: ${subcommand}\nAvailable: register-topic, update-state, set-field, remove-topic, scope-topic, read, force-state, resolve-base, migrate-layout`)
 }

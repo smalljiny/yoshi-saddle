@@ -1,5 +1,5 @@
 ---
-version: 17
+version: 19
 name: wf-worktree-context
 description: Provision an isolated sibling git worktree for a confirmed topic and inject the git-untracked harness context (shared tooling symlinks, .harness copy, per-worktree docs/_local, local topic folder copy, env, dev-context isolation; topic documents come from the base checkout after a commit check), then tear it down once the topic is gone from the worktree dev-context. Use when a topic moves to worktree-rooted implementation so /flow-* runs isolated from the main hub's dev-context, or when removing such a worktree. Not for browser/cmux control — pane targeting stays with the caller.
 origin: harness
@@ -34,8 +34,8 @@ Boundary: 이 스킬은 worktree 프로비저닝·teardown 만 한다. `git work
 | `docs/topics/<topic>/` (spec·implementation-plan·spec-decisions) | 체크아웃 제공 (복사 없음) | git 추적 문서라 base 체크아웃에 들어 있다. 새 worktree 를 만들기 전에 `topic-docs.js check --topic --ref=<base>` 로 스펙·계획(결정 기록은 있을 때)이 base 에 커밋돼 있고 main 작업 트리와 같은지 확인하고, 아니면 worktree 를 만들지 않고 종료 코드 3 으로 멈춘다(확인 출력은 stderr). 확인 명령이 실행되지 못해도 같은 종료 코드로 멈추고 실행 실패를 안내한다. 이미 있는 worktree 의 재실행은 확인하지 않는다 |
 | `docs/_local/topics/` | per-worktree 실디렉토리 | 🔴blocker-1: codex `workspace-write` 샌드박스가 worktree 밖으로 나가는 symlink 쓰기를 차단. plan-review·adversarial·Story 보고서를 여기 씀 |
 | `docs/_local/topics/<topic>/` (spec-review·plan-review…) | copy | main 의 로컬 토픽 폴더를 worktree 에 없을 때만 복사한다. main 에 없으면 빈 `docs/_local/topics/` 만 둔다 |
-| `docs/_local/dev-context.json` | per-worktree | flow 상태 격리. main 사본으로 init(상대경로 그대로 해석). main 에 없으면(`/flow-spec` 전) skip + WARN. `current_topic` 은 실행마다 대상 토픽으로 쓴다. base 결정(`resolve-base`)과 `current_topic` 쓰기는 `DEV_CONTEXT_PATH` 로 상태 파일을 고정한다. 격리 프로브만 이 변수를 지우고 스크립트 위치로 상태 파일을 찾는다(blocker-2 회귀 검출) |
-| `node_modules` | 재생성 | `pnpm install`. `package.json` 없으면 skip |
+| `docs/_local/dev-context.json` | per-worktree | flow 상태 격리. main 사본으로 init(상대경로 그대로 해석). main 에 없으면(`/flow-spec` 전) skip + WARN. 실행마다 hub 의 `dev-context.js scope-topic --topic=<topic>` 으로 사본에 대상 토픽만 남기고 `current_topic` 을 대상 토픽으로 둔다(`config` 와 그 밖의 최상위 키는 유지). 그래서 worktree 에서 토픽을 제거하면 `current_topic` 이 다른 토픽이 아니라 null 이 된다. 사본에 대상 토픽이 없으면 종료 코드 3 으로 멈추고 사본은 바꾸지 않는다. worktree 의 `docs`·`docs/_local`·`docs/_local/topics`·`docs/_local/topics/<topic>`·`docs/_local/dev-context.json` 중 하나라도 링크면 쓰기가 main 에 닿으므로 링크 이름과 teardown 뒤 재프로비저닝 안내를 stderr 로 내고 종료 코드 1 로 멈춘다. worktree `.harness` 사본은 옛 버전일 수 있어 hub CLI 를 쓴다. base 결정과 사본 범위 정리(`resolve-base`·`scope-topic`)는 `DEV_CONTEXT_PATH` 로 상태 파일을 고정한다. 격리 프로브만 이 변수를 지우고 스크립트 위치로 상태 파일을 찾는다(blocker-2 회귀 검출) |
+| `node_modules` | 재생성 | worktree 에서 git 이 추적하는 lockfile 로 관리자를 정해 고정 설치한다: `pnpm-lock.yaml` → `pnpm install --frozen-lockfile`, `package-lock.json` → `npm ci`, `yarn.lock` → `yarn install --frozen-lockfile`, `bun.lock`·`bun.lockb` → `bun install --frozen-lockfile`. 고정 설치는 lockfile 을 쓰지 않는다. lockfile 이 없거나 여러 관리자 것이거나 명령이 PATH 에 없거나 설치가 실패하면 `[7] WARN ` 한 줄(이유와 수동 설치 안내)을 stderr 로 내고 계속한다. 추적되지 않는 lockfile 은 판별에 쓰지 않고 지우지도 않는다. `package.json` 없으면 skip |
 
 - **base**: main 상태 파일 기준 `dev-context.js resolve-base` 로 토픽 기록(`baseBranch`) → `--base` → `config.git.baseBranch` 순서로 정한다. 기록과 다른 `--base` 는 거부하고(종료 코드 3), 셋 다 없으면 `/flow-setup git` 안내와 함께 멈춘다(기본값 없음). 새 worktree 를 만들 때는 `rev-parse --verify` 로 base 존재를 확인하고 `worktree add` 가 성공한 뒤에 `resolve-base --pin` 으로 토픽에 고정한다(존재 확인·생성 실패 시 고정하지 않음). 배치는 `<repo>.worktrees/<topic>`, 브랜치 `feature/<topic>`.
 - **git status 누출**: 공용 `$MAIN/.git/info/exclude`(브랜치 독립·전 worktree 적용)에 **실제 주입한 항목만** slash-less 로 등록해 `?? .claude` 노출을 막는다. 커밋된 `.gitignore` 상태와 무관하게 동작한다. tracked 항목은 주입되지 않으므로 exclude 에도 들어가지 않는다(정상 변경이 exclude 로 가려지는 사고 없음). `provision.sh` 가 멱등 보장.
@@ -60,7 +60,7 @@ bash .claude/skills/wf-worktree-context/scripts/provision.sh <topic>
 # Options: --base <branch> (order: topic record → --base → config.git.baseBranch; stops when none is set) --main <path>
 ```
 
-스크립트가 수행: (새 worktree 일 때) 토픽 문서 커밋 확인 → worktree 생성 → 하네스 원본 저장소면 1b self-sync → symlink/copy 주입(tracked 자동 skip) → 로컬 토픽 폴더+dev-context 복사와 `current_topic` 기록 → 공용 exclude 보정(주입분만) → `pnpm install`(package.json 있으면) → 알려진 stale lockfile drift revert → 격리 프로브+git status 출력.
+스크립트가 수행: (새 worktree 일 때) 토픽 문서 커밋 확인 → worktree 생성 → 하네스 원본 저장소면 1b self-sync → symlink/copy 주입(tracked 자동 skip) → 로컬 토픽 폴더+dev-context 복사와 대상 토픽만 남기는 상태 사본 정리 → 공용 exclude 보정(주입분만) → 추적 lockfile 기준 고정 설치(package.json 있으면) → 격리 프로브+git status 출력.
 
 종료 코드 3 이면서 stderr 에 `not-committed`·`field-not-set`·`outside-topic-dir` 문제가 있으면 토픽 문서가 base 에 커밋되지 않은 것이다. 스펙·계획 확정 커밋(`/flow-spec`·`/flow-plan`)으로 base 에 올린 뒤 다시 실행한다.
 
@@ -70,6 +70,7 @@ bash .claude/skills/wf-worktree-context/scripts/provision.sh <topic>
 
 - isolation probe: `current_topic` 이 대상 토픽으로 나오면 blocker-2 격리 정상(worktree 의 `.harness` 가 자신의 dev-context 를 읽음). 프로브는 `DEV_CONTEXT_PATH` 를 지우고 실행하므로, `.harness` 가 main 링크면 main 의 `current_topic` 이 나와 실패한다.
 - git status: **clean** 이면 통과. `?? .claude` 등이 보이면 공용 exclude 보정 실패 — `.git/info/exclude` 에 slash-less 항목 확인.
+- git status 에 `?? pnpm-lock.yaml` 같은 추적되지 않는 lockfile 이 보이면 예전 프로비저닝이 남긴 파일일 수 있다. 사용자 파일이 아님을 확인하고 지운 뒤 다시 실행한다(스크립트는 지우지 않는다).
 
 ### Step 4 — worktree-rooted 세션 기동 (호출자)
 

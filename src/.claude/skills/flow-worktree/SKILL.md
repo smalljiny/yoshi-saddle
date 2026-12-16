@@ -1,5 +1,5 @@
 ---
-version: 17
+version: 18
 name: flow-worktree
 description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session for a plan-confirmed topic whose docs are committed (start), or remove the worktree once the topic is removed from it (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, session close before removal, completion gate, and main dev-context reconciliation.
 origin: harness
@@ -89,8 +89,10 @@ BASE=$(sed -n 's/^\[wf-worktree-context\] base=\([^ ]*\) branch=.*/\1/p' "$LOG")
 PROBE=$(awk '/^=== isolation probe/{getline; print; exit}' "$LOG")
 STATUS=$(awk '/^=== worktree git status/{f=1; next} f && /^$/{exit} f{print}' "$LOG")
 if grep -qE "^topic documents of '.*' are not committed to |^topic-docs check failed to run " "$LOG"; then DOCS=uncommitted; else DOCS=""; fi
+INSTALL_WARN=$(grep '^\[7\] WARN ' "$LOG" || true)
 printf 'RC=%s\nWT=%s\nBASE=%s\nPROBE=%s\nDOCS=%s\n' "$RC" "$WT" "$BASE" "$PROBE" "$DOCS"
 printf 'STATUS_BEGIN\n%s\nSTATUS_END\n' "$STATUS"
+printf 'INSTALL_WARN_BEGIN\n%s\nINSTALL_WARN_END\n' "$INSTALL_WARN"
 if [ "$RC" -ne 0 ] || [ "$PROBE" != "<topic>" ] || [ -n "$STATUS" ]; then
   printf '=== provision log ===\n'
   cat "$LOG"
@@ -104,6 +106,7 @@ rm -f "$LOG"
 - `BASE`: `[wf-worktree-context] base=<value> branch=<branch>` 줄의 `<value>`
 - `PROBE`(격리 확인 값): `=== isolation probe` 줄 바로 다음 줄
 - `STATUS`(git status 출력): `=== worktree git status` 줄 다음부터 첫 빈 줄 앞까지
+- `INSTALL_WARN`: `[7] WARN ` 으로 시작하는 줄 전부(설치 건너뜀·실패 안내, `provision.sh` 7단계 출력). 없으면 빈 값
 - `DOCS`: `uncommitted` when the log has the commit-check stop line of `provision.sh` (`topic documents of '<topic>' are not committed to …` or `topic-docs check failed to run …`), otherwise empty. `provision.sh` exits `3` on these lines before creating a new worktree; it also exits `3` for other base or registration errors, which have neither line
 
 출력된 값으로 판정한다. 첫 일치 행을 적용한다:
@@ -113,7 +116,7 @@ rm -f "$LOG"
 | `RC` 가 3 이고 `DOCS` 가 `uncommitted` (토픽 문서가 base 에 커밋되지 않았거나 커밋 확인을 실행하지 못함) | 블록이 출력한 로그를 그대로 보여 준 뒤 {{msg:DOCS_NOT_COMMITTED}}을 출력하고 중단한다 (`{topic}`은 토픽). worktree 는 만들어지지 않았다. S4 로 넘어가지 않는다 |
 | `RC` 가 0 이 아님 (실행 실패) | 블록이 출력한 로그를 그대로 보여 주고 중단한다(로그는 블록이 지웠다). S4 로 넘어가지 않는다 |
 | `RC` 가 0 이고, `PROBE` 가 `<topic>` 과 다르거나 `STATUS_BEGIN`·`STATUS_END` 사이가 비어 있지 않음 (검증 실패) | 블록이 출력한 로그를 그대로 보여 주고 S4 전에 중단한다(로그는 블록이 지웠다) |
-| `RC` 가 0 이고, `PROBE` 가 `<topic>` 이며 `STATUS_BEGIN`·`STATUS_END` 사이가 비어 있음 (검증 통과) | S4 로 간다. 이후 단계의 `$WT` 와 S6 의 `BASE` 에는 블록이 출력한 값을 그대로 넣는다 |
+| `RC` 가 0 이고, `PROBE` 가 `<topic>` 이며 `STATUS_BEGIN`·`STATUS_END` 사이가 비어 있음 (검증 통과) | S4 로 간다. 이후 단계의 `$WT` 와 S6 의 `BASE` 에는 블록이 출력한 값을 그대로 넣는다. `INSTALL_WARN_BEGIN`·`INSTALL_WARN_END` 사이 내용을 S6 에 넘긴다 |
 
 검증 통과 조건(격리 확인 값이 대상 토픽, git status clean)은 `wf-worktree-context` Step 3 의 통과 조건과 같다.
 
@@ -185,7 +188,9 @@ workspace 방식이면 이 단계를 실행하지 않는다.
 
 workspace 방식이면 `READY` 뒤에 {{msg:TEARDOWN_WORKSPACE_HINT}}를 출력한다 (`{topic}`은 토픽, `{workspace}`는 `TARGET`).
 
-**수동 폴백**(cmux 불가 또는 workspace 생성 실패 — provision 은 이미 성공): {{msg:READY_MANUAL}}을 출력한다 (`{wt}`는 worktree 경로).
+**수동 폴백**(cmux 불가 또는 workspace 생성 실패 — provision 은 이미 성공): {{msg:READY_MANUAL}}을 출력한다 (`{wt}`는 worktree 경로). S4 에서 수동 폴백으로 중단할 때도 이어서 아래 설치 경고를 적용한다.
+
+**설치 경고**: S3 이 넘긴 `INSTALL_WARN_BEGIN`·`INSTALL_WARN_END` 사이가 비어 있지 않으면, 이 단계의 마지막 출력(`READY` 뒤, workspace 방식이면 `TEARDOWN_WORKSPACE_HINT` 뒤, 수동 폴백이면 `READY_MANUAL` 뒤) 다음에 {{msg:INSTALL_WARNINGS}}를 한 번 출력하고, 이어서 그 사이의 줄을 순서대로 고치지 않고 그대로 보여 준다. 비어 있으면 아무것도 출력하지 않는다.
 
 ## Teardown 서브커맨드
 

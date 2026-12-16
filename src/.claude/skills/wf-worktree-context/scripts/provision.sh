@@ -27,8 +27,9 @@
 # 새 worktree 를 만들기 전에 세 문서가 base 에 커밋돼 있고 main 작업 트리와 같은지 확인한다.
 # 복사하는 것은 dev-context.json 과 로컬 토픽 폴더(docs/_local/topics/<topic>/)뿐이다.
 #
-# 종료 코드: 0 성공 · 1 자기 동기화 전 링크 발견 · 2 인자·base 오류 · 3 base 미설정·토픽 미등록·
-#            토픽 문서가 base 에 커밋되지 않음·커밋 확인 실행 실패(topic-docs.js check 출력을 stderr 로)
+# 종료 코드: 0 성공 · 1 자기 동기화 전 링크 발견·docs/_local 경로의 링크 발견 · 2 인자·base 오류 · 3 base 미설정·토픽 미등록·
+#            토픽 문서가 base 에 커밋되지 않음·커밋 확인 실행 실패(topic-docs.js check 출력을 stderr 로)·
+#            worktree 상태 사본에 대상 토픽이 없음(사본은 바꾸지 않음)
 #
 # 각 주입 단계는 대상이 이미 있으면 skip 한다(멱등). 재실행하면 누락분만 채운다.
 set -euo pipefail
@@ -220,6 +221,15 @@ fi
 # --- 5. docs/_local per-worktree 실디렉토리 (blocker-1: codex workspace-write 가
 #         worktree 밖 symlink 쓰기 차단) + 로컬 토픽 폴더(리뷰 보고서 등) copy ---
 # 토픽 문서(docs/topics/<topic>/)는 base 체크아웃이 제공하므로 복사하지 않는다.
+# docs·docs/_local·상태 사본이 링크면 쓰기(특히 scope-topic 의 토픽 삭제)가 링크를 거쳐 main 에 닿으므로 멈춘다.
+LINKED=""
+for item in docs docs/_local docs/_local/topics "docs/_local/topics/$TOPIC" docs/_local/dev-context.json; do
+  if [ -L "$WT/$item" ]; then LINKED="$LINKED $item"; fi
+done
+if [ -n "$LINKED" ]; then
+  echo "[5] symlink found:$LINKED — run teardown, then provision again" >&2
+  exit 1
+fi
 mkdir -p "$WT/docs/_local/topics"
 if [ -d "$MAIN/docs/_local/topics/$TOPIC" ]; then
   if [ ! -e "$WT/docs/_local/topics/$TOPIC" ]; then
@@ -231,17 +241,19 @@ if [ -d "$MAIN/docs/_local/topics/$TOPIC" ]; then
 else
   echo "[5] no local topic folder in main — skip"
 fi
-# dev-context.json per-worktree (current_topic 격리). main 에 없으면(/flow-spec 전) 방어적 skip.
+# dev-context.json per-worktree (대상 토픽만 남김). main 에 없으면(/flow-spec 전) 방어적 skip.
 if [ ! -f "$WT/docs/_local/dev-context.json" ] && [ -f "$MAIN/docs/_local/dev-context.json" ]; then
   cp "$MAIN/docs/_local/dev-context.json" "$WT/docs/_local/dev-context.json"
   echo "[5] dev-context.json provisioned (per-worktree)"
 elif [ ! -f "$MAIN/docs/_local/dev-context.json" ]; then
   echo "[5] WARN: main docs/_local/dev-context.json not found — re-provision after /flow-spec" >&2
 fi
-# current_topic 은 복사 여부와 무관하게 실행마다 대상 토픽으로 쓴다(실패하면 set -e 로 종료).
+# 복사 여부와 무관하게 실행마다 사본을 대상 토픽만 남기도록 정리하고 current_topic 을 대상 토픽으로 둔다.
+# worktree .harness 사본은 옛 버전일 수 있으므로, 실행 중인 provision.sh 와 같은 배포본인 hub CLI 를 쓴다.
+# 상태 파일은 resolve_base 와 같이 DEV_CONTEXT_PATH 로 고정한다. 실패(대상 토픽 없음 → 3)는 set -e 로 그대로 종료한다.
 if [ -f "$WT/docs/_local/dev-context.json" ]; then
-  DEV_CONTEXT_PATH="$WT/docs/_local/dev-context.json" node "$WT/.harness/scripts/dev-context.js" set-field --field=current_topic --value="$TOPIC"
-  echo "[5] current_topic set: $TOPIC"
+  DEV_CONTEXT_PATH="$WT/docs/_local/dev-context.json" node "$MAIN/.harness/scripts/dev-context.js" scope-topic --topic="$TOPIC"
+  echo "[5] state copy scoped to $TOPIC"
 fi
 
 # --- 6. git status 누출 처리: 공용 $MAIN/.git/info/exclude 에 실제 주입분만 등록.
@@ -260,16 +272,71 @@ if [ -f "$EXCLUDE" ]; then
 fi
 
 # --- 7. 생성물 복원: node_modules 재생성 (package.json 있을 때만) ---
-if [ -f "$WT/package.json" ]; then
-  ( cd "$WT" && pnpm install >/dev/null 2>&1 && echo "[7] pnpm install done" ) || echo "[7] WARN pnpm install failed" >&2
-else
-  echo "[7] no package.json — pnpm install skip"
-fi
+# worktree 에서 git 이 추적하는 lockfile 로 패키지 관리자를 정하고 고정 설치한다(lockfile 을 쓰지 않음).
+# 판별 불가(lockfile 없음·여러 관리자)·명령 없음·설치 실패는 [7] WARN 한 줄을 stderr 로 내고 계속한다.
+# 추적되지 않는 lockfile 은 판별에 쓰지 않고 지우거나 옮기지도 않는다(9단계 git status 에 드러나
+# 시작 검증이 멈춘다).
 
-# --- 8. 알려진 stale lockfile drift 되돌림 (커밋된 lockfile 이 CI 기준. 없으면 no-op) ---
-if [ -f "$WT/pnpm-lock.yaml" ] && [ -n "$(git -C "$WT" status --porcelain pnpm-lock.yaml)" ]; then
-  git -C "$WT" checkout -- pnpm-lock.yaml
-  echo "[8] reverted unrelated pnpm-lock.yaml drift"
+# detect_lockfiles — 추적 lockfile 목록(LOCKS)과 중복 없는 관리자 목록(PMS)을 공백 구분으로 채운다.
+# 인덱스가 돌려준 경로가 루트의 후보 이름과 정확히 같을 때만 추적으로 본다(같은 이름 디렉터리 하위 파일 제외).
+detect_lockfiles() {
+  LOCKS=""
+  PMS=""
+  local f pm
+  for f in pnpm-lock.yaml package-lock.json yarn.lock bun.lock bun.lockb; do
+    [ "$(git -C "$WT" ls-files -- "$f")" = "$f" ] || continue
+    case "$f" in
+      pnpm-lock.yaml) pm=pnpm ;;
+      package-lock.json) pm=npm ;;
+      yarn.lock) pm=yarn ;;
+      *) pm=bun ;;
+    esac
+    LOCKS="${LOCKS:+$LOCKS }$f"
+    case " $PMS " in
+      *" $pm "*) ;;
+      *) PMS="${PMS:+$PMS }$pm" ;;
+    esac
+  done
+}
+
+# install_deps — detect_lockfiles 결과로 고정 설치한다. 명령은 고정 리터럴만 쓴다.
+# 명령을 위치 매개변수로 두고 "$@" 로 실행해 bash·zsh 모두에서 단어 분리에 의존하지 않는다.
+install_deps() {
+  local pm cmd update_cmd
+  if [ -z "$PMS" ]; then
+    echo "[7] WARN no tracked lockfile (pnpm-lock.yaml, package-lock.json, yarn.lock, bun.lock, bun.lockb) — install skipped. Install dependencies manually in $WT." >&2
+    return 0
+  fi
+  case "$PMS" in
+    *" "*)
+      echo "[7] WARN tracked lockfiles of more than one package manager ($LOCKS) — install skipped. Keep one package manager's lockfile, or install manually in $WT." >&2
+      return 0 ;;
+  esac
+  pm="$PMS"
+  case "$pm" in
+    pnpm) set -- pnpm install --frozen-lockfile; update_cmd="pnpm install" ;;
+    npm) set -- npm ci; update_cmd="npm install" ;;
+    yarn) set -- yarn install --frozen-lockfile; update_cmd="yarn install" ;;
+    bun) set -- bun install --frozen-lockfile; update_cmd="bun install" ;;
+    *) echo "[7] WARN unknown package manager $pm — install skipped" >&2; return 0 ;;
+  esac
+  cmd="$*"
+  if ! command -v "$pm" >/dev/null 2>&1; then
+    echo "[7] WARN $pm not found in PATH — install skipped. Install $pm, then run in $WT: $cmd" >&2
+    return 0
+  fi
+  if ( cd "$WT" && "$@" >/dev/null 2>&1 ); then
+    echo "[7] $cmd done"
+  else
+    echo "[7] WARN $cmd failed (the lockfile may not match package.json) — run it in $WT to see the error. If the lockfile is stale, run $update_cmd there and commit the updated lockfile." >&2
+  fi
+}
+
+if [ -f "$WT/package.json" ]; then
+  detect_lockfiles
+  install_deps
+else
+  echo "[7] no package.json — install skip"
 fi
 
 # --- 9. 격리 프로브 + git status 검증 ---
