@@ -1,5 +1,5 @@
 ---
-version: 10
+version: 11
 name: flow-review
 description: Perform a final full code review. Runs code-reviewer and security-reviewer in parallel, then adversarial-review sequentially (opt-in). Records the review start commit and saves reviewer outputs per round, so an interrupted review resumes from the saved records.
 origin: harness
@@ -123,7 +123,7 @@ Apply the first matching row:
 git log -1 --format=%cd --date=format-local:%y%m%d%H%M%S HEAD
 ```
 
-When it exits non-zero, output {{msg:common:COMMAND_FAILED}} (`{command}` is that command, `{error}` is its stderr) and stop. Compare its output (trailing newline removed) with `<report time>` as 12-character strings. Every commit made after the report makes HEAD's committer date later than the report, so checking HEAD covers them all.
+When it exits non-zero, output {{msg:common:COMMAND_FAILED}} (`{command}` is that command, `{error}` is its stderr) and stop. Compare its output (trailing newline removed) with `<report time>` as 12-character strings. A commit made locally after the report gives HEAD a later committer date, so this check catches it. A commit created elsewhere before the report and brought in later (pull, merge, another worktree) keeps its earlier committer date and is not detected; the check only sets the recommended option, and the user still chooses.
 
 - Output greater than `<report time>` (commits after the report): output {{msg:REPORT_STALE}} (`{report_path}` is the `reviewReport` value). RUN is the recommended option: list RUN first with ` (Recommended)` after its label, then KEEP.
 - Otherwise: KEEP is the recommended option: list KEEP first with ` (Recommended)` after its label, then RUN.
@@ -421,7 +421,7 @@ severity가 명시되지 않은 adversarial-review 이슈(설계 challenge 등)�
 <localDir>/review-report-<YYMMDDHHmmss>.md
 ```
 
-`<localDir>` is the round input read in Step 1. Create the folder with `mkdir -p "<localDir>"` before writing; when it exits non-zero, stop with {{msg:common:COMMAND_FAILED}}.
+`<YYMMDDHHmmss>` is the output of `date +%y%m%d%H%M%S` (local time), run once when the report is written; the Completed round check compares it with local committer dates. `<localDir>` is the round input read in Step 1. Create the folder with `mkdir -p "<localDir>"` before writing; when it exits non-zero, stop with {{msg:common:COMMAND_FAILED}}.
 
 Read `.harness/contracts/review-report.md` and follow its format exactly.
 Write the free-text parts the main agent composes (the `## Resolution` issue summaries) in the docs language: run `node .harness/scripts/lang.js resolve --kind=docs` (if it exits non-zero or its stdout is not exactly `ko` or `en`, use `en`). Section titles, field keys, and table columns stay as the contract defines them; reviewer outputs are copied as they are.
