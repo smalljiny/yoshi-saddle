@@ -1,5 +1,5 @@
 ---
-version: 11
+version: 12
 name: meta-dev-context
 description: Shared contract for reading and writing dev-context.json via the dev-context.js CLI. Load this skill whenever a command needs to inspect or mutate topic lifecycle state.
 origin: harness
@@ -32,10 +32,13 @@ Register a new topic at `spec:drafting`. Sets `current_topic`. Fails if the topi
 
 `--topic` follows the Topic Name Rule. `--spec` follows the path rule in the Topic Field Table; an empty value or `null` is rejected.
 
+`--split-from=<parent>` (optional) registers a split child topic: the new topic gets `splitFrom: <parent>` in the same single write as the registration. `<parent>` follows the Topic Name Rule (checked before the state file is read; a violation, `null`, or the option without a value exits 2). The command does not check that the parent exists. Without the option the topic has no `splitFrom` key.
+
 ```bash
 node .harness/scripts/dev-context.js register-topic \
   --topic=<name> \
-  --spec=<spec-path>
+  --spec=<spec-path> \
+  [--split-from=<parent>]
 ```
 
 ### `update-state`
@@ -48,6 +51,8 @@ node .harness/scripts/dev-context.js update-state \
   --phase=<phase> \
   --status=<status>
 ```
+
+**Review record cleanup**: when the target phase is `spec`, `plan`, or `impl`, `update-state` and `force-state` set `reviewStartSha` and `reviewReport` to `null` in the same write as the state change, so a topic that went back from review does not reuse the earlier review record. A key that is not present is not created. Transitions to `review` or `docs` (or later) keep both fields, and a transition to the current state (no-op) writes nothing.
 
 ### `set-field`
 
@@ -157,7 +162,7 @@ Every subcommand that takes `--topic` applies this rule before reading the state
 
 ## Topic Field Table
 
-`read --topic` and `set-field --topic` accept only the fields below. Any other field exits 2 (`unknown topic field`) before the state file is read. Value rules apply to writes only (`set-field`, and `register-topic --spec` for `spec`).
+`read --topic` and `set-field --topic` accept only the fields below. Any other field exits 2 (`unknown topic field`) before the state file is read. Value rules apply to writes only (`set-field`, `register-topic --spec` for `spec`, and `register-topic --split-from` for `splitFrom`).
 
 | Field | Read | Write (`set-field`) | Write value rule (besides `null`) |
 |---|---|---|---|
@@ -167,6 +172,10 @@ Every subcommand that takes `--topic` applies this rule before reading the state
 | `currentStory` | yes | yes | `^[A-Za-z0-9._-]+$` |
 | `reviewBaseline` | yes | yes | empty string, or `^(spec\|plan)-review-\d{12}\.md$` |
 | `baseBranch` | yes | yes | Branch Name Rule |
+| `reviewStartSha` | yes | yes | `^[0-9a-f]{40}$` (full lowercase commit SHA) |
+| `reviewReport` | yes | yes | Same path rule as `spec` (`resolveSafePath`) |
+| `splitTopics` | yes | yes | `^[a-z0-9]+(-[a-z0-9]+)+(,[a-z0-9]+(-[a-z0-9]+)+)*$` (comma-separated child topic names) |
+| `splitFrom` | yes | yes | Topic Name Rule (also set by `register-topic --split-from`) |
 
 A rejected value exits 2 with `<subcommand>: invalid value for <field>: <reason>` and leaves the file unchanged.
 

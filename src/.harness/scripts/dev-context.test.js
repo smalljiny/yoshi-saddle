@@ -136,6 +136,56 @@ describe('dev-context.js', () => {
     })
   })
 
+  describe('register-topic --split-from', () => {
+    test('--split-from이 등록과 같은 쓰기로 splitFrom을 기록', () => {
+      run('register-topic', '--topic=child-topic', '--spec=docs/topics/child-topic/spec.md', '--split-from=parent-topic')
+      const t = readCtx().topics['child-topic']
+      assert.equal(t.splitFrom, 'parent-topic')
+      assert.equal(t.phase, 'spec')
+      assert.equal(t.status, 'drafting')
+      assert.equal(run('read', '--topic=child-topic', '--field=splitFrom'), 'parent-topic')
+    })
+
+    test('옵션 없이 등록하면 splitFrom 키가 생기지 않음', () => {
+      run('register-topic', '--topic=plain', '--spec=docs/topics/plain/spec.md')
+      const t = readCtx().topics.plain
+      assert.equal(Object.hasOwn(t, 'splitFrom'), false)
+      const { createdAt, updatedAt, ...rest } = t
+      assert.deepEqual(rest, {
+        phase: 'spec', status: 'drafting', spec: 'docs/topics/plain/spec.md',
+        specReview: null, plan: null, planReview: null, currentStory: null,
+        localDir: 'docs/_local/topics/plain',
+      })
+    })
+
+    test('값 없는 --split-from → exit 2', () => {
+      const r = spawnSync(process.execPath, [SCRIPT, 'register-topic', '--topic=c2', '--spec=docs/topics/c2/spec.md', '--split-from'], {
+        encoding: 'utf8', env: { ...process.env, DEV_CONTEXT_PATH: CTX_PATH },
+      })
+      assert.equal(r.status, 2)
+      assert.equal(existsSync(CTX_PATH), false)
+    })
+
+    for (const value of ['null', '']) {
+      test(`--split-from=${JSON.stringify(value)} → exit 2, 등록하지 않음`, () => {
+        const r = spawnSync(process.execPath, [SCRIPT, 'register-topic', '--topic=c4', '--spec=docs/topics/c4/spec.md', `--split-from=${value}`], {
+          encoding: 'utf8', env: { ...process.env, DEV_CONTEXT_PATH: CTX_PATH },
+        })
+        assert.equal(r.status, 2, r.stderr)
+        assert.equal(existsSync(CTX_PATH), false)
+      })
+    }
+
+    test('이름 규칙 위반 --split-from=-x → 상태 파일을 읽기 전 exit 2, 파일 불변', () => {
+      writeFileSync(CTX_PATH, '{broken', 'utf8')
+      const r = spawnSync(process.execPath, [SCRIPT, 'register-topic', '--topic=c3', '--spec=docs/topics/c3/spec.md', '--split-from=-x'], {
+        encoding: 'utf8', env: { ...process.env, DEV_CONTEXT_PATH: CTX_PATH },
+      })
+      assert.equal(r.status, 2, r.stderr)
+      assert.equal(readFileSync(CTX_PATH, 'utf8'), '{broken')
+    })
+  })
+
   describe('update-state', () => {
     beforeEach(() => {
       run('register-topic', '--topic=t1', '--spec=some/spec.md')
@@ -966,6 +1016,113 @@ describe('dev-context.js', () => {
       assert.match(err.stderr, /invalid transition/)
     })
   })
+})
+
+// --- 전이 시 리뷰 기록 정리 (reviewStartSha·reviewReport) ---
+
+describe('리뷰 기록 정리: spec·plan·impl로 전이하면 reviewStartSha·reviewReport를 비움', () => {
+  const SHA = 'b'.repeat(40)
+  const REPORT = 'docs/_local/topics/rv/review-report-261216120000.md'
+
+  beforeEach(() => {
+    CTX_PATH = join(tmpdir(), `dev-context-clear-${Date.now()}-${Math.random().toString(36).slice(2)}.json`)
+  })
+  afterEach(() => {
+    if (CTX_PATH) rmSync(CTX_PATH, { force: true })
+    CTX_PATH = null
+  })
+
+  // 토픽을 주어진 상태로 직접 쓴다. withRecord면 두 필드를 채운다.
+  function seed(phase, status, { withRecord = true } = {}) {
+    const now = '2026-12-16T00:00:00.000Z'
+    const topic = {
+      phase, status, spec: 'docs/topics/rv/spec.md', specReview: null, plan: null,
+      planReview: null, currentStory: null, localDir: 'docs/_local/topics/rv',
+      baseBranch: 'develop', splitTopics: 'rv-a,rv-b', createdAt: now, updatedAt: now,
+    }
+    if (withRecord) {
+      topic.reviewStartSha = SHA
+      topic.reviewReport = REPORT
+    }
+    writeFileSync(CTX_PATH, JSON.stringify({ current_topic: 'rv', topics: { rv: topic }, config: {}, updatedAt: now }, null, 2) + '\n', 'utf8')
+  }
+
+  function topicOf() {
+    return readCtx().topics.rv
+  }
+
+  function assertCleared(t) {
+    assert.equal(t.reviewStartSha, null)
+    assert.equal(t.reviewReport, null)
+    assert.equal(t.localDir, 'docs/_local/topics/rv')
+    assert.equal(t.baseBranch, 'develop')
+    assert.equal(t.splitTopics, 'rv-a,rv-b')
+  }
+
+  function assertKept(t) {
+    assert.equal(t.reviewStartSha, SHA)
+    assert.equal(t.reviewReport, REPORT)
+  }
+
+  const clearCases = [
+    ['update-state', 'review', 'in-progress', 'impl', 'in-progress'],
+    ['update-state', 'spec', 'reviewing', 'spec', 'drafting'],
+    ['update-state', 'plan', 'reviewing', 'plan', 'ready'],
+    ['force-state', 'review', 'in-progress', 'impl', 'in-progress'],
+    ['force-state', 'review', 'in-progress', 'plan', 'ready'],
+    ['force-state', 'docs', 'generated', 'spec', 'drafting'],
+  ]
+  for (const [cmd, fp, fs, tp, ts] of clearCases) {
+    test(`${cmd} ${fp}:${fs} → ${tp}:${ts}: 두 필드 null, 다른 필드 불변`, () => {
+      seed(fp, fs)
+      run(cmd, '--topic=rv', `--phase=${tp}`, `--status=${ts}`)
+      const t = topicOf()
+      assert.equal(`${t.phase}:${t.status}`, `${tp}:${ts}`)
+      assertCleared(t)
+    })
+  }
+
+  const keepCases = [
+    ['update-state', 'impl', 'in-progress', 'review', 'in-progress', []],
+    ['update-state', 'docs', 'generated', 'review', 'in-progress', []],
+    ['update-state', 'review', 'in-progress', 'docs', 'generated', []],
+    ['force-state', 'impl', 'in-progress', 'review', 'in-progress', ['--allow-unsafe-force']],
+    ['force-state', 'impl', 'in-progress', 'docs', 'generated', ['--allow-unsafe-force']],
+  ]
+  for (const [cmd, fp, fs, tp, ts, extra] of keepCases) {
+    test(`${cmd} ${fp}:${fs} → ${tp}:${ts}: 두 필드 불변`, () => {
+      seed(fp, fs)
+      run(cmd, '--topic=rv', `--phase=${tp}`, `--status=${ts}`, ...extra)
+      const t = topicOf()
+      assert.equal(`${t.phase}:${t.status}`, `${tp}:${ts}`)
+      assertKept(t)
+    })
+  }
+
+  for (const cmd of ['update-state', 'force-state']) {
+    test(`${cmd} 같은 상태(no-op)는 파일 내용을 바꾸지 않음`, () => {
+      seed('impl', 'in-progress')
+      const before = readFileSync(CTX_PATH, 'utf8')
+      run(cmd, '--topic=rv', '--phase=impl', '--status=in-progress')
+      assert.equal(readFileSync(CTX_PATH, 'utf8'), before)
+    })
+  }
+
+  const noKeyCases = [
+    ['update-state', 'spec', 'reviewing', 'spec', 'drafting'],
+    ['update-state', 'plan', 'reviewing', 'plan', 'confirmed'],
+    ['update-state', 'plan', 'confirmed', 'impl', 'in-progress'],
+    ['force-state', 'review', 'in-progress', 'impl', 'in-progress'],
+  ]
+  for (const [cmd, fp, fs, tp, ts] of noKeyCases) {
+    test(`${cmd} 키 없는 토픽 ${fp}:${fs} → ${tp}:${ts}: 키를 새로 만들지 않음`, () => {
+      seed(fp, fs, { withRecord: false })
+      run(cmd, '--topic=rv', `--phase=${tp}`, `--status=${ts}`)
+      const t = topicOf()
+      assert.equal(Object.hasOwn(t, 'reviewStartSha'), false)
+      assert.equal(Object.hasOwn(t, 'reviewReport'), false)
+    })
+  }
 })
 
 // --- resolve-base (spec §3.2) ---
