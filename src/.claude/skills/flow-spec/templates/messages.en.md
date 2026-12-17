@@ -405,3 +405,98 @@ Restore it with git restore --staged --worktree -- 'docs/topics/{topic}', then r
 The spec of {topic} is not in the tracked topic folder (spec field: {spec}).
 Run node .harness/scripts/dev-context.js migrate-layout first, then run /flow-spec {topic} again.
 ```
+
+## STATE_UNKNOWN
+
+```text
+{topic} is in a state /flow-spec does not handle: {phase}:{status}. Nothing was changed.
+Check the topic state, then run /flow-spec {topic} again.
+```
+
+## PHASE_NOT_SPEC
+
+```text
+{topic} is no longer in the spec phase (current state: {phase}:{status}). Nothing was changed.
+Next command: {command}
+```
+
+## SPLIT_CONFLICT_REGISTERED
+
+```text
+  {sub_topic} is already a registered topic.
+```
+
+## SPLIT_CONFLICT_FOREIGN
+
+```text
+  {sub_topic} is registered but was not created by this split (splitFrom: {split_from}).
+```
+
+## SPLIT_CONFLICT_HISTORY
+
+```text
+  {sub_topic} was used by an earlier topic whose spec is in the git history.
+```
+
+## SPLIT_CONFLICT_PATH
+
+```text
+  {path} already exists and was not created by this split.
+```
+
+## SPLIT_APPROVAL_NOT_RECORDED
+
+```text
+The split of {topic} was not recorded because of the name conflicts above. Nothing was written.
+Free the names or remove the folders, then run /flow-spec {topic} again; the split check asks again.
+```
+
+## SPLIT_RESUME_CONFLICT
+
+```text
+The split of {topic} stopped because of the conflicts above. Nothing was registered or removed.
+Resolve them, then run /flow-spec {topic} again. To drop the split instead, clear the split record:
+  node .harness/scripts/dev-context.js set-field --topic={topic} --field=splitTopics --value=null
+```
+
+## SPLIT_PLAN_SCOPE_MISSING
+
+```text
+The split of {topic} stopped: {path} has no scope line for {sub_topics}. Nothing was registered or removed.
+Restore the lines (- <name>: <scope>), then run /flow-spec {topic} again. To drop the split instead, clear the split record:
+  node .harness/scripts/dev-context.js set-field --topic={topic} --field=splitTopics --value=null
+```
+
+## SPLIT_SUBTOPICS_REMAINING
+
+```text
+The split of {topic} is waiting for these sub-topic drafts: {sub_topics}
+Run /flow-spec {topic} again to continue the split.
+```
+
+## SPLIT_PARENT_STAGED
+
+```text
+Staged changes remain under docs/topics/{topic}/, so nothing was removed:
+{paths}
+Unstage them (for example, git restore --staged -- 'docs/topics/{topic}'), then run /flow-spec {topic} again.
+```
+
+## SPLIT_PARENT_DELETE_FAILED
+
+```text
+  Not removed: {path} ({error})
+```
+
+## SPLIT_PARENT_DELETE_STOPPED
+
+```text
+The parent {topic} stays registered with its split record. Fix the problem above, then run /flow-spec {topic} again to finish the cleanup.
+```
+
+## SPLIT_PARENT_REMOVED_UNCOMMITTED
+
+```text
+Removed the uncommitted parent {topic}: docs/topics/{topic}/, {local_dir}, and its registration. No commit was made.
+Continue each sub-topic with /flow-spec <sub-topic>.
+```

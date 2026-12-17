@@ -561,6 +561,7 @@ describe('topic field table (spec §3.3)', () => {
   const READ_FIELDS = [
     'phase', 'status', 'createdAt', 'updatedAt', 'spec', 'plan', 'specReview',
     'planReview', 'refDoc', 'localDir', 'currentStory', 'reviewBaseline', 'baseBranch',
+    'reviewStartSha', 'reviewReport', 'splitTopics', 'splitFrom',
   ]
   // Story 7 값 규칙에서도 통과할 값(spec §1.1 호출자 쓰기 필드 + baseBranch)
   const WRITE_VALUES = {
@@ -573,6 +574,10 @@ describe('topic field table (spec §3.3)', () => {
     currentStory: 'S2',
     reviewBaseline: 'spec-review-261204101826.md',
     baseBranch: 'develop',
+    reviewStartSha: 'a'.repeat(40),
+    reviewReport: 'docs/_local/topics/t/review-report-261216120000.md',
+    splitTopics: 'foo-bar,baz-qux',
+    splitFrom: 'parent-topic',
   }
 
   describe('fields outside the table exit 2 with a one-line message, file unchanged', () => {
@@ -622,7 +627,7 @@ describe('topic field table (spec §3.3)', () => {
         assert.equal(r.status, 0, r.stderr)
       })
     }
-    for (const field of ['refDoc', 'baseBranch', 'reviewBaseline']) {
+    for (const field of ['refDoc', 'baseBranch', 'reviewBaseline', 'reviewStartSha', 'reviewReport', 'splitTopics', 'splitFrom']) {
       test(`unset ${field} → empty line, exit 0`, () => {
         seedTopic()
         assert.equal(runOk('read', '--topic=t', `--field=${field}`).stdout, '\n')
@@ -658,7 +663,10 @@ describe('topic field table (spec §3.3)', () => {
 
 describe('topic field write value rules (spec §3.3, goal 4)', () => {
   const PATH_FIELDS = ['spec', 'plan', 'specReview', 'planReview', 'refDoc', 'localDir']
-  const WRITABLE_FIELDS = [...PATH_FIELDS, 'currentStory', 'reviewBaseline', 'baseBranch']
+  const WRITABLE_FIELDS = [
+    ...PATH_FIELDS, 'currentStory', 'reviewBaseline', 'baseBranch',
+    'reviewStartSha', 'reviewReport', 'splitTopics', 'splitFrom',
+  ]
 
   // 거부 케이스: exit 2, 한 줄 메시지, 파일 불변
   function expectInvalidValue(field, value) {
@@ -782,6 +790,59 @@ describe('topic field write value rules (spec §3.3, goal 4)', () => {
         })
       }
     })
+  })
+
+  describe('review record and split fields', () => {
+    expectValidValue('reviewStartSha', '0123456789abcdef0123456789abcdef01234567')
+    for (const v of ['A'.repeat(40), 'a'.repeat(39), 'a'.repeat(41), 'HEAD']) {
+      expectInvalidValue('reviewStartSha', v)
+    }
+    expectValidValue('reviewReport', 'docs/_local/topics/t/review-report-261216120000.md')
+    expectInvalidValue('reviewReport', '../x.md')
+    for (const v of ['foo-bar', 'foo-bar,baz-qux', 'a1-b2-c3,x-y']) expectValidValue('splitTopics', v)
+    for (const v of ['foo', 'foo-bar,', 'foo-bar,,baz-qux', 'Foo-bar']) expectInvalidValue('splitTopics', v)
+    // 항목마다 글자 포함·토픽 이름 규칙·중복 없음·부모 토픽(--topic=t)과 다름을 확인한다.
+    for (const v of ['1-2', 'foo-bar,1-2', 'foo-bar,foo-bar', 'a-b,c-d,a-b', 'null-x,null-x']) {
+      expectInvalidValue('splitTopics', v)
+    }
+    expectValidValue('splitTopics', 'v2-a,1-b')
+    test('splitTopics entry equal to the topic itself → exit 2', () => {
+      seedTopic('t-x')
+      const r = expectExit(EXIT_USAGE, ['set-field', '--topic=t-x', '--field=splitTopics', '--value=foo-bar,t-x'])
+      assertOneLineError(r.stderr, 'set-field: invalid value for splitTopics: ')
+      assert.equal(readCtx().topics['t-x'].splitTopics, undefined)
+    })
+    test('splitTopics self-reference is rejected before reading the state file', () => {
+      writeFileSync(CTX_PATH, '{broken', 'utf8')
+      expectExit(EXIT_USAGE, ['set-field', '--topic=t-x', '--field=splitTopics', '--value=t-x'],
+        { stderr: /^set-field: invalid value for splitTopics: / })
+    })
+    for (const v of ['parent-topic', 'Parent_1']) expectValidValue('splitFrom', v)
+    for (const v of ['-x', '__proto__', 'a b']) expectInvalidValue('splitFrom', v)
+    test('splitFrom equal to the topic itself → exit 2 (set-field, before reading the state file)', () => {
+      writeFileSync(CTX_PATH, '{broken', 'utf8')
+      expectExit(EXIT_USAGE, ['set-field', '--topic=t-x', '--field=splitFrom', '--value=t-x'],
+        { stderr: /^set-field: invalid value for splitFrom: / })
+    })
+    test('register-topic --split-from equal to --topic → exit 2 before reading the state file', () => {
+      writeFileSync(CTX_PATH, '{broken', 'utf8')
+      expectExit(EXIT_USAGE, ['register-topic', '--topic=t-x', '--spec=docs/topics/t-x/spec.md', '--split-from=t-x'],
+        { stderr: /^register-topic: invalid value for splitFrom: / })
+    })
+
+    const corruptedCases = [
+      ['reviewStartSha', 'HEAD'],
+      ['reviewReport', '../x.md'],
+      ['splitTopics', 'foo'],
+      ['splitFrom', '-x'],
+    ]
+    for (const [field, value] of corruptedCases) {
+      test(`invalid ${field} value on a corrupted state file exits 2 (checked before reading)`, () => {
+        writeFileSync(CTX_PATH, '{broken', 'utf8')
+        expectExit(EXIT_USAGE, ['set-field', '--topic=t', `--field=${field}`, `--value=${value}`],
+          { stderr: new RegExp(`^set-field: invalid value for ${field}: `) })
+      })
+    }
   })
 
   describe('literal null is accepted on every writable field (stored as JSON null)', () => {

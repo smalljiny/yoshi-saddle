@@ -48,6 +48,27 @@ const currentStoryRule = patternRule(/^[A-Za-z0-9._-]+$/)
 // review-guard-lib.js의 PUBLISHED_NAME_RE와 같은 형식이다. 한쪽을 바꾸면 다른 쪽도 맞춘다.
 const reviewBaselineNameRule = patternRule(/^(spec|plan)-review-\d{12}\.md$/, "'' or ")
 const reviewBaselineRule = (value) => (value === '' ? null : reviewBaselineNameRule(value))
+// 리뷰 시작 커밋: 40자리 소문자 hex 전체 SHA.
+const reviewStartShaRule = patternRule(/^[0-9a-f]{40}$/)
+// 분할 하위 토픽 목록: 하이픈이 하나 이상 든 소문자·숫자 이름을 쉼표로 잇는다(빈 항목 없음).
+const splitTopicsPatternRule = patternRule(/^[a-z0-9]+(-[a-z0-9]+)+(,[a-z0-9]+(-[a-z0-9]+)+)*$/)
+// 형식 검사 뒤 항목마다 글자 포함(숫자·하이픈만인 이름 거부)·토픽 이름 규칙·중복 없음을 확인한다.
+function splitTopicsRule(value) {
+  const patternReason = splitTopicsPatternRule(value)
+  if (patternReason !== null) return patternReason
+  const seen = new Set()
+  for (const entry of value.split(',')) {
+    if (!/[a-z]/.test(entry)) return `entry '${entry}' has no letter`
+    if (!isValidTopicName(entry)) return `entry '${entry}' is not a valid topic name`
+    if (seen.has(entry)) return `entry '${entry}' is repeated`
+    seen.add(entry)
+  }
+  return null
+}
+// 분할 부모 토픽: 토픽 이름 규칙(isValidTopicName)을 그대로 쓴다.
+function splitFromRule(value) {
+  return isValidTopicName(value) ? null : `'${quoteForMessage(value)}' is not a valid topic name`
+}
 // 브랜치 이름 규칙(spec §3.2). 토픽 baseBranch·config.git.baseBranch의 set-field와 resolve-base가 함께 쓴다.
 // set-field가 다른 JSON 타입으로 저장하는 문자열(null·true·false·정수)은 다시 읽으면 같은 문자열이 아니므로 거부한다.
 const branchNamePatternRule = patternRule(/^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$/)
@@ -80,7 +101,24 @@ const TOPIC_FIELDS = new Map([
   ['currentStory', { write: true, validate: currentStoryRule }],
   ['reviewBaseline', { write: true, validate: reviewBaselineRule }],
   ['baseBranch', { write: true, validate: branchNameRule }],
+  ['reviewStartSha', { write: true, validate: reviewStartShaRule }],
+  ['reviewReport', { write: true, validate: pathRule }],
+  ['splitTopics', { write: true, validate: splitTopicsRule }],
+  ['splitFrom', { write: true, validate: splitFromRule }],
 ])
+
+// 이 phase로 가는 전이는 리뷰 단계 밖으로 나가므로 이전 리뷰 기록을 쓰지 않게 비운다.
+const REVIEW_RECORD_CLEAR_PHASES = new Set(['spec', 'plan', 'impl'])
+const REVIEW_RECORD_FIELDS = ['reviewStartSha', 'reviewReport']
+
+// 목표 phase가 spec·plan·impl이면 두 리뷰 기록 필드를 null로 바꾼다. 키가 있을 때만 바꾸고 새로 만들지 않는다.
+// 호출자가 같은 writeContext 한 번에 상태 갱신과 함께 쓴다.
+function clearReviewRecord(t, phase) {
+  if (!REVIEW_RECORD_CLEAR_PHASES.has(phase)) return
+  for (const field of REVIEW_RECORD_FIELDS) {
+    if (Object.hasOwn(t, field)) t[field] = null
+  }
+}
 
 // 프로토타입 오염 방지: config 경로 세그먼트에 예약 키 금지
 const FORBIDDEN_CONFIG_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype'])
@@ -224,8 +262,8 @@ function fail(code, msg) {
 }
 
 // 문자열 값이 필요한 옵션. 값 없이 넘기면(불리언 true) 입력 오류다(spec §3.4 "값 없는 옵션").
-// 값 없는 플래그는 --allow-unsafe-force와 resolve-base의 --pin뿐이다.
-const STRING_OPTIONS = ['topic', 'field', 'value', 'spec', 'phase', 'status', 'explicit', 'root']
+// 값 없는 플래그는 --allow-unsafe-force와 resolve-base의 --pin뿐이다. register-topic의 --split-from은 값이 필요하다.
+const STRING_OPTIONS = ['topic', 'field', 'value', 'spec', 'phase', 'status', 'explicit', 'root', 'split-from']
 
 // 토픽 이름 규칙 (spec §3.2). 순수 함수.
 const RESERVED_TOPIC_NAMES = new Set([...FORBIDDEN_CONFIG_SEGMENTS, 'null'])
@@ -453,6 +491,14 @@ switch (subcommand) {
     requireValidTopicName('register-topic', topic)
     // 등록되는 토픽은 스펙 경로가 있어야 하므로 'null'은 거부한다(빈 값은 위 필수 검사에서 거부).
     requireValidFieldValue('register-topic', 'spec', TOPIC_FIELDS.get('spec'), spec, { allowNull: false })
+    const splitFrom = args['split-from']
+    if (splitFrom !== undefined) {
+      requireValidFieldValue('register-topic', 'splitFrom', TOPIC_FIELDS.get('splitFrom'), splitFrom, { allowNull: false })
+      // 토픽은 자기 자신의 분할 하위 토픽이 될 수 없다(splitTopics 자기 참조 거부와 같은 규칙).
+      if (splitFrom === topic) {
+        fail(EXIT_USAGE, `register-topic: invalid value for splitFrom: '${quoteForMessage(topic)}' is the topic itself`)
+      }
+    }
 
     const ctx = readContext()
 
@@ -478,6 +524,8 @@ switch (subcommand) {
       currentStory: null,
       // 리뷰·Story 보고서를 두는 로컬(git-ignored) 폴더. 토픽 이름 규칙은 위에서 검사했다.
       localDir: 'docs/_local/topics/' + topic,
+      // 분할 하위 토픽만 부모 표시를 갖는다(옵션이 없으면 키를 만들지 않는다).
+      ...(splitFrom !== undefined ? { splitFrom } : {}),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }
@@ -511,6 +559,7 @@ switch (subcommand) {
 
     t.phase = phase
     t.status = status
+    clearReviewRecord(t, phase)
     t.updatedAt = new Date().toISOString()
     writeContext(ctx)
     break
@@ -564,6 +613,14 @@ switch (subcommand) {
     }
     requireValidTopicName('set-field', topic)
     requireValidFieldValue('set-field', field, fieldSpec, value)
+    // 필드 규칙(validate)은 값만 받으므로 토픽 이름을 모른다. 하위 토픽 목록에 부모 토픽 자신이
+    // 들어가는 경우와 splitFrom이 토픽 자신인 경우는 --topic을 아는 이곳에서 거부한다(상태 파일을 읽기 전, 다른 값 규칙과 같은 exit 2).
+    if (field === 'splitTopics' && value !== 'null' && value.split(',').includes(topic)) {
+      fail(EXIT_USAGE, `set-field: invalid value for splitTopics: entry '${quoteForMessage(topic)}' is the topic itself`)
+    }
+    if (field === 'splitFrom' && value === topic) {
+      fail(EXIT_USAGE, `set-field: invalid value for splitFrom: '${quoteForMessage(topic)}' is the topic itself`)
+    }
 
     const ctx = readContext()
     const t = findTopic('set-field', ctx, topic)
@@ -618,7 +675,7 @@ switch (subcommand) {
       'Available invocation forms:',
       '  read --field=current_topic',
       '  read --field=config.<namespace>.<key>',
-      '  read --topic=<topic> --field=<phase|status|spec|specReview|plan|planReview|localDir|currentStory>',
+      `  read --topic=<topic> --field=<${[...TOPIC_FIELDS.keys()].join('|')}>`,
       '',
       'For the base branch, use: resolve-base [--topic=<topic>] [--explicit=<branch>] [--pin]',
     ].join('\n'))
@@ -714,6 +771,7 @@ switch (subcommand) {
 
     t.phase = phase
     t.status = status
+    clearReviewRecord(t, phase)
     t.updatedAt = new Date().toISOString()
     writeContext(ctx)
     break

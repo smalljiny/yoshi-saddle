@@ -1,5 +1,5 @@
 ---
-version: 16
+version: 17
 ---
 # Development Workflow
 
@@ -49,10 +49,13 @@ This rule extends the feature implementation workflow from git-workflow.md.
 
 ### 4. Final Review (`/flow-review`)
 
-- **Gate**: topic must be `impl:in-progress` — blocks if not met
-- Transitions to `review:in-progress` on start
-- **code-reviewer** + **security-reviewer** run in parallel
+- **Gate**: topic must be `impl:in-progress` (new round) or `review:in-progress` (an earlier run) — blocks otherwise
+- `impl:in-progress`: starts a new round — pins the base branch (`resolve-base --pin`, first run only, just before the new round starts), clears the round folder `<localDir>/review-run/`, records the review start commit (`reviewStartSha` = `git rev-parse HEAD`), clears the completion record (`reviewReport`), then transitions to `review:in-progress`. Resume and re-review read the base branch without pinning
+- `review:in-progress` by the completion record (`reviewReport`): empty → **resume** without a transition from the saved start commit and round folder; set, in the form `<localDir>/review-report-<12 digits>.md`, and the file exists → shows the report and asks whether to re-review (keep → points to `/flow-verify`; re-review → new round without a transition); set but the form or file check fails → clears the record and resumes
+- Resume with an empty `reviewStartSha` (a review started before the field existed, or a record cleared on a transition): the alternate start commit is `git merge-base <pullRemote>/<baseBranch> HEAD`; the round folder `<localDir>/review-run/` is cleared before it is recorded, and no saved output is reused (all reviewers run again)
+- **code-reviewer** + **security-reviewer** run in parallel; their outputs, the Step 6 re-review outputs `re-review-<n>-<reviewer>.md`, and the decision records are saved in the round folder `<localDir>/review-run/<reviewStartSha>/` so a resumed run reuses them
 - Quality review of full change scope
+- Completion: the report is written first, then its path is recorded in `reviewReport`. `dev-context.js` clears `reviewStartSha` and `reviewReport` on any transition to `spec`, `plan`, or `impl`
 
 ### 5. Verify (`/flow-verify`)
 
@@ -65,7 +68,7 @@ Must pass before completing:
 
 ### 6. Docs (`/flow-docs`)
 
-- **Gate**: topic must be `review:in-progress` — blocks if not met
+- **Gate**: the first run needs all four conditions — the topic is `review:in-progress`, its `reviewReport` value is not empty, the value is `<localDir>/review-report-<12 digits>.md`, and that report file exists. When any fails, it names the failing condition, points to `/flow-review`, and stops. Re-entry from `docs:generated` asks for confirmation and skips this check
 - Reconciles spec with implementation, updates existing `docs/specs/` files (or creates new ones), carries still-valid decisions into them, and deletes `docs/topics/<topic>/` in the same commit
 - On completion: transitions to `docs:generated`
 
