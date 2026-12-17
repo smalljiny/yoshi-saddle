@@ -1,5 +1,5 @@
 ---
-version: 19
+version: 20
 name: flow-spec
 description: Write a spec for a new topic. Registers the topic in dev-context.json, writes a spec draft using the brainstorming skill, runs the review loop with the engine selected by config.review.engine, and confirms the spec before planning.
 origin: harness
@@ -302,7 +302,7 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=status
    **Split when**: the spec has 3 or more goals that each satisfy all of — (1) independently deployable, (2) independently revertable, (3) not dependent on another concurrent PR.
    **Keep single when**: goals are tightly coupled by a dependency chain (document as Coupling Rationale in §1.3), or there are fewer than 3 independently merge-able goals.
 
-   Each proposed sub-topic name follows the name rules of **Topic name from an issue** in Step 1 (English kebab-case, 2 to 5 words, matches `^[a-z0-9]+(-[a-z0-9]+)+$`, not digits and hyphens only) and is not an existing folder name under `docs/topics/` or `docs/_local/topics/` nor a registered topic.
+   Each proposed sub-topic name follows the name rules of **Topic name from an issue** in Step 1 (English kebab-case, 2 to 5 words, matches `^[a-z0-9]+(-[a-z0-9]+)+$`, not digits and hyphens only) and is not an existing folder name under `docs/topics/` or `docs/_local/topics/`, nor a registered topic, nor a name whose `docs/topics/<name>/spec.md` is in the git history (`git log -1 --format=%H HEAD -- 'docs/topics/<name>/spec.md'` prints a commit). Split resume treats a name with that history as a finished sub-topic, so a reused name would be skipped.
 
    Present the recommendation with reasoning as one block, in this order:
 
@@ -323,7 +323,7 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=status
 
    **Record the approved split.** Run these in order; each stop leaves nothing written by this procedure:
 
-   1. **Recheck the names.** For every approved sub-topic `<s>`: run `node .harness/scripts/dev-context.js read --topic=<s> --field=phase` (exit 3 = not registered; exit 0 = registered, a conflict; any other exit: output {{msg:common:COMMAND_FAILED}} and stop), and run `test -e "docs/topics/<s>"` and `test -e "docs/_local/topics/<s>"` (exit 0 = the path exists, a conflict). Check every name before deciding. When any conflict exists, output {{msg:SPLIT_CONFLICT_REGISTERED}} once per registered name (`{sub_topic}` is the name) and {{msg:SPLIT_CONFLICT_PATH}} once per existing path (`{path}` is the path), then {{msg:SPLIT_APPROVAL_NOT_RECORDED}} (`{topic}` is the parent), and stop. Do not write `split-plan.md` or `splitTopics` and do not register any sub-topic. The topic has still no report, so the next run asks the split question again.
+   1. **Recheck the names.** For every approved sub-topic `<s>`: run `node .harness/scripts/dev-context.js read --topic=<s> --field=phase` (exit 3 = not registered; exit 0 = registered, a conflict; any other exit: output {{msg:common:COMMAND_FAILED}} and stop), run `test -e "docs/topics/<s>"` and `test -e "docs/_local/topics/<s>"` (exit 0 = the path exists, a conflict), and run `git log -1 --format=%H HEAD -- 'docs/topics/<s>/spec.md'` (prints a commit = an earlier topic used the name, a conflict; non-zero exit: output {{msg:common:COMMAND_FAILED}} and stop). Check every name before deciding. When any conflict exists, output {{msg:SPLIT_CONFLICT_REGISTERED}} once per registered name (`{sub_topic}` is the name), {{msg:SPLIT_CONFLICT_PATH}} once per existing path (`{path}` is the path), and {{msg:SPLIT_CONFLICT_HISTORY}} once per name with history (`{sub_topic}` is the name), then {{msg:SPLIT_APPROVAL_NOT_RECORDED}} (`{topic}` is the parent), and stop. Do not write `split-plan.md` or `splitTopics` and do not register any sub-topic. The topic has still no report, so the next run asks the split question again.
    2. **Write `split-plan.md`.** Write one line `- <s>: <scope>` per approved sub-topic, in the approved order, with the scope shown at approval, to `<report folder>/split-plan.md.tmp` with the Write tool, then run `mv "<report folder>/split-plan.md.tmp" "<report folder>/split-plan.md"` (an earlier `split-plan.md` is replaced). When the write or `mv` fails, output {{msg:common:COMMAND_FAILED}} (`{command}` is the command line, or `Write <path>`; `{error}` is the error) and stop.
    3. **Record `splitTopics`.** Run `node .harness/scripts/dev-context.js set-field --topic=<topic> --field=splitTopics --value=<s1,s2,…>` with the names joined by `,` in the approved order. When it exits non-zero, output {{msg:common:COMMAND_FAILED}} (`{command}` is the command line, `{error}` is its stderr) and stop.
    4. Go to **Split resume** (Shared Procedures).

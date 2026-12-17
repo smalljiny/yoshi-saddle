@@ -432,6 +432,12 @@ git restore --staged --worktree -- 'docs/topics/{topic}'로 되살린 뒤 /flow-
   {sub_topic}은(는) 등록돼 있지만 이 분할이 만든 토픽이 아닙니다(splitFrom: {split_from}).
 ```
 
+## SPLIT_CONFLICT_HISTORY
+
+```text
+  {sub_topic}은(는) git 이력에 스펙이 남은 이전 토픽이 쓴 이름입니다.
+```
+
 ## SPLIT_CONFLICT_PATH
 
 ```text

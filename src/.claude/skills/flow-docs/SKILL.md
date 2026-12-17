@@ -1,5 +1,5 @@
 ---
-version: 11
+version: 12
 name: flow-docs
 description: Reconcile spec with implementation, update existing docs/specs/ files (or create new ones), carry still-valid decisions into them, and commit them together with the deletion of the topic's tracked documents. Run before /flow-pr.
 origin: harness
@@ -65,7 +65,7 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=reviewReport
 node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir
 ```
 
-When either read exits non-zero, show its stderr and stop. When the `localDir` read exits 0 but prints an empty line, show `localDir is not set` and stop. When it prints a value other than exactly `docs/_local/topics/<topic>`, show `unexpected localDir: <value>` and stop: the record and the report must live in this topic's own local folder. In both cases do not check the conditions below, do not write any state, field, or file, and do not run Step 2 or any later step. For `reviewReport`, an empty line with exit 0 means the record is empty. Check these three conditions in this order and stop at the first one that fails:
+When either read exits non-zero, show its stderr and stop. When the `localDir` read exits 0 but prints an empty line, show `localDir is not set` and stop. When it prints a value other than exactly `docs/_local/topics/<topic>`, show `unexpected localDir: <value>` and stop: the record and the report must live in this topic's own local folder. In all these cases do not check the conditions below, do not write any state, field, or file, and do not run Step 2 or any later step. For `reviewReport`, an empty line with exit 0 means the record is empty. Check these three conditions in this order and stop at the first one that fails:
 
 1. (value) the `reviewReport` value is not empty.
 2. (format) the value is the `<localDir>` value followed by `/review-report-` and exactly 12 digits and `.md` — the value starts with `<localDir>/` and the rest matches `^review-report-[0-9]{12}\.md$`.

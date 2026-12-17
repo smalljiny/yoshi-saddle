@@ -432,6 +432,12 @@ Next command: {command}
   {sub_topic} is registered but was not created by this split (splitFrom: {split_from}).
 ```
 
+## SPLIT_CONFLICT_HISTORY
+
+```text
+  {sub_topic} was used by an earlier topic whose spec is in the git history.
+```
+
 ## SPLIT_CONFLICT_PATH
 
 ```text
