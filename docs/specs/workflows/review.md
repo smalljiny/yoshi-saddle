@@ -70,7 +70,7 @@
 
 ## Code Review      ← code-reviewer 원문 + 재리뷰 출력
 ## Security Review  ← security-reviewer 원문 + 재리뷰 출력
-## Adversarial Review  ← companion stdout 또는 "skipped: <skipReason>"
+## Adversarial Review  ← companion stdout 또는 "skipped: <skipReason>" (비-0 종료면 뒤에 stdout 발췌)
 
 ## Resolution
 | issue (80자 이내) | severity | reviewer | status | evidence |
@@ -149,7 +149,9 @@ git log -1 --format=%cd --date=format-local:%y%m%d%H%M%S HEAD
 3. `reviewStartSha`에 기록한다.
 4. 재개 안내 후 Step 4로 간다. 회차 폴더가 새것이므로 Step 5가 두 리뷰어를 모두 부른다.
 
-**`reviewStartSha`가 있음**: 재개 안내 후 회차 폴더의 남은 `*.tmp`를 지우고, 저장된 출력으로 재개 지점을 고른다.
+`dev-context.js read`는 저장된 값을 검사하지 않으므로, 값이 있으면 경로나 명령에 쓰기 전에 `^[0-9a-f]{40}$` 형식과 `git cat-file -e '<sha>^{commit}'`로 커밋 존재를 확인한다. 하나라도 실패하면 `review-run/`을 건드리지 않고 상태도 쓰지 않은 채 멈춘다. 다시 시작하려면 `reviewStartSha`를 `null`로 비우고 재실행해 아래 대체 시작 커밋 경로로 간다.
+
+**`reviewStartSha`가 있음**(위 확인 통과): 재개 안내 후 회차 폴더의 남은 `*.tmp`를 지우고, 저장된 출력으로 재개 지점을 고른다.
 
 | 저장된 리뷰어 출력 | 재개 지점 |
 |---|---|
@@ -196,7 +198,7 @@ git log -1 --format=%cd --date=format-local:%y%m%d%H%M%S HEAD
 수정 뒤 변경 범위(`<pullRemote>/<baseBranch>...HEAD`, review-fix 커밋 포함)에 대해 code-reviewer와 security-reviewer를 같은 Language 줄 규칙·같은 점검 목록으로 병렬 재호출한다. 각 리뷰어는 CRITICAL·HIGH 수정을 확인하고 남았거나 새로 생긴 이슈를 같은 형식으로 보고한다.
 
 - 각 리뷰어의 위임 프롬프트에 그 리뷰어의 이전 출력 경로(`<reviewer>.md`와 이미 저장된 `re-review-<n>-<reviewer>.md`)를 준다. 이전 출력에 이미 나온 이슈는 수정 커밋으로 줄이 움직였어도 가장 먼저 나온 출력의 위치 문구(위치가 없으면 이슈 원문 앞 60자)를 그대로 복사해 보고하게 하여 이슈 키가 유지된다. 이전 출력에 없는 이슈만 현재 위치를 쓴다.
-- 출력은 반환 즉시 `re-review-<n>-<reviewer>.md`로 저장한다. `<n>`은 회차 폴더에 저장된 최대 `<n>` + 1(없으면 1)이다. `code-reviewer.md`·`security-reviewer.md`는 덮어쓰지 않는다.
+- 출력은 반환 즉시 `re-review-<n>-<reviewer>.md`로 저장한다. `<n>`은 두 리뷰어를 호출하기 직전에 한 번만 정한다(회차 폴더에 저장된 `re-review-<n>-*.md`의 최대 `<n>` + 1, 없으면 1). 같은 재리뷰의 두 출력은 같은 `<n>`을 쓴다. `code-reviewer.md`·`security-reviewer.md`는 덮어쓰지 않는다.
 - 재리뷰가 보고한 CRITICAL·HIGH는 원래 이슈와 같은 수정 규칙으로 처리하고, Step 8은 재리뷰 출력도 읽는다.
 
 ### 수정 커밋 규칙
@@ -241,7 +243,7 @@ companion이 exit 0이면 출력을 `adversarial-review.md`에 쓰고 `adversari
 
 ### Resolution 산출
 
-심각도가 아니라 이슈별 근거로 상태를 정한다. 이슈 목록은 회차 폴더의 저장된 출력에서 만든다: `code-reviewer.md`, `security-reviewer.md`, `re-review-<n>-*.md`(`<n>` 오름차순), 그리고 `adversarial-result.md`가 `run`이면 `adversarial-review.md`. 키가 여러 출력에 나오면 한 번만 올리고 심각도는 먼저 나온 출력을 따른다. 중단 전에 고친 이슈도 저장된 출력에 남으므로 심각도와 함께 표에 나온다. 커밋 범위는 `git log <reviewStartSha>..HEAD --format='%h%n%B'`다.
+심각도가 아니라 이슈별 근거로 상태를 정한다. 이슈 목록은 회차 폴더의 저장된 출력에서 만든다: `code-reviewer.md`, `security-reviewer.md`, `re-review-<n>-*.md`(`<n>` 오름차순), 그리고 `adversarial-result.md`가 `run`이면 `adversarial-review.md`. 키가 여러 출력에 나오면 한 번만 올리고 심각도는 먼저 나온 출력을 따른다. 중단 전에 고친 이슈도 저장된 출력에 남으므로 심각도와 함께 표에 나온다. 커밋 범위는 `git log <reviewStartSha>..HEAD --format='%h%n%B'`다. 이 명령(결정 대조의 같은 명령 포함)이 실패하면 보고서를 쓰지 않고 멈춘다.
 
 | 조건 | `status` | `evidence` |
 |---|---|---|

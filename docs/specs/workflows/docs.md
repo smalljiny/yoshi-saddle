@@ -53,7 +53,7 @@ docs/
 
 1. **게이트 확인**: `review:in-progress` (first-run) 또는 `docs:generated` (re-entry) 상태 필요. 그 외 상태는 중단.
 
-   **리뷰 완료 확인** (`review:in-progress` 첫 실행만): `reviewReport`와 `localDir`를 `dev-context.js read --field=...`로 읽는다. 어느 읽기든 비제로로 끝나면 stderr를 보여 주고, `localDir`가 비어 있으면 `localDir is not set`을 보여 주고 중단한다. 이 경우 조건 검사는 하지 않는다. 다음 세 조건을 순서대로 검사하고 처음 실패한 조건에서 멈춘다.
+   **리뷰 완료 확인** (`review:in-progress` 첫 실행만): `reviewReport`와 `localDir`를 `dev-context.js read --field=...`로 읽는다. 어느 읽기든 비제로로 끝나면 stderr를 보여 주고, `localDir`가 비어 있으면 `localDir is not set`을, 정확히 `docs/_local/topics/<topic>`이 아니면 `unexpected localDir: <값>`을 보여 주고 중단한다(기록과 보고서는 이 토픽의 로컬 폴더에 있어야 한다). 이 경우 조건 검사는 하지 않는다. 다음 세 조건을 순서대로 검사하고 처음 실패한 조건에서 멈춘다.
    1. (값) `reviewReport` 값이 비어 있지 않다.
    2. (형식) 값이 `<localDir>/review-report-<12자리 숫자>.md`이다.
    3. (파일) 그 경로의 파일이 존재한다.

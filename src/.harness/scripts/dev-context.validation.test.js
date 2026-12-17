@@ -819,6 +819,16 @@ describe('topic field write value rules (spec §3.3, goal 4)', () => {
     })
     for (const v of ['parent-topic', 'Parent_1']) expectValidValue('splitFrom', v)
     for (const v of ['-x', '__proto__', 'a b']) expectInvalidValue('splitFrom', v)
+    test('splitFrom equal to the topic itself → exit 2 (set-field, before reading the state file)', () => {
+      writeFileSync(CTX_PATH, '{broken', 'utf8')
+      expectExit(EXIT_USAGE, ['set-field', '--topic=t-x', '--field=splitFrom', '--value=t-x'],
+        { stderr: /^set-field: invalid value for splitFrom: / })
+    })
+    test('register-topic --split-from equal to --topic → exit 2 before reading the state file', () => {
+      writeFileSync(CTX_PATH, '{broken', 'utf8')
+      expectExit(EXIT_USAGE, ['register-topic', '--topic=t-x', '--spec=docs/topics/t-x/spec.md', '--split-from=t-x'],
+        { stderr: /^register-topic: invalid value for splitFrom: / })
+    })
 
     const corruptedCases = [
       ['reviewStartSha', 'HEAD'],

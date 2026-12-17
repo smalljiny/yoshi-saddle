@@ -101,7 +101,7 @@
 
 9개 서브커맨드로 `dev-context.json`을 전담 관리한다(`resolve-base`·`migrate-layout`은 아래 별도 절):
 
-- `register-topic --topic=<n> --spec=<path> [--split-from=<parent>]` — `spec:drafting`으로 등록, `current_topic` 설정, 레거시 필드 정리. `--split-from`은 값이 필요하며 토픽 이름 규칙을 따르고 `null`은 거부한다(상태 파일을 읽기 전 검사, 위반은 `register-topic: invalid value for splitFrom: <사유>`). 값이 있으면 등록과 같은 쓰기에서 `splitFrom`을 기록하고, 옵션이 없으면 키를 만들지 않는다
+- `register-topic --topic=<n> --spec=<path> [--split-from=<parent>]` — `spec:drafting`으로 등록, `current_topic` 설정, 레거시 필드 정리. `--split-from`은 값이 필요하며 토픽 이름 규칙을 따르고 `null`과 `--topic`과 같은 값은 거부한다(상태 파일을 읽기 전 검사, 위반은 `register-topic: invalid value for splitFrom: <사유>`). 값이 있으면 등록과 같은 쓰기에서 `splitFrom`을 기록하고, 옵션이 없으면 키를 만들지 않는다
 - `update-state --topic=<n> --phase=<p> --status=<s>` — 전환 테이블 기반 유효성 검사 후 전환. 목표 phase가 `spec`·`plan`·`impl`이면 같은 쓰기에서 `reviewStartSha`·`reviewReport`를 `null`로 비운다
 - `set-field --topic=<n> --field=<f> --value=<v>` — 단일 필드 업데이트 (`phase`/`status` 보호됨). `--field=current_topic`은 `--topic` 없이 사용. `--field=config.<ns>.<key>`(깊이 2 고정) 경로는 전역 config 필드로 처리되며 config 경로에서만 타입 추론(`true`/`false` → boolean, 정수 리터럴 → number, 그 외 → string) 적용
 - `remove-topic --topic=<n>` — 토픽 제거, `current_topic` 자동 전환
@@ -129,7 +129,7 @@
 | `baseBranch` | 가능 | 브랜치 이름 규칙: `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$`, `..` 금지, `null`·`true`·`false`·정수 문자열 금지 |
 | `reviewStartSha` | 가능 | `^[0-9a-f]{40}$` (40자리 소문자 hex) |
 | `splitTopics` | 가능 | 형식 `^[a-z0-9]+(-[a-z0-9]+)+(,[a-z0-9]+(-[a-z0-9]+)+)*$`(하이픈이 든 이름을 쉼표로 이음, 빈 항목 없음). 형식을 통과한 뒤 각 항목은 글자를 포함하고(`entry '<e>' has no letter`), 토픽 이름 규칙을 통과하며(`entry '<e>' is not a valid topic name`), 중복이 없어야 한다(`entry '<e>' is repeated`). `set-field`는 `--topic`과 같은 항목을 상태 파일을 읽기 전에 `entry '<topic>' is the topic itself`로 거부한다 |
-| `splitFrom` | 가능 | 토픽 이름 규칙 (`'<값>' is not a valid topic name`) |
+| `splitFrom` | 가능 | 토픽 이름 규칙 (`'<값>' is not a valid topic name`). `--topic`과 같은 값은 상태 파일을 읽기 전에 거부 (`'<토픽>' is the topic itself`) |
 
 값 규칙은 쓰기에만 적용한다. 규칙 전에 저장된 값은 `read`로 그대로 읽힌다. `register-topic --spec`은 같은 경로 규칙을 따르고, 빈 값과 `null`은 거부한다. 위반은 `<subcommand>: invalid value for <field>: <사유>`로 끝난다.
 

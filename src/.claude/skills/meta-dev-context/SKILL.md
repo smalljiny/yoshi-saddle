@@ -1,5 +1,5 @@
 ---
-version: 15
+version: 16
 name: meta-dev-context
 description: Shared contract for reading and writing dev-context.json via the dev-context.js CLI. Load this skill whenever a command needs to inspect or mutate topic lifecycle state.
 origin: harness
@@ -32,7 +32,7 @@ Register a new topic at `spec:drafting`. Sets `current_topic`. Fails if the topi
 
 `--topic` follows the Topic Name Rule. `--spec` follows the path rule in the Topic Field Table; an empty value or `null` is rejected.
 
-`--split-from=<parent>` (optional) registers a split child topic: the new topic gets `splitFrom: <parent>` in the same single write as the registration. `<parent>` follows the Topic Name Rule (checked before the state file is read; a violation, `null`, or the option without a value exits 2). The command does not check that the parent exists. Without the option the topic has no `splitFrom` key.
+`--split-from=<parent>` (optional) registers a split child topic: the new topic gets `splitFrom: <parent>` in the same single write as the registration. `<parent>` follows the Topic Name Rule and differs from `--topic` (checked before the state file is read; a violation, `null`, a value equal to `--topic`, or the option without a value exits 2). The command does not check that the parent exists. Without the option the topic has no `splitFrom` key.
 
 ```bash
 node .harness/scripts/dev-context.js register-topic \
@@ -175,7 +175,7 @@ Every subcommand that takes `--topic` applies this rule before reading the state
 | `reviewStartSha` | yes | yes | `^[0-9a-f]{40}$` (full lowercase commit SHA) |
 | `reviewReport` | yes | yes | Same path rule as `spec` (`resolveSafePath`) |
 | `splitTopics` | yes | yes | `^[a-z0-9]+(-[a-z0-9]+)+(,[a-z0-9]+(-[a-z0-9]+)+)*$` (comma-separated child topic names); each entry also has a letter, passes the topic name rule, and appears once; `set-field` rejects an entry equal to `--topic` |
-| `splitFrom` | yes | yes | Topic Name Rule (also set by `register-topic --split-from`) |
+| `splitFrom` | yes | yes | Topic Name Rule; a value equal to `--topic` is rejected before the state file is read (also set by `register-topic --split-from`) |
 
 A rejected value exits 2 with `<subcommand>: invalid value for <field>: <reason>` and leaves the file unchanged.
 

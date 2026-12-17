@@ -1,5 +1,5 @@
 ---
-version: 11
+version: 12
 name: flow-review
 description: Perform a final full code review. Runs code-reviewer and security-reviewer in parallel, then adversarial-review sequentially (opt-in). Records the review start commit and saves reviewer outputs per round, so an interrupted review resumes from the saved records.
 origin: harness
@@ -46,7 +46,7 @@ Run this when a fix stage starts from saved outputs: when Resume enters Step 6 (
 
    - FIX: the listed changes are work on the remaining issues. Finish them and include them in the review-fix commit.
    - UNRELATED: do not stage the listed paths, so they stay out of every review-fix commit. Continue with the remaining issues.
-2. List the issues of the target outputs with their keys. Run `git log <reviewStartSha>..HEAD --format='%h%n%B'` and drop every issue for which a commit body has a line starting with `- <key>`. Read `decisions.md` in the round folder (when it exists) and drop every issue that has a `- <key> wontfix:` line.
+2. List the issues of the target outputs with their keys. Run `git log <reviewStartSha>..HEAD --format='%h%n%B'`; when it exits non-zero, stop with {{msg:common:COMMAND_FAILED}}. Drop every issue for which a commit body has a line starting with `- <key>`. Read `decisions.md` in the round folder (when it exists) and drop every issue that has a `- <key> wontfix:` line.
 3. Handle only the issues left after step 2, with the fix rules of the step.
 
 ## Execution Flow
@@ -153,6 +153,8 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=reviewStartSha
 
 When the read exits non-zero, stop with {{msg:common:COMMAND_FAILED}}.
 
+`dev-context.js read` prints a stored value without checking it, so check a non-empty value before it reaches any path or command: it matches `^[0-9a-f]{40}$`, and `git cat-file -e '<reviewStartSha>^{commit}'` exits 0 (run the second check only after the first passes). When either check fails, output {{msg:common:COMMAND_FAILED}} (`{command}` is the read command or the `git cat-file` command, `{error}` is `invalid reviewStartSha: <value>` or its stderr) and stop. Do not delete, create, or read anything under `review-run/` and do not write any state. To start over, clear the record with `node .harness/scripts/dev-context.js set-field --topic=<topic> --field=reviewStartSha --value=null` and run again; the empty-record path below then sets an alternate start commit.
+
 **`reviewStartSha` is empty** (a topic whose review started before this field existed, or a topic whose record `dev-context.js` cleared on a transition): no saved output is used. Set an alternate start commit, in this order, and stop with {{msg:common:COMMAND_FAILED}} when any command fails:
 
 1. `git merge-base <pullRemote>/<baseBranch> HEAD` — its stdout is the alternate start commit.
@@ -160,7 +162,7 @@ When the read exits non-zero, stop with {{msg:common:COMMAND_FAILED}}.
 3. `node .harness/scripts/dev-context.js set-field --topic=<topic> --field=reviewStartSha --value=<alternate start commit>`.
 4. Output {{msg:RESUME_NOTICE}} (`{start_sha}` is the recorded value) and go to Step 4. Step 5 invokes both reviewers, because the round folder is new.
 
-**`reviewStartSha` is set**: output {{msg:RESUME_NOTICE}} (`{start_sha}` is that value). When the round folder `<localDir>/review-run/<reviewStartSha>/` exists, delete its leftover temporary files:
+**`reviewStartSha` is set** (and passed the checks above): output {{msg:RESUME_NOTICE}} (`{start_sha}` is that value). When the round folder `<localDir>/review-run/<reviewStartSha>/` exists, delete its leftover temporary files:
 
 ```bash
 find "<localDir>/review-run/<reviewStartSha>" -maxdepth 1 -type f -name '*.tmp' -delete
@@ -295,7 +297,7 @@ Work from the saved outputs `code-reviewer.md` and `security-reviewer.md` (plus 
 
 **수정 및 재리뷰**: Fix CRITICAL and HIGH issues, then re-review.
 
-**What the re-review is**: invoke code-reviewer and security-reviewer again, in parallel, with the same Language line rule and the same examination lists as Step 5, on the change scope of Step 4 (`<pullRemote>/<baseBranch>...HEAD`, which now includes the review-fix commits). Ask each to confirm the CRITICAL·HIGH fixes and to report any issue that remains or is new, in the same format. In each reviewer's delegation prompt, give the paths of its earlier outputs in the round folder: `<reviewer>.md` and every `re-review-<n>-<reviewer>.md` already saved for that reviewer. Tell the reviewer to report an issue already listed in one of those outputs with its location text copied exactly from the earliest output that lists it (for an issue without a location, the first 60 characters of its issue text copied exactly from that output), even when fix commits moved the lines, so the issue key stays the same; give a current location only for an issue not listed in those outputs. Save each output as soon as it returns to `re-review-<n>-<reviewer>.md` in the round folder (save rule), where `<n>` is 1 plus the highest `<n>` already saved in the round folder (1 when none). Do not overwrite `code-reviewer.md` or `security-reviewer.md`. CRITICAL·HIGH issues the re-review reports are handled with the same fix rule as the original issues. Step 8 reads the re-review outputs too.
+**What the re-review is**: invoke code-reviewer and security-reviewer again, in parallel, with the same Language line rule and the same examination lists as Step 5, on the change scope of Step 4 (`<pullRemote>/<baseBranch>...HEAD`, which now includes the review-fix commits). Ask each to confirm the CRITICAL·HIGH fixes and to report any issue that remains or is new, in the same format. In each reviewer's delegation prompt, give the paths of its earlier outputs in the round folder: `<reviewer>.md` and every `re-review-<n>-<reviewer>.md` already saved for that reviewer. Tell the reviewer to report an issue already listed in one of those outputs with its location text copied exactly from the earliest output that lists it (for an issue without a location, the first 60 characters of its issue text copied exactly from that output), even when fix commits moved the lines, so the issue key stays the same; give a current location only for an issue not listed in those outputs. Before invoking the two reviewers, compute `<n>` once: 1 plus the highest `<n>` of any `re-review-<n>-*.md` already saved in the round folder (1 when none). Both reviewers of this re-review use that same `<n>`. Save each output as soon as it returns to `re-review-<n>-<reviewer>.md` in the round folder (save rule). Do not overwrite `code-reviewer.md` or `security-reviewer.md`. CRITICAL·HIGH issues the re-review reports are handled with the same fix rule as the original issues. Step 8 reads the re-review outputs too.
 
 **Commit 규칙** — 모든 수정은 별도 commit으로 분리한다. plan의 `**Commit**` 필드를 amend하거나 덮어쓰지 않는다.
 
@@ -401,6 +403,8 @@ Build the issue list (with severity and summary) from the saved outputs in the r
 git log <reviewStartSha>..HEAD --format='%h%n%B'
 ```
 
+When it exits non-zero, stop with {{msg:common:COMMAND_FAILED}} without writing the report.
+
 Read `wontfix` decisions and their reasons from the `- <key> wontfix: <reason>` lines of `decisions.md` in the round folder.
 
 Decide each issue with the Resolution Algorithm in `.harness/contracts/review-report.md`: `fixed` with the short SHA of a commit whose body has a `- <key>` line for the issue, `wontfix` with the user's reason when the user decided not to fix it, otherwise `deferred`. Severity does not decide the status, and an issue without a listing commit is never `fixed`.
@@ -430,7 +434,7 @@ Write the free-text parts the main agent composes (the `## Resolution` issue sum
 - 헤더 필드: `topic`은 현재 토픽, `timestamp`는 파일명의 `<YYMMDDHHmmss>`와 같은 값, `baseBranch`는 Step 1에서 읽은 `<baseBranch>`
 - `## Reviewers` 표: 각 리뷰어의 `status`와 `skipReason` (`adversarial-review` takes `status` and `reason` from lines 1–2 of `adversarial-result.md`)
 - `## Code Review`·`## Security Review`: the saved `code-reviewer.md`·`security-reviewer.md` as they are, each followed by that reviewer's `re-review-<n>-<reviewer>.md` outputs in ascending `<n>`, each preceded by a line `Re-review <n>:`
-- `## Adversarial Review`: the saved `adversarial-review.md` when `adversarial-result.md` says `status: run`; otherwise `skipped: <reason>` with the reason from `adversarial-result.md`
+- `## Adversarial Review`: the saved `adversarial-review.md` when `adversarial-result.md` says `status: run`; otherwise `skipped: <reason>` with the reason from `adversarial-result.md`, followed by lines 3 onward of `adversarial-result.md` (the stdout excerpt of a companion that exited non-zero) when there are any
 - `## Resolution` 표: Step 8에서 정리한 각 이슈의 `issueSummary`·`severity`·`reviewer`·`status`·`evidence`
 
 When writing the report file fails, stop with {{msg:common:COMMAND_FAILED}}. Only **after** the file is written, record it:

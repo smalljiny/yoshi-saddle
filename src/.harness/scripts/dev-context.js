@@ -494,6 +494,10 @@ switch (subcommand) {
     const splitFrom = args['split-from']
     if (splitFrom !== undefined) {
       requireValidFieldValue('register-topic', 'splitFrom', TOPIC_FIELDS.get('splitFrom'), splitFrom, { allowNull: false })
+      // 토픽은 자기 자신의 분할 하위 토픽이 될 수 없다(splitTopics 자기 참조 거부와 같은 규칙).
+      if (splitFrom === topic) {
+        fail(EXIT_USAGE, `register-topic: invalid value for splitFrom: '${quoteForMessage(topic)}' is the topic itself`)
+      }
     }
 
     const ctx = readContext()
@@ -610,9 +614,12 @@ switch (subcommand) {
     requireValidTopicName('set-field', topic)
     requireValidFieldValue('set-field', field, fieldSpec, value)
     // 필드 규칙(validate)은 값만 받으므로 토픽 이름을 모른다. 하위 토픽 목록에 부모 토픽 자신이
-    // 들어가는 경우는 --topic을 아는 이곳에서 거부한다(상태 파일을 읽기 전, 다른 값 규칙과 같은 exit 2).
+    // 들어가는 경우와 splitFrom이 토픽 자신인 경우는 --topic을 아는 이곳에서 거부한다(상태 파일을 읽기 전, 다른 값 규칙과 같은 exit 2).
     if (field === 'splitTopics' && value !== 'null' && value.split(',').includes(topic)) {
       fail(EXIT_USAGE, `set-field: invalid value for splitTopics: entry '${quoteForMessage(topic)}' is the topic itself`)
+    }
+    if (field === 'splitFrom' && value === topic) {
+      fail(EXIT_USAGE, `set-field: invalid value for splitFrom: '${quoteForMessage(topic)}' is the topic itself`)
     }
 
     const ctx = readContext()

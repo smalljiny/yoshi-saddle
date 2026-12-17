@@ -43,7 +43,7 @@ The latest review report is determined by descending filename sort. The completi
 <raw security-reviewer output>
 
 ## Adversarial Review
-<raw companion stdout or "skipped: <skipReason>">
+<raw companion stdout or "skipped: <skipReason>" (for `companion exited non-zero`, followed by the stdout excerpt)>
 
 ## Resolution
 
@@ -98,6 +98,7 @@ Do not mark an issue `fixed` without a commit that lists it.
 | `disabled` | `config.review.adversarial_enabled` unset or `false` | None (normal opt-out) |
 | `codex unavailable` | `config.codex.available=false` | Printed |
 | `codex not authenticated` | `config.codex.authenticated=false` | Printed |
+| `invalid baseBranch` | The base branch failed the format check (`^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$`, no `..`) | Printed |
 | `companion not found` | Failed to resolve the companion script path (cache directory missing or containment check failed) | Printed |
 | `companion exited non-zero` | Companion exited with a non-zero exit code | Printed |
 

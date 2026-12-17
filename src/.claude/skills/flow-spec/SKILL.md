@@ -1,5 +1,5 @@
 ---
-version: 18
+version: 19
 name: flow-spec
 description: Write a spec for a new topic. Registers the topic in dev-context.json, writes a spec draft using the brainstorming skill, runs the review loop with the engine selected by config.review.engine, and confirms the spec before planning.
 origin: harness
@@ -493,25 +493,29 @@ Callers: the Step 1 split row (a registered topic with a non-empty `splitTopics`
 
 The procedure starts from stage 1 on every run while the parent's registration and `splitTopics` remain; each stage skips work that is already done.
 
-**Classify a sub-topic `<s>`.** Run `node .harness/scripts/dev-context.js read --topic=<s> --field=phase` (exit 0 = registered, exit 3 = not registered, any other exit: output {{msg:common:COMMAND_FAILED}} and stop). For a registered `<s>`, read `node .harness/scripts/dev-context.js read --topic=<s> --field=splitFrom` (non-zero exit: {{msg:common:COMMAND_FAILED}} and stop) and check `test -f "docs/topics/<s>/spec.md"` and `test -f "docs/topics/<s>/spec-decisions.md"`. For an unregistered `<s>`, check `test -e "docs/topics/<s>"` and `test -e "docs/_local/topics/<s>"`. Then take the first matching row:
+**Classify a sub-topic `<s>`.** Run `node .harness/scripts/dev-context.js read --topic=<s> --field=phase` (exit 0 = registered, exit 3 = not registered, any other exit: output {{msg:common:COMMAND_FAILED}} and stop). For a registered `<s>`, read `node .harness/scripts/dev-context.js read --topic=<s> --field=splitFrom` and `node .harness/scripts/dev-context.js read --topic=<s> --field=status` (non-zero exit: {{msg:common:COMMAND_FAILED}} and stop) and check `test -f "docs/topics/<s>/spec.md"` and `test -f "docs/topics/<s>/spec-decisions.md"`. For an unregistered `<s>`, check `test -e "docs/topics/<s>"` and `test -e "docs/_local/topics/<s>"`; when neither exists, also run `git log -1 --format=%H HEAD -- 'docs/topics/<s>/spec.md'` (non-zero exit: {{msg:common:COMMAND_FAILED}} and stop). Then take the first matching row:
 
 | `<s>` state | Class | Action in stage 1 processing |
 |---|---|---|
+| registered, `splitFrom` is `<topic>`, `phase:status` is `spec:confirmed` or `phase` is not `spec` | created (it has passed drafting; a later phase may have deleted its tracked folder) | Skip it |
 | registered, `splitFrom` is `<topic>`, `spec.md` and `spec-decisions.md` both exist | created | Skip it |
-| registered, `splitFrom` is `<topic>`, either file is absent | draft unfinished | Run the sub-topic (below). Its Step 1 table takes the "spec file absent" row (Step 2 → 2.5 → 3) or the header recovery row (header, then Step 4) |
+| registered, `splitFrom` is `<topic>`, `phase:status` is not `spec:drafting`, either file is absent | broken | Output {{msg:common:COMMAND_FAILED}} (`{command}` is the `test -f` check, `{error}` is `sub-topic <s> is <phase>:<status> but its spec files are missing`) and stop. Nothing is registered, run, or deleted; the user restores the files or the sub-topic state, then runs again |
+| registered, `splitFrom` is `<topic>`, `spec:drafting`, either file is absent | draft unfinished | Run the sub-topic (below). Its Step 1 table takes the "spec file absent" row (Step 2 → 2.5 → 3) or the header recovery row (header, then Step 4) |
 | registered, `splitFrom` is empty or another name | conflict | Output {{msg:SPLIT_CONFLICT_FOREIGN}} (`{sub_topic}` is `<s>`, `{split_from}` is the value or `-`) |
-| not registered, neither folder exists | not created | Register it, then run the sub-topic (below) |
+| not registered, neither folder exists, the `git log` prints a commit | created (finished and removed after its documents were committed) | Skip it |
+| not registered, neither folder exists, the `git log` prints nothing | not created | Register it, then run the sub-topic (below) |
 | not registered, either folder exists | conflict | Output {{msg:SPLIT_CONFLICT_PATH}} once per existing folder (`{path}` is the folder path) |
 
 **Stage 1 — pre-check (no writes).** Classify every `<s>` in `<subs>` before registering or running anything.
 
-1. When any `<s>` is a conflict, output its conflict line(s) for every conflicting `<s>`, then {{msg:SPLIT_RESUME_CONFLICT}} (`{topic}` is the parent), and stop. Nothing is registered, run, or deleted.
+1. When any `<s>` is broken, stop as its row says. When any `<s>` is a conflict, output its conflict line(s) for every conflicting `<s>`, then {{msg:SPLIT_RESUME_CONFLICT}} (`{topic}` is the parent), and stop. Nothing is registered, run, or deleted.
 2. When every `<s>` is created, do not read `split-plan.md`; go to stage 2.
 3. Otherwise Read `<local dir>/split-plan.md` and, for every `<s>` that is not created, find its scope line `- <s>: <scope>` (the first line that starts with `- <s>: `). When the file is absent or any of those sub-topics has no line, output {{msg:SPLIT_PLAN_SCOPE_MISSING}} (`{topic}` is the parent, `{path}` is `<local dir>/split-plan.md`, `{sub_topics}` is the missing names joined with `, `, or all of them when the file is absent) and stop. Nothing is registered, run, or deleted.
 
 **Stage 1 — processing.** For each `<s>` in `<subs>` order, classify `<s>` again right before handling it, then apply its row:
 
 - created: skip it.
+- broken (a state that appeared after the pre-check): stop as its row says.
 - conflict (a state that appeared after the pre-check): output its conflict line, then {{msg:SPLIT_RESUME_CONFLICT}} (`{topic}` is the parent), and stop. Do not handle later sub-topics and do not delete anything of the parent.
 - not created: register it first, before any file of `<s>` is written:
 
