@@ -1,5 +1,5 @@
 ---
-version: 25
+version: 26
 name: adapter-review-cli
 description: Run one spec-review or plan-review round with the engine selected by `config.review.engine` (codex, antigravity, or claude), verify the result with `review-guard.js`, and publish only a verified report ("Run Review"); or build the engine's manual review command ("Manual Command"). Callers name one of these two sections with a topic and a kind. Loop control is owned by the calling command, not this skill.
 origin: harness
@@ -57,7 +57,7 @@ When the read command exits non-zero, output {{msg:common:COMMAND_FAILED}} (`{co
 | | codex | antigravity | claude |
 |---|---|---|---|
 | Gate (Run Review step R3) | `node .claude/scripts/review-engine/detect-and-cache.js --engine=codex`, then `config.codex.available` and `config.codex.authenticated` | same with `--engine=antigravity` and `config.antigravity.*` | none |
-| Automatic call (step R6) | `codex exec -s workspace-write "$PROMPT" < /dev/null`, under `gtimeout`/`timeout` 120 when one exists | `agy -p "$PROMPT" --settings .harness/review/antigravity-settings.json --output-format json --print-timeout 120s < /dev/null` | Agent tool, `subagent_type: doc-reviewer` (steps C1–C4) |
+| Automatic call (step R6) | `codex exec -s workspace-write "$PROMPT" < /dev/null`, under `gtimeout`/`timeout` 120 when one exists | `agy -p "$PROMPT" --settings .harness/review/antigravity-settings.json --output-format json --print-timeout 600s < /dev/null` | Agent tool, `subagent_type: doc-reviewer` (steps C1–C4) |
 | Manual command | `codex "<prompt>"` | `agy -p "<prompt>" --settings .harness/review/antigravity-settings.json` | none (Manual Command step 3 prints the claude manual-mode notice) |
 | `--engine` value for verify and publish | `codex` | `antigravity` | `claude` (publish only; no verify) |
 | Engine switch question on a `switchable` failure | yes | yes | no |
@@ -188,7 +188,7 @@ When it exits non-zero, run the reject command (R9) and go to R10 as class `othe
 
 ### R6 Engine call (codex and antigravity)
 
-Build `<auto prompt>` (Engine Table) with the registered strings and `pendingPath`, and write it literally between the quoted heredoc markers. Run the block for the engine in one Bash call with `timeout: 300000`; the call prints `log_dir=` first and the `exit=` line last.
+Build `<auto prompt>` (Engine Table) with the registered strings and `pendingPath`, and write it literally between the quoted heredoc markers. Run the block for the engine in one Bash call with `timeout: 300000` for codex and `timeout: 600000` (the Bash tool maximum) for antigravity; the call prints `log_dir=` first and the `exit=` line last.
 
 codex:
 
@@ -217,7 +217,7 @@ PROMPT=$(cat <<'AUTO_PROMPT'
 <auto prompt>
 AUTO_PROMPT
 )
-DEV_CONTEXT_PATH="<workContextPath>" agy -p "$PROMPT" --settings .harness/review/antigravity-settings.json --output-format json --print-timeout 120s < /dev/null > "$LOG_DIR/stdout" 2> "$LOG_DIR/stderr"
+DEV_CONTEXT_PATH="<workContextPath>" agy -p "$PROMPT" --settings .harness/review/antigravity-settings.json --output-format json --print-timeout 600s < /dev/null > "$LOG_DIR/stdout" 2> "$LOG_DIR/stderr"
 echo "exit=$?"
 ```
 
