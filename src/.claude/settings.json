@@ -22,8 +22,7 @@
     ],
     "deny": [
       "Bash(git push --force:*)",
-      "Bash(git push -f:*)",
-      "Bash(gh pr merge:*)"
+      "Bash(git push -f:*)"
     ]
   },
   "hooks": {
@@ -75,6 +74,11 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/git-push-review.js\""
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/scripts/hooks/pr-merge-guard.js\"",
+            "timeout": 20
           }
         ]
       }
