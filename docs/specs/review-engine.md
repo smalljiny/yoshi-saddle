@@ -38,7 +38,7 @@ src/.harness/contracts/{spec,plan}-review.md  # 보고서 형식 계약
 | | codex | antigravity | claude |
 |---|---|---|---|
 | 가용성 게이트 | `detect-and-cache.js --engine=codex` 후 `config.codex.available`·`authenticated` | `--engine=antigravity` 후 `config.antigravity.*` | 없음 |
-| 자동 호출 | `codex exec -s workspace-write "$PROMPT" < /dev/null` (`gtimeout`/`timeout`이 있으면 120초) | `agy -p "$PROMPT" --settings .harness/review/antigravity-settings.json --output-format json --print-timeout 120s < /dev/null` | Agent 도구, `subagent_type: doc-reviewer` |
+| 자동 호출 | `codex exec -s workspace-write "$PROMPT" < /dev/null` (`gtimeout`/`timeout`이 있으면 120초) | `agy -p "$PROMPT" --settings .harness/review/antigravity-settings.json --output-format json --print-timeout 600s < /dev/null` | Agent 도구, `subagent_type: doc-reviewer` |
 | 수동 명령 | `codex "<prompt>"` | `agy -p "<prompt>" --settings .harness/review/antigravity-settings.json` | 없음 (수동 모드 안내만 출력) |
 | verify·publish `--engine` | `codex` | `antigravity` | `claude` (publish만, verify 없음) |
 | 전환 가능한 실패 시 엔진 전환 질문 | 예 | 예 | 아니오 |
@@ -223,7 +223,7 @@ snapshot 이후의 git 호출은 기록된 위치(`GIT_DIR`·`GIT_COMMON_DIR`·`
 - **잔여 위험 (검증 뒤 쓰기, 미측정)**: 엔진 종료 뒤에도 리뷰어가 띄운 백그라운드 프로세스가 남으면 검증·발행 후에 실제 `dev-context.json`에 쓸 수 있다. 이를 막는 장치는 없고 엔진의 샌드박스 쓰기 경계가 1차 방어선이다.
 - **대상 토픽 밖 변경**: 성공 판정에 쓰지 않고, 발행 성공 회차에도 경로를 출력하므로 사용자가 확인한다.
 - **agy 질문 분기**: 호출자 기록 모드 프롬프트에 대상 경로가 없고 `dev-context.js`로도 해결하지 못하면 질문 없이 멈춘다(plan-review 1회 실측). 발행과 상태 변경은 없다.
-- **시간 제한**: agy `--print-timeout 120s`에서 60KB 스펙의 spec-review가 113.6초로 여유가 작다. 넘으면 `switchable`로 분류된다(발행 없음, 미측정).
+- **시간 제한**: agy `--print-timeout 600s`. 120s에서는 실제 스펙의 spec-review가 시간 초과로 끝났다(60KB 스펙은 113.6초로 여유가 작았다). 어댑터의 Bash 호출 제한은 codex 300000ms, antigravity 600000ms(도구 최대치)라 agy가 600s를 다 쓰면 Bash 호출이 먼저 끝나 시간 초과로 처리될 수 있다. 넘으면 `switchable`로 분류된다(발행 없음, 미측정).
 - **agy 할당량 초과 문구**: 미확인. 비-0 종료로 처리한다.
 - **알려진 제한**: spec-review의 결정 기록 앵커 검사(`node -e`)가 agy allowlist 밖이라, 결정 행이 있는 `spec-decisions.md`를 가진 토픽을 agy로 리뷰하면 자동 거부될 수 있다(미측정).
 - **git 설정**: 실행 전부터 있던 사용자 전역 설정(`~/.gitconfig`의 필터 등)은 신뢰한다. 서브모듈 작업 트리 안의 변경은 검사하지 않는다(gitlink 변경과 추적되지 않는 새 중첩 저장소는 잡힌다).

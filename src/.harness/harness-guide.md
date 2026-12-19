@@ -1,5 +1,5 @@
 ---
-version: 28
+version: 29
 ---
 
 # 하네스 가이드
@@ -206,7 +206,7 @@ codex "plan-review 스킬을 실행해줘"
 - **대상 토픽 밖 변경**: 검증은 다른 토픽·`config`의 변경을 성공 판정에 쓰지 않는다(다른 세션의 정상 쓰기와 구분할 수 없음). 대신 어댑터는 발행에 성공한 회차에도 바뀐 경로를 출력하니, 사용자가 확인한다.
 - **git 메타데이터**: snapshot은 리뷰어 실행 전에 git 위치(`.git` 포인터, `commondir`·`gitdir`·`HEAD`, 공용 `config`·`info/`·`hooks/`, `config.worktree`, 저장소 설정의 include 파일과 include가 가리키는 경로)의 상태를 기록한다. 검증은 git을 실행하기 전과 후에 이를 다시 비교하고, 실행 전에 바뀌었으면 git을 실행하지 않고 변조 의심으로 끝낸다. snapshot 이후의 git 호출은 기록된 위치(`GIT_DIR`·`GIT_COMMON_DIR`·`GIT_WORK_TREE`)로 고정하고 외부 diff·textconv·fsmonitor·전역 attributes를 끈다. HEAD 커밋이 바뀌어도 변조 의심이다. git 호출은 서브모듈 안으로 들어가지 않고(`--ignore-submodules=all`, `submodule.recurse=false`) 인덱스 갱신 쓰기도 하지 않으며(`GIT_OPTIONAL_LOCKS=0`), 인덱스의 gitlink 항목(경로·커밋)이 추가·변경되면 변조 의심이다. 서브모듈 작업 트리 안의 변경은 검사하지 않는다(gitlink 변경이나 추적되지 않는 새 중첩 저장소는 잡힌다). 실행 전부터 있던 사용자 설정(전역 `~/.gitconfig`에 정의된 필터 등)은 신뢰하며, 워크스페이스의 `.gitattributes`가 그런 필터를 발동시킬 수 있다.
 - **agy 질문 분기**: 호출자 기록 모드 프롬프트에 대상 경로가 빠지고 `dev-context.js`로도 경로를 해결하지 못하면 리뷰 스킬은 질문하지 않고 멈춘다(plan-review 1회 실측). 보고서 발행과 상태 변경은 없다(헤드리스 빈 답 버그가 발현될 질문 호출 자체가 일어나지 않음).
-- **시간 제한**: agy는 `--print-timeout 120s`다. 60KB 스펙의 spec-review가 113.6s(벽시계 120s)로 여유가 작다. 넘으면 변조 신호가 없는 한 전환 가능한 실패로 분류되어 그 회차만 Claude 전환을 묻는다(발행 없음, 설계 동작이며 미측정).
+- **시간 제한**: agy는 `--print-timeout 600s`다. 120s에서는 실제 스펙의 spec-review가 시간 초과로 끝났다(60KB 스펙은 113.6s로 여유가 작았다). 어댑터의 Bash 호출 제한도 도구 최대치인 600000ms라, agy가 600s를 다 쓰면 Bash 호출이 먼저 끝나 `exit=` 줄이 없는 시간 초과로 처리될 수 있다. 넘으면 변조 신호가 없는 한 전환 가능한 실패로 분류되어 그 회차만 Claude 전환을 묻는다(발행 없음, 설계 동작이며 미측정).
 - **agy 할당량 초과 문구**: 미확인. 확인 전까지 "그 밖의 비-0 종료"로 처리한다.
 - **알려진 제한**: spec-review의 결정 기록 앵커 검사(`node -e`)는 agy allowlist 밖이라, 결정 행이 있는 `spec-decisions.md`를 가진 토픽을 agy로 리뷰하면 자동 거부될 수 있다(미측정).
 
