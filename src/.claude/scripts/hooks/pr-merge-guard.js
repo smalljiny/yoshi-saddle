@@ -112,7 +112,8 @@ const WRAPPERS = new Set([
 ])
 // 프로그램 문자열 안의 실행 구문으로만 명령을 실행하는 인터프리터
 const AWK = new Set(['awk', 'gawk'])
-const AWK_EXEC = /\bsystem\s*\(|\|\s*getline|\bprint[^|]*\|/
+// system(), 명령 | getline, print … | "명령" — print 출력 파이프는 문장·블록 경계를 넘지 않고 `||`가 아니어야 한다
+const AWK_EXEC = /\bsystem\s*\(|\|\s*getline|\bprint[^|;\n}]*\|(?!\|)/
 // heredoc·리터럴 본문을 데이터로만 받는 명령
 const DATA_SINKS = new Set([
   'cat',
@@ -239,24 +240,46 @@ function isApiMergeInvocation(tokens) {
   return endpoint !== null && API_MERGE_PATH.test(endpoint) && writes
 }
 
-/** `gh <flags> pr merge`처럼 gh와 pr 사이에 다른 토큰이 있는 세그먼트. */
+/**
+ * 서브커맨드 앞에 플래그가 있는 `gh pr merge`: `gh <flags> pr merge`, 또는 `gh pr -R o/r merge`처럼
+ * pr 바로 뒤에 상속 플래그가 오고 그 뒤에 merge가 있는 세그먼트.
+ */
 function hasFlagsBeforePrMerge(tokens) {
   const i = commandIndex(tokens)
   if (commandWord(tokens) !== 'gh') return false
-  return tokens.some((token, k) => k > i + 1 && token === 'pr' && tokens[k + 1] === 'merge')
+  if (tokens.some((token, k) => k > i + 1 && token === 'pr' && tokens[k + 1] === 'merge')) return true
+  return tokens[i + 1] === 'pr' && (tokens[i + 2] ?? '').startsWith('-') && tokens.slice(i + 3).includes('merge')
 }
 
 function deny(reason) {
   return { kind: 'deny', reason }
 }
 
-/** 목록 항목마다 병합 언급 여부. */
-function mentionedItems({ segments, items, bodies }) {
+/** 목록 항목마다 주석을 뺀 텍스트(토큰과 본문)에서 `test`가 참인 항목 번호. */
+function itemsMatching({ segments, items, bodies }, test) {
   const texts = new Map()
   const add = (item, text) => texts.set(item, [...(texts.get(item) ?? []), text])
   segments.forEach((tokens, s) => add(items[s], tokens.join(' ')))
   bodies.forEach((body) => add(body.item, body.text))
-  return new Set([...texts].filter(([, list]) => mentionsMerge(list.join('\n'))).map(([item]) => item))
+  return new Set([...texts].filter(([, list]) => test(list.join('\n'))).map(([item]) => item))
+}
+
+function mentionedItems(parsed) {
+  return itemsMatching(parsed, mentionsMerge)
+}
+
+/**
+ * `gh api graphql` 세그먼트와 같은 목록 항목에 병합 mutation 이름이 있거나, 어딘가의 변수 대입 값에 있으면 참.
+ * 변수로 넘긴 질의는 값을 볼 수 없어서다.
+ */
+function isGraphqlWithMutation(parsed) {
+  const { segments, items } = parsed
+  const hasMutation = (text) => API_MERGE_MUTATION.test(normalize(text))
+  const mutationItems = itemsMatching(parsed, hasMutation)
+  const assigned = segments.some((tokens) => tokens.some((t) => ASSIGNMENT.test(t) && hasMutation(t)))
+  return segments.some(
+    (tokens, s) => isApiGraphqlInvocation(tokens) && (assigned || mutationItems.has(items[s])),
+  )
 }
 
 /** 병합 언급과 함께 쓴 치환·래퍼·변수·heredoc 형태를 검사한다. 거부 사유 또는 null. */
@@ -330,9 +353,7 @@ export function classifyCommand(command) {
   const parsed = splitShell(command)
   if (parsed === null) return rawMention ? deny('Could not parse a command that mentions a PR merge.') : { kind: 'none' }
   const { segments, hasRedir } = parsed
-  // 변수 등으로 넘긴 GraphQL 질의는 값을 볼 수 없으므로, 명령 어딘가에 병합 mutation 이름이 있으면 거부한다
-  const graphqlWithMutation = API_MERGE_MUTATION.test(normalized) && segments.some(isApiGraphqlInvocation)
-  if (graphqlWithMutation || segments.some(isApiMergeInvocation)) {
+  if (isGraphqlWithMutation(parsed) || segments.some(isApiMergeInvocation)) {
     return deny('gh api merge endpoints and mutations are not allowed; use `gh pr merge <PR>`.')
   }
   const mentioned = mentionedItems(parsed)

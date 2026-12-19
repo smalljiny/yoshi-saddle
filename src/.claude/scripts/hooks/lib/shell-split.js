@@ -115,6 +115,8 @@ export function splitShell(command) {
   // 따옴표 밖 치환·서브셸 괄호 깊이와 백틱 안 여부 — 그 안의 구분자는 바깥 목록 항목을 끊지 않는다
   let depth = 0
   let inBacktick = false
+  // 큰따옴표 안에서 연 `$(`의 깊이 — 짝이 되는 `)`에서 큰따옴표로 돌아간다(안쪽 `"`는 바깥 따옴표를 닫지 않는다)
+  let quotedSubsts = []
   const endToken = () => {
     if (inToken) {
       if (redirTarget === 'herestring') bodies = [...bodies, { text: current, item }]
@@ -131,6 +133,7 @@ export function splitShell(command) {
       segments.push(tokens)
       items.push(item)
       expands.push(segExpands)
+      afterPipe = false
     }
     tokens = []
     segExpands = false
@@ -184,7 +187,15 @@ export function splitShell(command) {
     }
     if (quote === '"') {
       if (ch === '"') quote = null
-      else if (ch === '\\' && DOUBLE_QUOTE_ESCAPABLE.has(next)) {
+      else if (ch === '$' && next === '(') {
+        // 치환 안은 따옴표 밖처럼 읽는다
+        substItems.add(item)
+        endToken()
+        depth += 1
+        quotedSubsts = [...quotedSubsts, depth]
+        quote = null
+        i += 1
+      } else if (ch === '\\' && DOUBLE_QUOTE_ESCAPABLE.has(next)) {
         if (next !== '\n') current += next
         i += 1
       } else {
@@ -209,9 +220,17 @@ export function splitShell(command) {
     } else if (opensSubst || ch === '(' || ch === ')') {
       substItems.add(item)
       endToken()
+      // 치환·프로세스 치환(`<(`·`>(`) 안의 첫 단어는 리다이렉션 대상이 아니다
+      redirTarget = null
       if (ch === '`') inBacktick = !inBacktick
-      else if (ch === ')') depth = Math.max(0, depth - 1)
-      else {
+      else if (ch === ')') {
+        if (quotedSubsts.length > 0 && quotedSubsts[quotedSubsts.length - 1] === depth) {
+          quotedSubsts = quotedSubsts.slice(0, -1)
+          quote = '"'
+          inToken = true
+        }
+        depth = Math.max(0, depth - 1)
+      } else {
         depth += 1
         if (ch === '$') i += 1
       }

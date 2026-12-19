@@ -245,8 +245,32 @@ describe('classifyCommand', () => {
       `git log --grep "gh pr merge" --oneline | awk '{print $1}'`,
       `echo "gh pr merge" > note.md && ps aux | awk '{print $2}'`,
       `cat > note.md <<'EOF'\ngh pr merge 5\nEOF\nnode "$FILE"`,
+      `echo "ok" | (cat;)\necho "gh pr merge"`,
+      `# note: mergePullRequest is blocked\ngh api graphql -f query='query{viewer{login}}'`,
+      `git commit -m "docs: block mergePullRequest" && gh api graphql -f query='query{viewer{login}}'`,
+      `git log --grep "gh pr merge" --oneline | awk '/a/ { print $1 } /b|c/ { print $2 }'`,
+      'gh pr comment 5 -b merge',
+      'gh pr list --search merge',
     ]) {
       assert.deepEqual(classifyCommand(cmd), { kind: 'none' }, cmd)
+    }
+  })
+
+  test('치환·프로세스 치환 안, pr 뒤 상속 플래그, 큰따옴표 치환 안 실행은 deny', () => {
+    for (const cmd of [
+      'cat <(gh pr merge 5)',
+      'cat <(gh api -X PUT repos/o/r/pulls/5/merge)',
+      'tee >(gh pr merge 5)',
+      'cat >$(gh pr merge 5)',
+      'cat >`gh pr merge 5`',
+      'gh pr -R o/r merge 5',
+      'gh pr --repo o/r merge 5',
+      'gh pr --repo=o/r merge 5',
+      `out="$(ruby -e "x=1; system 'gh pr merge 5'")"`,
+      `out="$(perl -e "1; system 'gh pr merge 5'")"`,
+      `awk 'BEGIN { print "x" | "sh" }' && echo gh pr merge`,
+    ]) {
+      assert.equal(classifyCommand(cmd).kind, 'deny', cmd)
     }
   })
 })
@@ -308,6 +332,21 @@ describe('splitShell', () => {
   test('치환·서브셸 안의 구분자는 바깥 목록 항목을 끊지 않는다', () => {
     assert.deepEqual(splitShell('x=$(\na; b\n) && c').items, [0, 0, 0, 2])
     assert.deepEqual(splitShell('(a\nb); c').items, [0, 0, 1])
+  })
+
+  test('큰따옴표 안 $( 안의 큰따옴표는 바깥 따옴표를 닫지 않는다', () => {
+    const r = splitShell('o="$(r -e "a; b")" && c')
+    assert.deepEqual(r.segments, [['o=', 'r', '-e', 'a; b', ''], ['c']])
+    assert.deepEqual(r.items, [0, 2])
+    assert.deepEqual(r.substItems, [0])
+  })
+
+  test('프로세스·명령 치환 안의 첫 단어는 리다이렉션 대상이 아니다', () => {
+    assert.deepEqual(splitShell('cat <(gh x)').segments, [['cat', 'gh', 'x']])
+  })
+
+  test('파이프 뒤 서브셸이 끝나면 다음 줄은 새 목록 항목', () => {
+    assert.deepEqual(splitShell('a | (b;)\nc').items, [0, 0, 1])
   })
 
   test('heredoc 본문은 세그먼트가 아니다', () => {
