@@ -1,5 +1,5 @@
 ---
-version: 29
+version: 30
 ---
 
 # 하네스 가이드
@@ -124,7 +124,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 | JS/TS 파일(`.ts`·`.tsx`·`.js`·`.jsx`·`.mjs`·`.cjs`) 편집 후 (`Edit\|Write`) | PostToolUse | Prettier 포맷 (Prettier 설정 파일과 로컬 `node_modules/prettier`가 있을 때만) |
 | 모든 도구 사용 후 | PostToolUse (async) | 세션 로그 기록 (sessions/<date>.jsonl) |
 | `git push` 전 (Bash) | PreToolUse | 체크리스트를 사용자에게만 표시 (모델 컨텍스트에는 넣지 않음) |
-| `gh pr merge` 전 (Bash) | PreToolUse | PR base가 `feature/*`(토픽 브랜치)일 때만 통과. develop·main 병합, 연결·치환·래퍼 형태, `gh api` 병합 엔드포인트, base 조회 실패는 거부(fail-closed). 병렬 Story PR을 토픽 브랜치에 병합하는 용도 |
+| `gh pr merge` 전 (Bash) | PreToolUse | PR base가 `feature/*`(토픽 브랜치)일 때만 통과. develop·main 병합, 연결·루프·키워드·접두 명령·치환·래퍼·인터프리터 형태, `gh api` 병합 엔드포인트(`pulls/<n>/merge`·`merges`) 쓰기 요청과 GraphQL 병합 mutation(파일·stdin 질의 포함), base 조회 실패는 거부(fail-closed). 명령 단어는 따옴표·백슬래시·경로를 풀어 비교한다. 주석, heredoc 본문, 큰따옴표 안 `$(cat <<'X' … X)` 본문 속 언급은 데이터로 본다 — 본문이 병합을 언급하면 모든 세그먼트가 cat·git·gh·echo 같은 데이터 명령일 때만 통과. 병렬 Story PR을 토픽 브랜치에 병합하는 용도 |
 | 턴 종료 | Stop | console.log 감사. 위반 목록이 바뀔 때만 모델에 알림 |
 
 훅은 `.claude/settings.json`에만 정의하고 command에 인자를 넘기지 않는다. SessionStart를 뺀 훅 스크립트는 이벤트 정보를 stdin JSON으로 받는다.
@@ -132,7 +132,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 ## 컴포넌트 추가 방법
 
 - **에이전트**: `.claude/agents/<name>.md` — YAML frontmatter (version, name, description, tools, model) + 지침
-- **스킬**: `.claude/skills/<name>/SKILL.md` — YAML frontmatter (version, name, description, origin) + 내용. 신규 스킬은 5-tier prefix(`flow-`/`wf-`/`adapter-`/`stack-`/`meta-`) 중 하나를 선택해 명명한다. tier 판별 기준은 `.claude/rules/common/component-boundaries.md` 참조. **`flow-*` 스킬은 frontmatter에 `user-invocable: true`를 명시**한다 — 슬래시 커맨드 노출의 단일 진실 원천이며, 그 외 tier(`wf-/adapter-/stack-/meta-`)는 미명시 (오케스트레이터·스킬 Load 또는 capabilities 발견으로만 호출). 되돌리기 어려운 부작용(push·PR 생성, 산출물 이동·토픽 제거, worktree 제거)이 있는 `flow-pr`·`flow-done`·`flow-worktree`는 `disable-model-invocation: true`를 함께 명시해 사용자가 직접 호출할 때만 실행되게 한다. 배포 설정(`settings.json`)의 `permissions.deny`는 강제 push(`git push --force`·`-f`)를 막는다 — 접두 일치라 `git push origin x --force` 같은 형태는 통과하는 보조 방어다. `gh pr merge`는 deny 대신 PreToolUse 훅 `pr-merge-guard.js`가 PR base로 판정해 토픽 브랜치(`feature/*`)로 가는 병합만 허용한다. 훅은 Bash 도구에 넘긴 명령만 보므로 스크립트 파일 안에서 부르는 `gh pr merge`는 검사하지 못한다 — 병합은 단독 명령으로 실행한다.
+- **스킬**: `.claude/skills/<name>/SKILL.md` — YAML frontmatter (version, name, description, origin) + 내용. 신규 스킬은 5-tier prefix(`flow-`/`wf-`/`adapter-`/`stack-`/`meta-`) 중 하나를 선택해 명명한다. tier 판별 기준은 `.claude/rules/common/component-boundaries.md` 참조. **`flow-*` 스킬은 frontmatter에 `user-invocable: true`를 명시**한다 — 슬래시 커맨드 노출의 단일 진실 원천이며, 그 외 tier(`wf-/adapter-/stack-/meta-`)는 미명시 (오케스트레이터·스킬 Load 또는 capabilities 발견으로만 호출). 되돌리기 어려운 부작용(push·PR 생성, 산출물 이동·토픽 제거, worktree 제거)이 있는 `flow-pr`·`flow-done`·`flow-worktree`는 `disable-model-invocation: true`를 함께 명시해 사용자가 직접 호출할 때만 실행되게 한다. 배포 설정(`settings.json`)의 `permissions.deny`는 강제 push(`git push --force`·`-f`)를 막는다 — 접두 일치라 `git push origin x --force` 같은 형태는 통과하는 보조 방어다. `gh pr merge`는 deny 대신 PreToolUse 훅 `pr-merge-guard.js`가 PR base로 판정해 토픽 브랜치(`feature/*`)로 가는 병합만 허용한다. 훅은 Bash 도구에 넘긴 명령만 보므로 스크립트 파일 안에서 부르는 `gh pr merge`와 `gh` alias는 검사하지 못한다 — 병합은 단독 명령으로 실행한다.
 - **공유 규칙**: `.harness/rules/<name>.md` 또는 `.harness/rules/typescript/<name>.md` — YAML frontmatter (version) + 규칙 (Claude + Codex 공유; coding-style, git-workflow, testing, security, typescript)
 - **Claude 규칙**: `.claude/rules/common/<name>.md` — YAML frontmatter (version) + 규칙 (Claude Code 운영 규칙: agents, performance, development-workflow, component-boundaries. Codex가 맥락 파악 목적으로 일부 참조 가능)
 - **프롬프트 작성 규칙**: 모든 컴포넌트 작성·수정 시 `.claude/rules/common/prompt-authoring.md`의 7가지 규칙을 따른다 (Opus 4.7 리터럴 해석 대응).

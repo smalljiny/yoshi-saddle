@@ -72,6 +72,130 @@ describe('classifyCommand', () => {
   test('gh api 병합 엔드포인트는 항상 deny', () => {
     assert.equal(classifyCommand('gh api -X PUT repos/o/r/pulls/3/merge').kind, 'deny')
   })
+
+  test('따옴표 delimiter heredoc 본문의 언급은 none', () => {
+    for (const cmd of [
+      // 보안 규칙이 요구하는 커밋 메시지 형식
+      `git commit -m "$(cat <<'EOF'\nfix(hook): gh pr merge 가드 보강 (언급)\nEOF\n)"`,
+      `cat > note.md <<'EOF'\ndon't run gh pr merge 3 here\nEOF`,
+      `git commit -F - <<'EOF'\ngh api repos/o/r/pulls/1/merge 는 금지\nEOF`,
+      `cat <<-"EOF" > n\n\tgh pr merge 3; it's data\n\tEOF`,
+    ]) {
+      assert.deepEqual(classifyCommand(cmd), { kind: 'none' }, cmd)
+    }
+  })
+
+  test('gh api 병합 판정은 실행 세그먼트만 본다', () => {
+    for (const cmd of [
+      'echo "gh api repos/o/r/pulls/1/merge 는 금지"',
+      'gh api repos/o/r/pulls/1',
+      'grep -n gh docs/api.md docs/specs/pr-merge-guard.md',
+    ]) {
+      assert.deepEqual(classifyCommand(cmd), { kind: 'none' }, cmd)
+    }
+  })
+
+  test('경로·백슬래시·따옴표로 감싼 gh pr merge도 check', () => {
+    for (const cmd of [
+      '/opt/homebrew/bin/gh pr merge 5 --squash',
+      'g\\h pr merge 5',
+      'gh pr mer\\ge 5',
+      "gh pr mer''ge 5",
+      'gh pr me"rg"e 5',
+    ]) {
+      assert.deepEqual(classifyCommand(cmd), { kind: 'check', selector: '5', repo: null }, cmd)
+    }
+  })
+
+  test('우회 형태의 병합은 deny', () => {
+    for (const cmd of [
+      `gh api graphql -f query='mutation{mergePullRequest(input:{pullRequestId:"X"}){clientMutationId}}'`,
+      `gh api graphql -f query='mutation{enablePullRequestAutoMerge(input:{pullRequestId:"X"}){clientMutationId}}'`,
+      'gh api -X POST repos/o/r/merges -f base=develop -f head=feature/x',
+      'gh api graphql -F query=@merge.graphql',
+      `gh api graphql --input - <<'EOF'\n{"query":"..."}\nEOF`,
+      `Q='mutation{mergePullRequest(input:{pullRequestId:"X"}){clientMutationId}}'; gh api graphql -f query="$Q"`,
+      '/usr/bin/gh api -X PUT repos/o/r/pulls/3/merge',
+      'gh a\\pi -X PUT repos/o/r/pulls/3/merge',
+      'gh api "$(echo repos/o/r/pulls/3/merge)"',
+      'echo "gh pr merge 3" | bash',
+      `bash <<'EOF'\ngh pr merge 3\nEOF`,
+      `cat <<EOF\n$(gh pr merge 3)\nEOF`,
+      `git commit -m "$(cat <<'EOF' | sed s/a/b/\ngh pr merge 3\nEOF\n)"`,
+    ]) {
+      assert.equal(classifyCommand(cmd).kind, 'deny', cmd)
+    }
+  })
+
+  test('따옴표 밖 치환·인터프리터·키워드·접두 명령 형태의 병합은 deny', () => {
+    for (const cmd of [
+      // 따옴표 밖 치환은 단어로 나뉘어 실행된다
+      `$(cat <<'X'\ngh pr merge 5 --admin\nX\n)`,
+      `gh $(cat <<'X'\npr merge 5\nX\n)`,
+      // heredoc 본문을 실행하는 인터프리터
+      `python3 <<'EOF'\nimport os; os.system("gh pr merge 5")\nEOF`,
+      `node <<'EOF'\nrequire("child_process").execSync("gh pr merge 5")\nEOF`,
+      `cat <<'EOF' | python3\nimport os; os.system("gh pr merge 5")\nEOF`,
+      `source /dev/stdin <<'EOF'\ngh pr merge 5\nEOF`,
+      `python3 -c "$(cat <<'EOF'\nimport os; os.system('gh pr merge 5')\nEOF\n)"`,
+      `node -e "require('child_process').execSync('gh pr merge 5')"`,
+      // 셸 키워드·중괄호·접두 명령 뒤
+      'for n in 280 281; do gh pr merge $n --squash; done',
+      'if true; then gh pr merge 5; fi',
+      '{ gh pr merge 5; }',
+      '! gh pr merge 5',
+      'printf 5 | while read n; do bash -c "gh pr merge $n"; done',
+      'timeout 60 gh pr merge 5',
+      'nice gh pr merge 5',
+      // 주석 안 heredoc 연산자가 다음 줄을 삼키지 않는다
+      'ls # see <<EOF\ngh pr merge 5 --admin',
+      // 해석하지 못하는 -R 묶음
+      'gh pr merge 5 -dR o/r',
+      // 경로로 부른 GraphQL, 붙여 쓴 필드 옵션
+      `gh api /graphql -f query='mutation{mergePullRequest(input:{pullRequestId:"X"}){clientMutationId}}'`,
+      `gh api https://api.github.com/graphql -f query='mutation{mergePullRequest(input:{pullRequestId:"X"}){clientMutationId}}'`,
+      'gh api repos/o/r/merges -fbase=develop -fhead=feature/x',
+      'gh api graphql -Fquery=@m.graphql',
+      // gh와 pr 사이의 플래그, 변수로 넘긴 래퍼 인자
+      'gh --repo o/r pr merge 5',
+      'X="gh pr merge 5"; bash -c "$X"',
+      'echo "gh pr merge 3" |& bash',
+      `awk 'BEGIN{system("gh pr merge 5")}'`,
+    ]) {
+      assert.equal(classifyCommand(cmd).kind, 'deny', cmd)
+    }
+  })
+
+  test('붙여 쓴 -R도 repo로 읽는다', () => {
+    assert.deepEqual(classifyCommand('gh pr merge 5 -Ro/r'), { kind: 'check', selector: '5', repo: 'o/r' })
+    assert.deepEqual(classifyCommand('gh pr merge 5 -R=o/r'), { kind: 'check', selector: '5', repo: 'o/r' })
+    assert.deepEqual(classifyCommand('gh pr merge 5 -tRelease'), { kind: 'check', selector: '5', repo: null })
+  })
+
+  test('병합 언급이 없는 목록 항목의 래퍼·명령은 막지 않는다', () => {
+    for (const cmd of [
+      `mkdir -p tests && cat > tests/g.test.js <<'EOF'\nit('denies gh pr merge 5')\nEOF`,
+      `cd /repo && cat > notes.md <<'EOF'\nrun gh pr merge 5\nEOF`,
+      `cat > notes.md <<'EOF'\ngh pr merge 5\nEOF\nnpm test`,
+      `cat > p.mjs <<'EOF'\nconst G = 'gh pr merge'\nEOF\nnode p.mjs`,
+      'gh pr view 5 --json baseRefName && node --test src/.claude/scripts/hooks/pr-merge-guard.test.js',
+      `sed 's/a/b/' <<'EOF'\ngh pr merge 5\nEOF`,
+    ]) {
+      assert.deepEqual(classifyCommand(cmd), { kind: 'none' }, cmd)
+    }
+  })
+
+  test('주석과 읽기 전용 gh api는 none', () => {
+    for (const cmd of [
+      "git status # don't gh pr merge",
+      'git status # (check) gh pr merge',
+      'gh api repos/o/r/pulls/5/merge',
+      "gh api repos/o/r/issues/5/comments -f body='see /merge docs'",
+      `gh pr create --title t --body "$(cat <<'EOF'\ngh pr merge 는 훅이 막는다 (설명)\nEOF\n)"`,
+    ]) {
+      assert.deepEqual(classifyCommand(cmd), { kind: 'none' }, cmd)
+    }
+  })
 })
 
 describe('isAllowedBase', () => {
@@ -89,9 +213,43 @@ describe('splitShell', () => {
   test('따옴표를 벗기고 세그먼트·토큰으로 나눈다', () => {
     assert.deepEqual(splitShell(`gh pr merge 1 -t 'a b' --body "" && ls`), {
       segments: [['gh', 'pr', 'merge', '1', '-t', 'a b', '--body', ''], ['ls']],
+      items: [0, 2],
       hasSubst: false,
       hasRedir: false,
+      bodies: [],
     })
+  })
+
+  test('파이프로 이은 세그먼트는 같은 목록 항목', () => {
+    assert.deepEqual(splitShell('a | b |& c || d; e').items, [0, 0, 0, 2, 3])
+  })
+
+  test('큰따옴표 안 $(cat <<\'X\' … X) 본문은 치환이 아닌 리터럴 토큰', () => {
+    assert.deepEqual(splitShell(`git commit -m "$(cat <<'EOF'\nmsg (x) it's\nEOF\n)"`), {
+      segments: [['git', 'commit', '-m', "msg (x) it's"]],
+      items: [0],
+      hasSubst: false,
+      hasRedir: false,
+      bodies: [{ text: "msg (x) it's", item: 0 }],
+    })
+  })
+
+  test('따옴표 밖 $(cat <<\'X\' … X)는 치환이다', () => {
+    assert.equal(splitShell(`echo $(cat <<'EOF'\nx\nEOF\n)`).hasSubst, true)
+  })
+
+  test('heredoc 본문은 세그먼트가 아니다', () => {
+    assert.deepEqual(splitShell(`cat <<'EOF' > f\na; b\nEOF\nls`), {
+      segments: [['cat', 'f'], ['ls']],
+      items: [0, 1],
+      hasSubst: false,
+      hasRedir: true,
+      bodies: [{ text: 'a; b\n', item: 0 }],
+    })
+  })
+
+  test('단어 시작의 #부터 줄 끝은 주석', () => {
+    assert.deepEqual(splitShell("ls a#b # it's <<EOF\npwd").segments, [['ls', 'a#b'], ['pwd']])
   })
 })
 
