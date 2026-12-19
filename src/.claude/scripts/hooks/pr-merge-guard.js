@@ -6,38 +6,34 @@
  * develop·main 등 기준 브랜치로 가는 병합은 막는다. 판정은 fail-closed다 — 명령을 해석하지
  * 못하거나 PR base를 조회하지 못하면 거부한다.
  *
- * 규칙:
+ * 규칙 (명령 분리는 `lib/shell-split.js`):
  * - 실행 세그먼트의 `gh api`가 병합 엔드포인트(`pulls/<n>/merge`·`merges`)에 쓰기 요청(GET이 아닌 메서드나
- *   필드 지정)을 보내거나, GraphQL 병합 mutation(`mergePullRequest`·`enablePullRequestAutoMerge`·`mergeBranch`)을
- *   보내거나, GraphQL 질의를 파일·stdin에서 읽으면 거부한다.
- * - 병합을 언급만 하는 명령(echo·grep·주석·커밋 메시지)은 검사하지 않는다. 다만 언급과 함께 명령 치환·서브셸·
- *   래퍼(bash·eval·xargs·env·timeout·인터프리터 등)가 있으면 실행 여부를 알 수 없으므로 거부한다.
- * - heredoc 본문과 큰따옴표 안 `$(cat <<'X' … X)` 본문은 데이터로 읽는다. 본문이 병합을 언급하면 명령의 모든
- *   세그먼트가 데이터를 받기만 하는 명령(cat·git·gh·echo 등)일 때만 통과시킨다.
+ *   필드 지정)을 보내거나, GraphQL 병합 mutation을 보내거나, GraphQL 질의를 파일·stdin에서 읽거나, 해석하지 못하는
+ *   짧은 옵션 묶음과 병합 경로를 함께 쓰면 거부한다.
+ * - 병합 언급은 주석을 뺀 토큰과 본문에서, 목록 항목(`&&`·`;`·줄바꿈으로 나뉜 파이프라인) 단위로 판정한다.
+ *   병합을 언급하는 항목에 명령 치환·서브셸이 있거나, 같은 항목에 래퍼·인터프리터(bash·eval·xargs·env·timeout·
+ *   python 등)가 있으면 실행 여부를 알 수 없으므로 거부한다. 병합 문구를 담은 변수를 래퍼에 넘기거나 명령 단어로
+ *   쓰는 형태도 거부한다.
+ * - heredoc·here-string 본문과 큰따옴표 안 `$(cat <<'X' … X)` 본문은 데이터로 읽는다. 본문이 병합을 언급하면
+ *   그 본문을 받는 목록 항목의 모든 세그먼트가 데이터 명령(cat·git·gh·echo 등)일 때만 통과시킨다.
  * - 실제로 실행되는 `gh pr merge`는 첫 세그먼트의 첫 단어로 오는 단독 명령(연결 연산자·리다이렉션·변수 접두·
  *   셸 키워드·접두 명령 없음)이어야 하고 PR을 명시해야 한다. 단어는 따옴표·백슬래시·경로를 풀어 비교한다.
  * - `gh pr view`로 조회한 base가 `feature/`로 시작할 때만 통과시킨다(통과 시 결정을 내지 않아 기존 권한 흐름을 따른다).
- * - 래퍼·heredoc 검사는 목록 항목(파이프라인) 단위다 — `&&`·`;`·줄바꿈으로 나뉜 다른 항목의 명령은 그 항목이
- *   병합을 언급할 때만 본다.
  * - 한계: `gh` alias, 스크립트 파일 안의 호출, git이 셸을 실행하는 형태(`git rebase -x`·`!` alias),
  *   ANSI-C 따옴표(`$'\x67h'`)로 만든 단어는 보지 못한다.
  */
 
 import { execFileSync } from 'node:child_process'
 import { isEntryPoint, readHookInput } from './lib/hook-io.js'
+import { splitShell } from './lib/shell-split.js'
 
 const ALLOWED_BASE = /^feature\/[A-Za-z0-9._/-]+$/
-// 하이픈 단어(`pr-merge-guard`)는 언급으로 보지 않는다
-const PR_MERGE_MENTION = /\bgh\b(?!-)[\s\S]*\bpr\b(?!-)[\s\S]*\bmerge\b(?!-)/
+// 하이픈 단어(`pr-merge-guard`·`auto-merge`)는 언급으로 보지 않는다
+const PR_MERGE_MENTION = /(?<!-)\bgh\b(?!-)[\s\S]*(?<!-)\bpr\b(?!-)[\s\S]*(?<!-)\bmerge\b(?!-)/
 const API_MENTION = /\bgh\b[\s\S]*\bapi\b/
 const API_MERGE_PATH = /\/merges?(?![A-Za-z0-9_-])/
-const API_MERGE_MUTATION = /\b(?:mergePullRequest|enablePullRequestAutoMerge|mergeBranch)\b/
+const API_MERGE_MUTATION = /\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch)\b/
 const GRAPHQL_ENDPOINT = /(?:^|\/)graphql\/?$/
-// `$(cat <<'X'` 또는 `$(cat <<"X"` — 본문이 리터럴인 치환의 시작
-const LITERAL_CAT_HEREDOC = /\$\(\s*cat\s+<<(-?)\s*(['"])([A-Za-z_][A-Za-z0-9_]*)\2[ \t]*\n/y
-const SUBST_CLOSE = /\s*\)/y
-const DOUBLE_QUOTE_ESCAPABLE = new Set(['$', '`', '"', '\\', '\n'])
-const WORD_END = /[\s;&|<>()]/
 // 다음 토큰을 값으로 받는 `gh pr merge` 옵션
 const OPTIONS_WITH_VALUE = new Set([
   '-R',
@@ -52,6 +48,8 @@ const OPTIONS_WITH_VALUE = new Set([
   '--author-email',
   '--match-head-commit',
 ])
+// 값을 받는 `gh pr merge` 짧은 옵션 글자
+const SHORT_VALUE_OPTIONS = new Set(['R', 't', 'b', 'F', 'A'])
 // 다음 토큰을 값으로 받는 `gh api` 옵션과, 그중 요청 본문을 만드는 옵션
 const API_OPTIONS_WITH_VALUE = new Set([
   '-X',
@@ -73,11 +71,11 @@ const API_OPTIONS_WITH_VALUE = new Set([
   '--cache',
 ])
 const API_BODY_OPTIONS = new Set(['-f', '--raw-field', '-F', '--field', '--input'])
-const SEGMENT_BREAK = new Set([';', '&', '|'])
-const REDIRECT = new Set(['<', '>'])
+// 값을 받는 `gh api` 짧은 옵션 글자
+const API_SHORT_VALUE_OPTIONS = new Set(['X', 'H', 'f', 'F', 'q', 't', 'p'])
 // 명령 단어 앞에 올 수 있는 셸 키워드
 const SHELL_KEYWORDS = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'until', '{', '}', '!', 'time', 'coproc'])
-// 다른 명령이나 코드를 실행하는 래퍼·인터프리터 — 병합 언급과 함께 나오면 해석하지 않고 거부한다
+// 다른 명령이나 코드를 실행하는 래퍼·인터프리터
 const WRAPPERS = new Set([
   'bash',
   'sh',
@@ -91,6 +89,7 @@ const WRAPPERS = new Set([
   'sudo',
   'exec',
   'command',
+  'builtin',
   'nohup',
   'time',
   'timeout',
@@ -110,9 +109,10 @@ const WRAPPERS = new Set([
   'perl',
   'ruby',
   'osascript',
-  'awk',
-  'gawk',
 ])
+// 프로그램 문자열 안의 실행 구문으로만 명령을 실행하는 인터프리터
+const AWK = new Set(['awk', 'gawk'])
+const AWK_EXEC = /\bsystem\s*\(|\|\s*getline|\bprint[^|]*\|/
 // heredoc·리터럴 본문을 데이터로만 받는 명령
 const DATA_SINKS = new Set([
   'cat',
@@ -137,183 +137,7 @@ const DATA_SINKS = new Set([
   'column',
   'base64',
 ])
-// 값을 붙여 쓸 수 있는 `gh pr merge` 짧은 옵션 — 붙은 값 안의 R은 -R이 아니다
-const SHORT_VALUE_OPTIONS = new Set(['t', 'b', 'F', 'A'])
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
-
-/** `start`부터 delimiter 줄까지를 heredoc 본문으로 읽는다. end는 delimiter 줄 다음 위치. */
-function readHeredocBody(command, start, delimiter, stripTabs) {
-  let pos = start
-  while (pos < command.length) {
-    const nl = command.indexOf('\n', pos)
-    const next = nl === -1 ? command.length : nl + 1
-    const line = command.slice(pos, nl === -1 ? command.length : nl)
-    if ((stripTabs ? line.replace(/^\t+/, '') : line) === delimiter) return { body: command.slice(start, pos), end: next }
-    pos = next
-  }
-  return { body: command.slice(start), end: command.length }
-}
-
-/** `i`(`$` 위치)에서 `$(cat <<'X' … X)`가 시작하면 본문과 `)` 다음 위치를, 아니면 null. */
-function matchLiteralCatHeredoc(command, i) {
-  LITERAL_CAT_HEREDOC.lastIndex = i
-  const m = LITERAL_CAT_HEREDOC.exec(command)
-  if (m === null) return null
-  const { body, end } = readHeredocBody(command, LITERAL_CAT_HEREDOC.lastIndex, m[3], m[1] === '-')
-  SUBST_CLOSE.lastIndex = end
-  if (!SUBST_CLOSE.test(command)) return null
-  return { body: body.replace(/\n+$/, ''), end: SUBST_CLOSE.lastIndex }
-}
-
-/** `i`(`<<` 위치)의 heredoc 연산자를 읽는다. delimiter가 없거나 따옴표가 닫히지 않으면 null. */
-function readHeredocOperator(command, i) {
-  let pos = i + 2
-  const stripTabs = command[pos] === '-'
-  if (stripTabs) pos += 1
-  while (command[pos] === ' ' || command[pos] === '\t') pos += 1
-  let delimiter = ''
-  let quoted = false
-  let q = null
-  for (; pos < command.length; pos += 1) {
-    const ch = command[pos]
-    if (q) {
-      if (ch === q) q = null
-      else delimiter += ch
-    } else if (ch === "'" || ch === '"') {
-      q = ch
-      quoted = true
-    } else if (ch === '\\') {
-      quoted = true
-    } else if (WORD_END.test(ch)) {
-      break
-    } else {
-      delimiter += ch
-    }
-  }
-  if (q || delimiter === '') return null
-  return { delimiter, quoted, stripTabs, end: pos }
-}
-
-/**
- * 단순 셸 분리. 따옴표 밖의 `;`·`&`·`|`·줄바꿈으로 세그먼트를 나누고 각 세그먼트를 토큰 배열로 돌려준다.
- * 따옴표를 벗기고 백슬래시 이스케이프를 풀며, 단어 시작의 `#`부터 줄 끝은 주석으로 버린다.
- * items[s]는 세그먼트 s가 속한 목록 항목 번호다 — 파이프(`|`·`|&`)로 이은 세그먼트는 같은 번호, `;`·`&`·`&&`·`||`·
- * 줄바꿈으로 나뉘면 다른 번호.
- * heredoc 본문과 큰따옴표 안 `$(cat <<'X' … X)` 본문은 세그먼트로 보지 않고 bodies에 `{ text, item }`(item은 본문을
- * 받는 목록 항목)으로 모은다(후자는 토큰에도 넣는다).
- * 따옴표 없는 delimiter 본문에 치환이 있거나, 그 밖의 명령 치환(`$(`·백틱)·서브셸 괄호가 있으면 hasSubst,
- * 리다이렉션이 있으면 hasRedir를 켠다. 닫히지 않은 따옴표나 delimiter 없는 heredoc이면 null.
- */
-export function splitShell(command) {
-  const segments = []
-  const items = []
-  let item = 0
-  let bodies = []
-  let tokens = []
-  let current = ''
-  let quote = null
-  let inToken = false
-  let hasSubst = false
-  let hasRedir = false
-  let heredocs = []
-  const endToken = () => {
-    if (inToken) tokens.push(current)
-    current = ''
-    inToken = false
-  }
-  const endSegment = () => {
-    endToken()
-    if (tokens.length > 0) {
-      segments.push(tokens)
-      items.push(item)
-    }
-    tokens = []
-  }
-  const endItem = () => {
-    endSegment()
-    item += 1
-  }
-  const consumeHeredocs = (start) => {
-    let pos = start
-    for (const op of heredocs) {
-      const { body, end } = readHeredocBody(command, pos, op.delimiter, op.stripTabs)
-      if (!op.quoted && /`|\$\(/.test(body)) hasSubst = true
-      bodies = [...bodies, { text: body, item: op.item }]
-      pos = end
-    }
-    heredocs = []
-    return pos
-  }
-  for (let i = 0; i < command.length; i += 1) {
-    const ch = command[i]
-    const next = command[i + 1]
-    if (quote === '"' && ch === '$' && next === '(') {
-      const literal = matchLiteralCatHeredoc(command, i)
-      if (literal) {
-        current += literal.body
-        bodies = [...bodies, { text: literal.body, item }]
-        i = literal.end - 1
-        continue
-      }
-    }
-    const opensSubst = ch === '`' || (ch === '$' && next === '(')
-    if (quote === "'") {
-      if (ch === "'") quote = null
-      else current += ch
-    } else if (quote === '"') {
-      if (ch === '"') quote = null
-      else if (ch === '\\' && DOUBLE_QUOTE_ESCAPABLE.has(next)) {
-        if (next !== '\n') current += next
-        i += 1
-      } else {
-        if (opensSubst) hasSubst = true
-        current += ch
-      }
-    } else if (ch === '\\') {
-      if (next !== undefined && next !== '\n') {
-        current += next
-        inToken = true
-      }
-      i += 1
-    } else if (ch === '#' && !inToken) {
-      const nl = command.indexOf('\n', i)
-      i = (nl === -1 ? command.length : nl) - 1
-    } else if (ch === '"' || ch === "'") {
-      quote = ch
-      inToken = true
-    } else if (opensSubst || ch === '(' || ch === ')') {
-      hasSubst = true
-      endToken()
-    } else if (ch === '\n') {
-      endItem()
-      if (heredocs.length > 0) i = consumeHeredocs(i + 1) - 1
-    } else if (ch === '|' && next !== '|' && command[i - 1] !== '|') {
-      // 파이프: 같은 목록 항목
-      endSegment()
-      if (next === '&') i += 1
-    } else if (SEGMENT_BREAK.has(ch)) {
-      endItem()
-    } else if (ch === '<' && next === '<' && command[i + 2] !== '<' && command[i - 1] !== '<') {
-      hasRedir = true
-      endToken()
-      const op = readHeredocOperator(command, i)
-      if (op === null) return null
-      heredocs = [...heredocs, { ...op, item }]
-      i = op.end - 1
-    } else if (REDIRECT.has(ch)) {
-      hasRedir = true
-      endToken()
-    } else if (/\s/.test(ch)) {
-      endToken()
-    } else {
-      current += ch
-      inToken = true
-    }
-  }
-  if (quote) return null
-  endSegment()
-  return { segments, items, hasSubst, hasRedir, bodies }
-}
 
 /** 세그먼트 토큰에서 앞쪽 변수 대입과 셸 키워드를 건너뛴 명령 단어 위치. */
 function commandIndex(tokens) {
@@ -336,12 +160,23 @@ function prMergeIndex(tokens) {
   return tokens.findIndex((token, k) => basename(token) === 'gh' && tokens[k + 1] === 'pr' && tokens[k + 2] === 'merge')
 }
 
+/** 따옴표·백슬래시·줄 이음을 지운 텍스트. */
+function normalize(text) {
+  return text.replace(/\\\n|[\\'"]/g, '')
+}
+
 function mentionsMerge(text) {
-  const normalized = text.replace(/[\\'"]/g, '')
+  const normalized = normalize(text)
   return (
     PR_MERGE_MENTION.test(normalized) ||
     (API_MENTION.test(normalized) && (API_MERGE_PATH.test(normalized) || API_MERGE_MUTATION.test(normalized)))
   )
+}
+
+/** 짧은 옵션 묶음(`-sb`)에서 첫 글자가 아닌 자리에 값 옵션 글자가 있는지. 첫 글자가 값 옵션이면 붙은 값이다. */
+function hasHiddenValueOption(token, valueLetters) {
+  if (!/^-[^-]./.test(token) || valueLetters.has(token[1])) return false
+  return [...token.slice(2)].some((letter) => valueLetters.has(letter))
 }
 
 /** `gh api` 인자에서 엔드포인트·메서드·요청 본문 옵션 값을 뽑는다. */
@@ -350,6 +185,7 @@ function parseApiArgs(args) {
   let method = null
   let bodyValues = []
   let hasBody = false
+  let opaque = false
   for (let k = 0; k < args.length; k += 1) {
     const token = args[k]
     const eq = token.startsWith('--') ? token.indexOf('=') : -1
@@ -367,10 +203,16 @@ function parseApiArgs(args) {
       hasBody = true
       bodyValues = [...bodyValues, token.slice(2)]
     }
+    if (hasHiddenValueOption(token, API_SHORT_VALUE_OPTIONS)) opaque = true
     if (eq === -1 && API_OPTIONS_WITH_VALUE.has(token)) k += 1
     else if (!token.startsWith('-') && endpoint === null) endpoint = token
   }
-  return { endpoint, method, hasBody, bodyValues }
+  return { endpoint, method, hasBody, bodyValues, opaque }
+}
+
+function apiArgs(tokens) {
+  const i = commandIndex(tokens)
+  return commandWord(tokens) === 'gh' && tokens[i + 1] === 'api' ? tokens.slice(i + 2) : null
 }
 
 function isGraphqlEndpoint(endpoint) {
@@ -378,14 +220,18 @@ function isGraphqlEndpoint(endpoint) {
 }
 
 function isApiGraphqlInvocation(tokens) {
-  const i = commandIndex(tokens)
-  return commandWord(tokens) === 'gh' && tokens[i + 1] === 'api' && isGraphqlEndpoint(parseApiArgs(tokens.slice(i + 2)).endpoint)
+  const args = apiArgs(tokens)
+  return args !== null && isGraphqlEndpoint(parseApiArgs(args).endpoint)
 }
 
 function isApiMergeInvocation(tokens) {
-  const i = commandIndex(tokens)
-  if (commandWord(tokens) !== 'gh' || tokens[i + 1] !== 'api') return false
-  const { endpoint, method, hasBody, bodyValues } = parseApiArgs(tokens.slice(i + 2))
+  const args = apiArgs(tokens)
+  if (args === null) return false
+  const { endpoint, method, hasBody, bodyValues, opaque } = parseApiArgs(args)
+  if (opaque) {
+    // 옵션 묶음을 해석하지 못하면 인자 어디든 병합 경로·GraphQL이 있을 때 거부한다
+    return args.some((t) => API_MERGE_PATH.test(t) || GRAPHQL_ENDPOINT.test(t) || API_MERGE_MUTATION.test(t))
+  }
   if (isGraphqlEndpoint(endpoint)) {
     return bodyValues.some((value) => API_MERGE_MUTATION.test(value) || /^(?:[^=]*=)?@/.test(value))
   }
@@ -400,22 +246,35 @@ function hasFlagsBeforePrMerge(tokens) {
   return tokens.some((token, k) => k > i + 1 && token === 'pr' && tokens[k + 1] === 'merge')
 }
 
-/**
- * 목록 항목 단위로 래퍼·heredoc 검사를 한다. 거부 사유 또는 null.
- * - 래퍼·인터프리터 세그먼트는 같은 항목(파이프라인 포함)이 병합을 언급하거나, 변수(`$`)를 인자로 받으면 거부한다.
- * - 병합을 언급하는 본문을 받는 항목은 모든 세그먼트가 데이터 명령이어야 한다.
- */
-function checkListItems(segments, items, bodies) {
-  const itemMentions = (item) => {
-    const words = segments.filter((_, s) => items[s] === item).map((tokens) => tokens.join(' '))
-    const texts = bodies.filter((body) => body.item === item).map((body) => body.text)
-    return mentionsMerge([...words, ...texts].join('\n'))
+function deny(reason) {
+  return { kind: 'deny', reason }
+}
+
+/** 목록 항목마다 병합 언급 여부. */
+function mentionedItems({ segments, items, bodies }) {
+  const texts = new Map()
+  const add = (item, text) => texts.set(item, [...(texts.get(item) ?? []), text])
+  segments.forEach((tokens, s) => add(items[s], tokens.join(' ')))
+  bodies.forEach((body) => add(body.item, body.text))
+  return new Set([...texts].filter(([, list]) => mentionsMerge(list.join('\n'))).map(([item]) => item))
+}
+
+/** 병합 언급과 함께 쓴 치환·래퍼·변수·heredoc 형태를 검사한다. 거부 사유 또는 null. */
+function checkIndirection(parsed, mentioned) {
+  const { segments, items, expands, bodies, substItems } = parsed
+  if (substItems.some((item) => mentioned.has(item))) {
+    return 'A command that mentions a PR merge may not use command substitution or subshells.'
   }
-  const wrapperHit = segments.some(
-    (tokens, s) => WRAPPERS.has(commandWord(tokens)) && (itemMentions(items[s]) || tokens.some((t) => t.includes('$'))),
-  )
+  // 병합 문구를 변수에 담아 다른 항목에서 쓰는 형태(`X="…"; bash -c "$X"`, `$X`)
+  const variableMention = segments.some((tokens) => tokens.some((t) => ASSIGNMENT.test(t) && mentionsMerge(t)))
+  const wrapperHit = segments.some((tokens, s) => {
+    const word = commandWord(tokens)
+    if (AWK.has(word)) return mentioned.has(items[s]) && AWK_EXEC.test(tokens.join(' '))
+    if (word.startsWith('$')) return variableMention || mentioned.has(items[s])
+    return WRAPPERS.has(word) && (mentioned.has(items[s]) || (expands[s] && variableMention))
+  })
   if (wrapperHit) {
-    return 'A PR merge may not run through a wrapper or interpreter (bash, eval, xargs, env, timeout, python, ...).'
+    return 'A PR merge may not run through a wrapper, interpreter or variable (bash, eval, xargs, env, timeout, python, $CMD, ...).'
   }
   const sinkMiss = bodies.some(
     (body) =>
@@ -423,10 +282,6 @@ function checkListItems(segments, items, bodies) {
       segments.some((tokens, s) => items[s] === body.item && !DATA_SINKS.has(commandWord(tokens))),
   )
   return sinkMiss ? 'A heredoc that mentions a PR merge may only feed data commands (cat, git, gh, echo, ...).' : null
-}
-
-function deny(reason) {
-  return { kind: 'deny', reason }
 }
 
 /** 단독 `gh pr merge` 토큰에서 PR과 repo를 뽑는다. */
@@ -449,9 +304,9 @@ function parsePrMergeArgs(tokens) {
       repo = token.slice(2).replace(/^=/, '')
       continue
     }
-    // 불리언 플래그 묶음 안의 R(`-dR o/r`)은 repo 위치를 알 수 없다. `-tRelease`처럼 값 옵션에 붙은 값은 건너뛴다
-    if (/^-[^-]/.test(token) && !SHORT_VALUE_OPTIONS.has(token[1]) && token.includes('R')) {
-      return deny('Write `-R <owner/repo>` as a separate option.')
+    // `-st 17`처럼 묶음 뒤쪽의 값 옵션은 다음 토큰을 값으로 먹으므로 PR 인자 위치를 알 수 없다
+    if (hasHiddenValueOption(token, SHORT_VALUE_OPTIONS)) {
+      return deny('Write value options (-R, -t, -b, -F, -A) separately from flag groups.')
     }
     if (token.startsWith('-')) continue
     if (selector !== null) return deny('`gh pr merge` takes a single PR argument.')
@@ -469,27 +324,25 @@ function parsePrMergeArgs(tokens) {
  */
 export function classifyCommand(command) {
   if (typeof command !== 'string' || command === '') return { kind: 'none' }
-  // 따옴표·백슬래시로 단어를 쪼개 언급 검사를 피하지 못하게 한다
-  const normalized = command.replace(/[\\'"]/g, '')
-  const mergeMention = mentionsMerge(command)
-  if (!mergeMention && !API_MENTION.test(normalized)) return { kind: 'none' }
+  const normalized = normalize(command)
+  const rawMention = mentionsMerge(command)
+  if (!rawMention && !API_MENTION.test(normalized)) return { kind: 'none' }
   const parsed = splitShell(command)
-  if (parsed === null) return mergeMention ? deny('Could not parse a command that mentions a PR merge.') : { kind: 'none' }
-  const { segments, items, hasSubst, hasRedir, bodies } = parsed
+  if (parsed === null) return rawMention ? deny('Could not parse a command that mentions a PR merge.') : { kind: 'none' }
+  const { segments, hasRedir } = parsed
   // 변수 등으로 넘긴 GraphQL 질의는 값을 볼 수 없으므로, 명령 어딘가에 병합 mutation 이름이 있으면 거부한다
   const graphqlWithMutation = API_MERGE_MUTATION.test(normalized) && segments.some(isApiGraphqlInvocation)
   if (graphqlWithMutation || segments.some(isApiMergeInvocation)) {
     return deny('gh api merge endpoints and mutations are not allowed; use `gh pr merge <PR>`.')
   }
-  if (!mergeMention) return { kind: 'none' }
-  if (hasSubst) return deny('A command that mentions a PR merge may not use command substitution or subshells.')
-  const reason = checkListItems(segments, items, bodies)
+  const mentioned = mentionedItems(parsed)
+  if (mentioned.size === 0) return { kind: 'none' }
+  const reason = checkIndirection(parsed, mentioned)
   if (reason !== null) return deny(reason)
   if (segments.some(hasFlagsBeforePrMerge)) {
     return deny('Put `gh pr merge` options after the subcommand: `gh pr merge <PR> [flags]`.')
   }
-  const invocations = segments.filter((tokens) => prMergeIndex(tokens) !== -1)
-  if (invocations.length === 0) return { kind: 'none' }
+  if (!segments.some((tokens) => prMergeIndex(tokens) !== -1)) return { kind: 'none' }
   if (segments.length > 1 || hasRedir || prMergeIndex(segments[0]) !== 0) {
     return deny(
       '`gh pr merge` must run as a standalone command (no chaining, loops, redirection, prefixes or variable assignments).',

@@ -124,7 +124,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 | JS/TS 파일(`.ts`·`.tsx`·`.js`·`.jsx`·`.mjs`·`.cjs`) 편집 후 (`Edit\|Write`) | PostToolUse | Prettier 포맷 (Prettier 설정 파일과 로컬 `node_modules/prettier`가 있을 때만) |
 | 모든 도구 사용 후 | PostToolUse (async) | 세션 로그 기록 (sessions/<date>.jsonl) |
 | `git push` 전 (Bash) | PreToolUse | 체크리스트를 사용자에게만 표시 (모델 컨텍스트에는 넣지 않음) |
-| `gh pr merge` 전 (Bash) | PreToolUse | PR base가 `feature/*`(토픽 브랜치)일 때만 통과. develop·main 병합, 연결·루프·키워드·접두 명령·치환·래퍼·인터프리터 형태, `gh api` 병합 엔드포인트(`pulls/<n>/merge`·`merges`) 쓰기 요청과 GraphQL 병합 mutation(파일·stdin 질의 포함), base 조회 실패는 거부(fail-closed). 명령 단어는 따옴표·백슬래시·경로를 풀어 비교한다. 주석, heredoc 본문, 큰따옴표 안 `$(cat <<'X' … X)` 본문 속 언급은 데이터로 본다 — 본문이 병합을 언급하면 모든 세그먼트가 cat·git·gh·echo 같은 데이터 명령일 때만 통과. 병렬 Story PR을 토픽 브랜치에 병합하는 용도 |
+| `gh pr merge` 전 (Bash) | PreToolUse | PR base가 `feature/*`(토픽 브랜치)일 때만 통과. develop·main 병합, 연결·루프·키워드·접두 명령·치환·래퍼·인터프리터 형태, `gh api` 병합 엔드포인트(`pulls/<n>/merge`·`merges`) 쓰기 요청과 GraphQL 병합 mutation(파일·stdin 질의 포함), base 조회 실패는 거부(fail-closed). 명령 단어는 따옴표·백슬래시·경로를 풀어 비교하고, 리다이렉션의 fd 번호·대상 단어는 명령에서 뺀다. 언급은 주석을 뺀 목록 항목(`&&`·`;`·줄바꿈으로 나뉜 파이프라인) 단위로 본다 — 병합을 언급한 항목에 치환·래퍼가 있을 때만 거부한다. heredoc·here-string 본문, 큰따옴표 안 `$(cat <<'X' … X)` 본문 속 언급은 데이터로 보되, 그 본문을 받는 항목의 모든 세그먼트가 cat·git·gh·echo 같은 데이터 명령일 때만 통과. 병렬 Story PR을 토픽 브랜치에 병합하는 용도 |
 | 턴 종료 | Stop | console.log 감사. 위반 목록이 바뀔 때만 모델에 알림 |
 
 훅은 `.claude/settings.json`에만 정의하고 command에 인자를 넘기지 않는다. SessionStart를 뺀 훅 스크립트는 이벤트 정보를 stdin JSON으로 받는다.

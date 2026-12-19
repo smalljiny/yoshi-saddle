@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { classifyCommand, isAllowedBase, splitShell } from './pr-merge-guard.js'
+import { classifyCommand, isAllowedBase } from './pr-merge-guard.js'
+import { splitShell } from './lib/shell-split.js'
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), 'pr-merge-guard.js')
 
@@ -196,6 +197,58 @@ describe('classifyCommand', () => {
       assert.deepEqual(classifyCommand(cmd), { kind: 'none' }, cmd)
     }
   })
+
+  const MUTATION = (name) => `mutation{${name}(input:{pullRequestId:"X"}){clientMutationId}}`
+
+  test('리다이렉션·줄바꿈 파이프·옵션 묶음 뒤의 병합은 deny', () => {
+    for (const cmd of [
+      'gh api 2>&1 -X PUT repos/o/r/pulls/5/merge',
+      'gh 2>&1 pr merge 5',
+      'gh pr 2>&1 merge 5',
+      'echo "gh pr merge 5" 2>&1 | bash',
+      'bash 2>&1 -c "gh pr merge 5"',
+      `python3 2>&1 -c "import os; os.system('gh pr merge 5')"`,
+      'gh api >/dev/null -X PUT repos/o/r/pulls/5/merge',
+      'gh api 2>/dev/null -X PUT repos/o/r/pulls/5/merge',
+      `gh api >/tmp/out graphql -f query='${MUTATION('mergePullRequest')}'`,
+      '>/tmp/out gh api -X PUT repos/o/r/pulls/5/merge',
+      '</dev/null bash -c "gh pr merge 5"',
+      'echo "gh pr merge 5" |\nbash',
+      'echo "gh pr merge 5" |&\nbash',
+      `cat <<'EOF' |\ngh pr merge 5\nEOF\nbash`,
+      'bash <<< "gh pr merge 5"',
+      'gh pr merge -st 17',
+      'gh pr merge -dt 17',
+      'gh pr merge -sb 17',
+      'gh api -iX PUT repos/o/r/pulls/5/merge',
+      'gh api -if base=develop -if head=feature/x repos/o/r/merges',
+      'gh api -iF query=@merge.graphql graphql',
+      'builtin eval "gh pr merge 5"',
+      `gh api graphql -f query='${MUTATION('enqueuePullRequest')}'`,
+      'X="gh pr merge 5"; $X',
+    ]) {
+      assert.equal(classifyCommand(cmd).kind, 'deny', cmd)
+    }
+  })
+
+  test('줄 이음으로 쪼갠 단어도 check', () => {
+    assert.deepEqual(classifyCommand('g\\\nh pr merge 5'), { kind: 'check', selector: '5', repo: null })
+  })
+
+  test('병합 언급이 없는 항목의 치환·awk 필터·리다이렉션은 none', () => {
+    for (const cmd of [
+      `cat 2>&1 <<'EOF'\ngh pr merge 5 is blocked\nEOF`,
+      '# check gh pr merge guard\necho "branch: $(git branch --show-current)"',
+      'git commit -m "fix: gh pr merge guard" && echo "sha: $(git rev-parse --short HEAD)"',
+      'gh api repos/o/r/pulls/5/merge && echo "checked at $(date)"',
+      'gh pr view 131 && echo "auto-merge check $(date)"',
+      `git log --grep "gh pr merge" --oneline | awk '{print $1}'`,
+      `echo "gh pr merge" > note.md && ps aux | awk '{print $2}'`,
+      `cat > note.md <<'EOF'\ngh pr merge 5\nEOF\nnode "$FILE"`,
+    ]) {
+      assert.deepEqual(classifyCommand(cmd), { kind: 'none' }, cmd)
+    }
+  })
 })
 
 describe('isAllowedBase', () => {
@@ -214,38 +267,54 @@ describe('splitShell', () => {
     assert.deepEqual(splitShell(`gh pr merge 1 -t 'a b' --body "" && ls`), {
       segments: [['gh', 'pr', 'merge', '1', '-t', 'a b', '--body', ''], ['ls']],
       items: [0, 2],
-      hasSubst: false,
-      hasRedir: false,
+      expands: [false, false],
       bodies: [],
+      substItems: [],
+      hasRedir: false,
     })
   })
 
-  test('파이프로 이은 세그먼트는 같은 목록 항목', () => {
+  test('파이프로 이은 세그먼트는 같은 목록 항목 (줄바꿈이 이어져도)', () => {
     assert.deepEqual(splitShell('a | b |& c || d; e').items, [0, 0, 0, 2, 3])
+    assert.deepEqual(splitShell('a |\n  b |&\nc\nd').items, [0, 0, 0, 1])
+  })
+
+  test('리다이렉션의 fd 번호와 대상 단어는 토큰이 아니다', () => {
+    const r = splitShell('gh api 2>&1 -X PUT x >/dev/null 2> e.log &>> all <in cmd')
+    assert.deepEqual(r.segments, [['gh', 'api', '-X', 'PUT', 'x', 'cmd']])
+    assert.equal(r.hasRedir, true)
+    assert.deepEqual(splitShell('a 2>&1 && b').items, [0, 2])
+  })
+
+  test('here-string 단어는 본문이다', () => {
+    assert.deepEqual(splitShell('bash <<< "x y"').bodies, [{ text: 'x y', item: 0 }])
+  })
+
+  test('작은따옴표 밖 변수 확장을 기록한다', () => {
+    assert.deepEqual(splitShell(`awk '{print $1}' | node "$F"`).expands, [false, true])
   })
 
   test('큰따옴표 안 $(cat <<\'X\' … X) 본문은 치환이 아닌 리터럴 토큰', () => {
-    assert.deepEqual(splitShell(`git commit -m "$(cat <<'EOF'\nmsg (x) it's\nEOF\n)"`), {
-      segments: [['git', 'commit', '-m', "msg (x) it's"]],
-      items: [0],
-      hasSubst: false,
-      hasRedir: false,
-      bodies: [{ text: "msg (x) it's", item: 0 }],
-    })
+    const r = splitShell(`git commit -m "$(cat <<'EOF'\nmsg (x) it's\nEOF\n)"`)
+    assert.deepEqual(r.segments, [['git', 'commit', '-m', "msg (x) it's"]])
+    assert.deepEqual(r.substItems, [])
+    assert.deepEqual(r.bodies, [{ text: "msg (x) it's", item: 0 }])
   })
 
   test('따옴표 밖 $(cat <<\'X\' … X)는 치환이다', () => {
-    assert.equal(splitShell(`echo $(cat <<'EOF'\nx\nEOF\n)`).hasSubst, true)
+    assert.deepEqual(splitShell(`echo $(cat <<'EOF'\nx\nEOF\n)`).substItems, [0])
+  })
+
+  test('치환·서브셸 안의 구분자는 바깥 목록 항목을 끊지 않는다', () => {
+    assert.deepEqual(splitShell('x=$(\na; b\n) && c').items, [0, 0, 0, 2])
+    assert.deepEqual(splitShell('(a\nb); c').items, [0, 0, 1])
   })
 
   test('heredoc 본문은 세그먼트가 아니다', () => {
-    assert.deepEqual(splitShell(`cat <<'EOF' > f\na; b\nEOF\nls`), {
-      segments: [['cat', 'f'], ['ls']],
-      items: [0, 1],
-      hasSubst: false,
-      hasRedir: true,
-      bodies: [{ text: 'a; b\n', item: 0 }],
-    })
+    const r = splitShell(`cat <<'EOF' > f\na; b\nEOF\nls`)
+    assert.deepEqual(r.segments, [['cat'], ['ls']])
+    assert.deepEqual(r.items, [0, 1])
+    assert.deepEqual(r.bodies, [{ text: 'a; b\n', item: 0 }])
   })
 
   test('단어 시작의 #부터 줄 끝은 주석', () => {
