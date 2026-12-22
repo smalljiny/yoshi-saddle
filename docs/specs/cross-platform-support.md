@@ -9,9 +9,11 @@
 | 플랫폼 | 지원 수준 | 검증 |
 |--------|-----------|------|
 | macOS | 전체 지원 (기준 플랫폼) | 머지 게이트에서 사용자가 실행 |
-| Windows 11 + Git Bash + Node | deploy·훅·상태줄·경로 검증 지원. worktree 기능 미지원 | 구현 중 실행 로그 |
+| Windows 11 + Git Bash + Node | 동결. 기존 deploy·훅·상태줄·경로 검증 대응 유지. worktree 기능 미지원 | 구현 중 실행 로그 |
 | Linux | 동작 차이 없음으로 간주 | 미검증 |
 | WSL | 범위 밖 | — |
+
+**Windows 동결**: 지금 있는 대응 코드와 테스트는 깨뜨리지 않고 유지한다. Windows 동작을 새 기능의 필수 조건으로 삼지 않으며, 새 기능이 Windows에서 동작하지 않아도 결함으로 보지 않는다. 기존 대응을 바꾸는 변경은 아래 검증 명령으로 회귀를 확인한다.
 
 ## 구조 / 스키마
 
@@ -70,4 +72,4 @@
 - **`undeploy-harness.sh`**: manifest helper를 아직 루트 `.harness/`에서 읽어 clone 직후에는 실패한다 (별도 작업).
 - **cp 대체 경로와 rsync의 차이**: 대상에 파일↔디렉토리 타입 충돌이나 디렉토리 symlink가 있으면 동작이 다르다. dry-run 출력은 전체 복사 목록이다. 상세는 [`infrastructure/deploy-manifest.md`](infrastructure/deploy-manifest.md#제약사항).
 - **줄바꿈 정책**: `*.sh`만 `eol=lf`로 고정한다. 다른 확장자는 `core.autocrlf` 설정을 따른다.
-- **Python 전환·CI·WSL**: 범위 밖.
+- **CI·WSL**: 범위 밖.

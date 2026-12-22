@@ -1,5 +1,5 @@
 ---
-version: 30
+version: 31
 ---
 
 # 하네스 가이드
@@ -62,6 +62,10 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 | `.harness/contracts/` | Claude↔Codex 교환 문서 형식 명세 (spec-review, plan-review, implementation-plan). |
 | `.harness/templates/` | 재사용 가능한 템플릿 (예: `/flow-pr`용 `pr-body.md`). |
 | `.harness/scripts/` | CLI 스크립트 (`dev-context.js` — 토픽 라이프사이클 상태 관리자, `lang.js` — 대화·문서·커밋 언어 결정: `node .harness/scripts/lang.js resolve --kind=conversation\|docs\|commit` → `ko`/`en` 한 줄). |
+
+## 플랫폼 지원 범위
+
+기준 플랫폼은 macOS다. 새 기능은 macOS에서 동작하면 된다. Windows(Windows 11 + Git Bash + Node) 지원은 동결한다. 지금 있는 배포·훅·상태줄·경로 검증의 Windows 대응 코드와 테스트는 깨뜨리지 않고 유지하되, Windows 동작을 새 기능의 필수 조건으로 삼지 않는다. worktree 기능은 Windows를 지원하지 않는다. Linux는 검증하지 않았고 WSL은 지원 범위 밖이다.
 
 ## 개발 워크플로우
 
