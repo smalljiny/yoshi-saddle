@@ -48,31 +48,31 @@
 
 ## Story List
 
-### [ ] Story 1: 환경 정의와 `setup.sh`
+### [x] Story 1: 환경 정의와 `setup.sh`
 - **Type**: infra
 - **Goal**: 하네스 환경을 설치하고 복구하는 명령과 그 입력이 되는 정의 파일을 만든다.
 - **Tasks**:
-  - [ ] T1.1 — 가짜 uv를 제공하는 시험 도우미를 작성한다
+  - [x] T1.1 — 가짜 uv를 제공하는 시험 도우미를 작성한다
     - `scripts/harness-runtime-fixture.sh`. 이름이 `.test.sh`로 끝나지 않으며 다른 시험이 source한다.
     - 가짜 `uv`는 받은 인자, 환경 변수, 작업 폴더의 정의 파일을 기록하고 `.venv/pyvenv.cfg`와 `.venv/bin/python`을 만든다. 기존 `.venv`의 다른 파일은 남긴다. 실패, 대기, 중단을 지정할 수 있다.
     - 가짜 Python은 시험 실행에 답하고, 그 밖에는 넘겨받은 스크립트를 실행한다. 시작 실패와 다른 `sys.prefix`를 지정할 수 있다.
-  - [ ] T1.2 — setup.sh의 실패하는 시험을 작성한다
+  - [x] T1.2 — setup.sh의 실패하는 시험을 작성한다
     - `scripts/harness-runtime-setup.test.sh`. 범위는 아래 완료 기준과 같다.
-  - [ ] T1.3 — 환경 정의 파일과 체크섬, .gitignore를 추가한다
+  - [x] T1.3 — 환경 정의 파일과 체크섬, .gitignore를 추가한다
     - `src/.harness/runtime/`의 `pyproject.toml`, `uv.lock`, `.python-version`, `definition.sha256`, `.gitignore`. 내용은 스펙 3.1을 따른다. `uv.lock`은 `uv lock`으로 만든다.
     - `.gitignore`의 패턴은 끝에 `/`를 붙이지 않은 `.venv`로 한다. `/`가 있으면 링크를 가리지 못한다.
-  - [ ] T1.4 — 준비 상태 판정과 시험 실행 함수를 setup.sh에 작성한다
+  - [x] T1.4 — 준비 상태 판정과 시험 실행 함수를 setup.sh에 작성한다
     - 스펙 3.2. 인터프리터는 `sys.prefix`를 출력하기만 하고 비교는 셸이 한다.
     - 이어 붙일 파일 중 하나라도 읽지 못하면 준비 안 됨으로 처리한다.
-  - [ ] T1.5 — 잠금 안에서 도는 설치 과정을 구현한다
+  - [x] T1.5 — 잠금 안에서 도는 설치 과정을 구현한다
     - 스펙 3.3의 설치 과정 1–5, 잠금, uv 설정의 범위, uv 없음, Windows.
     - 자신의 위치는 링크를 풀지 않은 경로로 먼저 구해 `.harness`와 `.harness/runtime`이 링크인지 검사하고, 그 뒤에 실제 경로를 구한다.
     - 잠금은 폴더 자체에 걸고 폴더를 지우거나 잠금 파일을 만들지 않는 `lockf` 옵션을 쓴다. 잠금을 기다린 뒤 `setup.sh`가 사라진 경우도 0이 아닌 코드로 끝난다.
     - 실패할 때 stderr의 마지막 줄은 원인을 한 줄로 적는다. Story 7·8의 경고가 이 줄을 쓴다.
-  - [ ] T1.6 — 실제 uv로 정의 파일을 검사하는 시험을 작성한다
+  - [x] T1.6 — 실제 uv로 정의 파일을 검사하는 시험을 작성한다
     - `scripts/harness-runtime-uv.test.sh`. `uv lock --check`와 `shasum -a 256 -c definition.sha256`. uv가 없으면 uv가 필요한 검사만 `SKIP`으로 출력한다.
 - **Completion Criteria**:
-  - [ ] `bash scripts/harness-runtime-setup.test.sh`가 exit 0이며 다음을 포함한다.
+  - [x] `bash scripts/harness-runtime-setup.test.sh`가 exit 0이며 다음을 포함한다.
     - 스펙 3.5 상태 표의 `setup.sh` 열, 세 경로(`.harness`, `.harness/runtime`, `.venv`)의 링크 거부와 링크 대상 불변
     - 다른 작업 폴더에서 실행, 공백과 작은따옴표가 든 경로
     - 설치 실패와 시험 실행 실패에서 `.venv`를 지우고 한 번만 다시 시도, 성공·실패 뒤 사본 폴더가 남지 않음
@@ -81,9 +81,10 @@
     - 스펙 3.3이 남기기로 한 환경 변수만 `uv`에 전달됨
     - 겹친 두 설치의 순서, 잠금 시간 초과, `lockf`가 없을 때 macOS와 Linux의 동작
     - uv 없음과 Windows에서 0이 아닌 코드와 안내
-  - [ ] uv가 설치된 환경에서 `bash scripts/harness-runtime-uv.test.sh`가 exit 0이고 출력에 `SKIP`이 없다.
-  - [ ] `bash -n src/.harness/runtime/setup.sh`가 exit 0이다.
-  - [ ] 실패한 모든 시험에서 stderr의 마지막 줄이 원인을 적은 한 줄이다(설치 시험이 확인).
+  - [x] uv가 설치된 환경에서 `bash scripts/harness-runtime-uv.test.sh`가 exit 0이고 출력에 `SKIP`이 없다.
+  - [x] `bash -n src/.harness/runtime/setup.sh`가 exit 0이다.
+  - [x] 실패한 모든 시험에서 stderr의 마지막 줄이 원인을 적은 한 줄이다(설치 시험이 확인).
+- **Done**: f378c5e79c1e3b22edec32235c70c77d3b8287b6
 - **Commit**: `feat(harness): 하네스 전용 Python 환경 정의와 설치 명령을 추가한다`
 
 ### [ ] Story 2: `run.sh` 일반 실행

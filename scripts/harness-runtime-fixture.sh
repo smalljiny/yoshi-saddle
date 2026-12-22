@@ -111,17 +111,18 @@ fi
 
 cat > "$venv/bin/python" <<'FAKE_PY'
 #!/bin/bash
-venv="$(cd "$(dirname "$0")/.." && pwd -P)"
-if [ -e "$venv/fake-broken" ]; then echo 'fake python: cannot start' >&2; exit 1; fi
+# 이름이 겹치면 시험 스크립트가 받는 환경 변수가 바뀌므로 FX_ 를 붙인다
+FX_VENV="$(cd "$(dirname "$0")/.." && pwd -P)"
+if [ -e "$FX_VENV/fake-broken" ]; then echo 'fake python: cannot start' >&2; exit 1; fi
 if [ -n "${FAKE_PY_ARGS:-}" ]; then printf '%s\n' "$@" > "$FAKE_PY_ARGS"; fi
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -c)
-      if [ -f "$venv/fake-probe-wait" ]; then
-        w="$(cat "$venv/fake-probe-wait")"; : > "$w/probing"; i=0
-        while [ ! -e "$w/probe-go" ] && [ "$i" -lt 400 ]; do sleep 0.05; i=$((i + 1)); done
+      if [ -f "$FX_VENV/fake-probe-wait" ]; then
+        FX_W="$(cat "$FX_VENV/fake-probe-wait")"; : > "$FX_W/probing"; FX_I=0
+        while [ ! -e "$FX_W/probe-go" ] && [ "$FX_I" -lt 400 ]; do sleep 0.05; FX_I=$((FX_I + 1)); done
       fi
-      if [ -e "$venv/fake-foreign" ] || [ ! -e "$venv/pyvenv.cfg" ]; then printf /usr; else printf '%s' "$venv"; fi
+      if [ -e "$FX_VENV/fake-foreign" ] || [ ! -e "$FX_VENV/pyvenv.cfg" ]; then printf /usr; else printf '%s' "$FX_VENV"; fi
       exit 0 ;;
     -X) shift 2 ;;
     -*) shift ;;
