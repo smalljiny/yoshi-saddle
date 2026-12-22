@@ -4,16 +4,25 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 // 이 파일은 <root>/.harness/scripts/ 에 있다 (src/ 원본과 self-sync 사본 모두 같은 구조).
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const SKILL = readFileSync(join(ROOT, '.claude/skills/adapter-firecrawl/SKILL.md'), 'utf8')
+const SKILL = readFileSync(join(ROOT, '.claude/skills/adapter-firecrawl/SKILL.md'), 'utf8').replaceAll('\r\n', '\n')
 
 // 사용자 셸 설정이 PATH를 바꾸지 않도록 zsh는 -f로 띄운다.
 const SHELLS = [['bash', []], ['zsh', ['-f']]].filter(([sh]) => spawnSync(sh, ['-c', ':']).status === 0)
+
+// 실행 조건이 없으면 엉뚱한 이유로 실패하거나 0건으로 통과하지 않도록 이유를 적고 건너뛴다.
+function skipReason() {
+  if (process.platform === 'win32') return '가짜 명령이 POSIX 셸 전용이다'
+  if (SHELLS.length === 0) return 'bash·zsh가 없다'
+  if (spawnSync('jq', ['--version']).status !== 0) return 'jq가 없다'
+  return false
+}
+const SKIP = skipReason()
 
 function block(heading) {
   const at = SKILL.indexOf(`\n${heading}`)
@@ -62,12 +71,15 @@ function run([shell, flags], script, responses, env = {}) {
     const tmp = join(dir, 'tmp')
     mkdirSync(tmp)
     responses.forEach((r, i) => writeFileSync(join(dir, `${i + 1}.json`), JSON.stringify(r)))
-    const res = spawnSync(shell, [...flags, '-c', script], {
+    // 셸 설정이 PATH를 바꿔 실제 curl이 잡히면 네트워크를 쓰지 않고 멈춘다.
+    const guard = `[ "$(command -v curl)" = "${join(BIN, 'curl')}" ] || { echo 'fake curl not in use' >&2; exit 99; }\n`
+    const { BASH_ENV: _bashEnv, ...inherited } = process.env
+    const res = spawnSync(shell, [...flags, '-c', guard + script], {
       encoding: 'utf8',
       timeout: 20000,
       env: {
-        ...process.env, ...env,
-        PATH: `${BIN}:${process.env.PATH}`, FAKE_DIR: dir, FIRECRAWL_API_KEY: 'test-key',
+        ...inherited, ...env,
+        PATH: `${BIN}${delimiter}${process.env.PATH}`, FAKE_DIR: dir, FIRECRAWL_API_KEY: 'test-key',
       },
     })
     const count = join(dir, 'count')
@@ -89,6 +101,7 @@ const JOB = { JOB_ID: 'job-1' }
 const INPUT = { QUERY: 'q', URL: 'https://example.com' }
 
 function each(name, fn) {
+  if (SKIP) return test(name, { skip: SKIP }, () => {})
   for (const shell of SHELLS) test(`${name} (${shell[0]})`, () => fn(shell))
 }
 
@@ -140,6 +153,48 @@ each('poll: 5회 모두 진행 중이면 받은 데이터를 partial로 낸다',
   const r = run(shell, POLL, Array(5).fill(SCRAPING), JOB)
   assert.equal(r.status, 0, r.stderr)
   assert.deepEqual(JSON.parse(r.stdout), { status: 'partial', data: [{ markdown: 'old' }] })
+})
+
+each('poll: 5회째도 5xx나 429면 상태를 알리고 실패한다', (shell) => {
+  for (const [code, expected] of [['503', /HTTP 503/], ['429', /rate limit/]]) {
+    const r = run(shell, POLL, Array(5).fill(json({ error: 'server detail' }, code)), JOB)
+    assert.equal(r.status, 1, code)
+    assert.equal(r.stdout, '', code)
+    assert.equal(r.calls, 5, code)
+    assert.match(r.stderr, expected)
+    assert.match(r.stderr, /server detail/)
+  }
+})
+
+each('poll: 401·403은 인증 오류로 바로 실패한다', (shell) => {
+  for (const code of ['401', '403']) {
+    const r = run(shell, POLL, Array(5).fill(json({ error: 'bad key' }, code)), JOB)
+    assert.equal(r.status, 1, code)
+    assert.equal(r.stdout, '', code)
+    assert.equal(r.calls, 1, code)
+    assert.match(r.stderr, /authentication failed/)
+    assert.match(r.stderr, /bad key/)
+  }
+})
+
+each('poll: failed·cancelled 작업과 데이터 없는 timeout은 stdout 없이 실패한다', (shell) => {
+  for (const [status, calls] of [['failed', 1], ['cancelled', 1], ['scraping', 5]]) {
+    const r = run(shell, POLL, Array(5).fill(json({ status, data: [] })), JOB)
+    assert.equal(r.status, 1, status)
+    assert.equal(r.stdout, '', status)
+    assert.equal(r.calls, calls, status)
+  }
+})
+
+each('crawl 시작: 끊긴 200 응답과 id 없는 200 응답은 폴링 없이 실패한다', (shell) => {
+  const cut = run(shell, `${START}\n${POLL}`, [{ ...json({ id: 'job-1' }), exit: 28 }, DONE], INPUT)
+  assert.equal(cut.status, 1)
+  assert.equal(cut.calls, 1)
+  assert.match(cut.stderr, /HTTP 000/)
+  const noId = run(shell, `${START}\n${POLL}`, [json({ success: true }), DONE], INPUT)
+  assert.equal(noId.status, 1)
+  assert.equal(noId.calls, 1)
+  assert.match(noId.stderr, /job id/)
 })
 
 each('crawl 시작: 네트워크 실패와 HTTP 오류의 상태 코드를 알린다', (shell) => {

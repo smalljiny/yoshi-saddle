@@ -157,16 +157,19 @@ for i in $(seq 1 5); do
     exit 1
   fi
   if [ "$POLL_HTTP" = "401" ] || [ "$POLL_HTTP" = "403" ]; then
+    cat "$POLL_FILE" >&2
     echo "Error: Firecrawl API authentication failed (HTTP $POLL_HTTP)." >&2
     exit 1
   fi
   if [ "$POLL_HTTP" = "429" ]; then
     if [ "$i" -lt 5 ]; then sleep 4; continue; fi
+    cat "$POLL_FILE" >&2
     echo "Error: Firecrawl rate limit exceeded during crawl polling." >&2
     exit 1
   fi
   if [ "$POLL_HTTP" -ge 500 ]; then
     if [ "$i" -lt 5 ]; then continue; fi
+    cat "$POLL_FILE" >&2
     echo "Error: Firecrawl server error (HTTP $POLL_HTTP) during crawl polling." >&2
     exit 1
   fi
@@ -301,7 +304,7 @@ For `/v2/search`, `/v2/scrape`, and the `/v2/crawl` start call, do not retry; pr
 
 ### Network failure or timeout (HTTP code `000`)
 
-`--max-time 30` is set on all curl calls. On a connection error, timeout, or cut-off transfer, return an error without retrying, including during crawl polling. Do not return data from an earlier poll.
+`--max-time 30` is set on all curl calls. On a connection error, timeout, or cut-off transfer, propagate {{msg:REQUEST_FAILED}} without retrying, including during crawl polling (`{http_status}`: `000`; `{detail}`: a short description of the network error or timeout). Do not return data from an earlier poll.
 
 ### /crawl polling failure (5 attempts exhausted)
 
