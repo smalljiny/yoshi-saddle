@@ -223,24 +223,24 @@
 - **Done**: 4bdc4a5788cf96b11788084b9219af100ec8dd60
 - **Commit**: `feat(harness): 배포 해제가 하네스 가상환경을 지운다`
 
-### [ ] Story 7: 배포가 소유권을 확인하고 환경을 설치함
+### [x] Story 7: 배포가 소유권을 확인하고 환경을 설치함
 - **Type**: infra
 - **Goal**: 자기 동기화와 외부 배포가 남의 `.venv`를 건드리지 않고 하네스 환경을 설치한다.
 - **Tasks**:
-  - [ ] T7.1 — 배포 시험이 가짜 uv를 쓰게 한다
+  - [x] T7.1 — 배포 시험이 가짜 uv를 쓰게 한다
     - `scripts/deploy-harness.test.sh`의 `run_deploy`와 `scripts/verify-deploy-parity.sh`. 가짜 `uv`를 `PATH` 맨 앞에 두며, rsync를 숨기는 shim도 그 `uv`를 고르게 한다.
     - parity의 트리 비교에서 `.harness/runtime/.venv`를 뺀다. `pyvenv.cfg` 같은 설치 결과는 경로에 따라 다르다. S3의 대상 `.venv`에는 설치 기록이 없으므로 가짜 `uv`가 불린다. `setup.sh`는 uv를 부르기 전에 `.venv`를 지우므로, 시험용 `setup.sh`가 불린 시점의 대상 `.venv`를 복사해 두고 S3은 이 기록을 배포 전과 비교해 복사·백업 단계의 보존을 설치 결과와 따로 확인한다.
-  - [ ] T7.2 — 소유권과 설치 연동의 실패하는 시험을 작성한다
+  - [x] T7.2 — 소유권과 설치 연동의 실패하는 시험을 작성한다
     - `scripts/deploy-harness-runtime.test.sh`를 새로 만든다.
-  - [ ] T7.3 — 파일을 바꾸기 전에 링크와 소유권을 확인한다
+  - [x] T7.3 — 파일을 바꾸기 전에 링크와 소유권을 확인한다
     - `scripts/deploy-harness.sh`. 대상 폴더 생성, 백업, 옛 파일 정리보다 앞에 둔다.
     - 중단 메시지에 스펙 3.5의 옛 버전으로 되돌리기 절차를 넣는다.
     - dry-run에서 충돌을 찾으면 이유를 알리고 실제 배포와 같은 0이 아닌 코드로 끝낸다.
-  - [ ] T7.4 — 매니페스트 기록 뒤 대상의 setup.sh를 실행한다
+  - [x] T7.4 — 매니페스트 기록 뒤 대상의 setup.sh를 실행한다
     - 실패하면 `[deploy-harness] warning: runtime setup failed`로 시작하는 한 줄에 `setup.sh`의 마지막 stderr 줄과 복구 명령을 넣는다. Story 8이 이 접두를 읽는다.
     - dry-run은 실행할 명령만 알린다.
 - **Completion Criteria**:
-  - [ ] `bash scripts/deploy-harness-runtime.test.sh`가 exit 0이며 다음을 포함한다.
+  - [x] `bash scripts/deploy-harness-runtime.test.sh`가 exit 0이며 다음을 포함한다.
     - 스펙 3.5 상태 표의 배포 열을 외부 배포에서, 소유권 중단과 설치를 자기 동기화에서도 확인
     - 소유권 중단은 대상의 모든 파일을 바꾸지 않고 되돌리기 절차를 출력함
     - `.harness`가 링크인 경우와 `.harness/runtime`이 링크인 경우, rsync와 cp 배포 모두 복사 전에 0이 아닌 코드로 끝나며 백업이 생기지 않고 대상과 링크가 가리키는 폴더가 그대로임
@@ -251,9 +251,10 @@
     - 런타임 배포, 옛 배포본 배포, 재배포를 이어서 하면 재배포가 중단되고 `.venv`를 지우면 완료됨
     - dry-run은 대상과 `.venv`를 바꾸지 않고 `uv`를 부르지 않으며, 충돌 때 0이 아닌 코드로 끝남. 충돌이 없으면 실행할 `setup.sh` 명령을 자기 동기화와 외부 배포에서 모두 출력함
     - `.venv/.gitignore`가 생기기 전에 끊긴 설치를 자기 동기화와 외부 배포에서 만들어도 `git status --porcelain --untracked-files=all`에 `.venv` 아래 파일이 없고, 대상에 `.venv` 규칙이 든 `.harness/runtime/.gitignore`가 있음
-  - [ ] `bash scripts/deploy-harness.test.sh`가 exit 0이다.
-  - [ ] rsync가 있는 macOS에서 `bash scripts/verify-deploy-parity.sh`가 exit 0이고 모든 parity가 `PASS`다. S3은 rsync와 cp 모두에서 설치가 처음 불린 시점의 대상 `.venv`가 배포 전과 같고, 원본의 `.venv`가 복사되지 않았으며, 백업과 매니페스트에 `.venv`가 없음을 확인한다.
-  - [ ] `bash scripts/undeploy-harness.test.sh`가 exit 0이다.
+  - [x] `bash scripts/deploy-harness.test.sh`가 exit 0이다.
+  - [x] rsync가 있는 macOS에서 `bash scripts/verify-deploy-parity.sh`가 exit 0이고 모든 parity가 `PASS`다. S3은 rsync와 cp 모두에서 설치가 처음 불린 시점의 대상 `.venv`가 배포 전과 같고, 원본의 `.venv`가 복사되지 않았으며, 백업과 매니페스트에 `.venv`가 없음을 확인한다.
+  - [x] `bash scripts/undeploy-harness.test.sh`가 exit 0이다.
+- **Done**: 3df752d0d8eb7cf9113830337d44efa2d46b9507
 - **Commit**: `feat(harness): 배포할 때 하네스 Python 환경을 설치한다`
 
 ### [ ] Story 8: worktree 준비가 환경을 설치함

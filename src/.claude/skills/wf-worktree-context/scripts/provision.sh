@@ -27,7 +27,7 @@
 # 새 worktree 를 만들기 전에 세 문서가 base 에 커밋돼 있고 main 작업 트리와 같은지 확인한다.
 # 복사하는 것은 dev-context.json 과 로컬 토픽 폴더(docs/_local/topics/<topic>/)뿐이다.
 #
-# 종료 코드: 0 성공 · 1 자기 동기화 전 링크 발견·docs/_local 경로의 링크 발견 · 2 인자·base 오류 · 3 base 미설정·토픽 미등록·
+# 종료 코드: 0 성공 · 1 자기 동기화 전 링크 발견·자기 동기화 중단·docs/_local 경로의 링크 발견 · 2 인자·base 오류 · 3 base 미설정·토픽 미등록·
 #            토픽 문서가 base 에 커밋되지 않음·커밋 확인 실행 실패(topic-docs.js check 출력을 stderr 로)·
 #            worktree 상태 사본에 대상 토픽이 없음(사본은 바꾸지 않음)
 #
@@ -150,6 +150,8 @@ fi
 # worktree 가 자기 src/(base 기준)에서 하네스 실파일을 만들어 main 의 미병합 변경과 분리한다.
 # 링크가 남은 worktree 에서 self-sync 하면 링크를 거쳐 main 을 덮어쓰므로 멈춘다.
 # 완료 표식은 worktree git 디렉토리(작업 트리 밖)에 두어 재실행을 멱등으로 만든다.
+# self-sync 는 하네스 Python 환경도 설치하므로, 이번 실행에서 불렀으면 7단계가 다시 설치하지 않는다.
+SELF_SYNCED=""
 if [ -f "$WT/scripts/deploy-harness.sh" ] && [ -d "$WT/src/.claude" ]; then
   MARKER="$(git -C "$WT" rev-parse --absolute-git-dir)/provision-self-sync.done"
   LINKED=""
@@ -163,6 +165,7 @@ if [ -f "$WT/scripts/deploy-harness.sh" ] && [ -d "$WT/src/.claude" ]; then
     echo "[1b] self-sync marker exists — skip"
   else
     bash "$WT/scripts/deploy-harness.sh" --no-backup
+    SELF_SYNCED="1"
     # self-sync 가 덮어쓴 추적 파일 CLAUDE.md 를 HEAD 내용으로 되돌린다(인덱스 포함).
     if git -C "$WT" cat-file -e HEAD:CLAUDE.md 2>/dev/null; then
       git -C "$WT" checkout HEAD -- CLAUDE.md
@@ -197,11 +200,42 @@ echo "[2] symlinks injected:${INJECTED:- (none — all tracked/absent)}"
 
 # --- 3. .harness copy (blocker-2: dev-context.js __dirname 기준 → symlink 시 main 격리붕괴) ---
 # tracked 면 worktree add 가 실파일로 제공 → 아래 존재 검사가 skip(exclude 불요).
+# 가상환경(.harness/runtime/.venv)은 경로에 묶여 있어 복사하지 않고 7단계에서 새로 설치한다.
+# 임시 이름으로 복사한 뒤 이름을 바꾼다: 끊긴 실행이 불완전한 .harness 를 남기면 재실행이 있는 것으로 보고 건너뛴다.
+HARNESS_TMP="$WT/.harness.provision-tmp"
+
+# copy_except <from-dir> <to-dir> <name> — 이름이 <name> 인 항목만 빼고 복사한다.
+copy_except() {
+  local entry
+  mkdir "$2"
+  for entry in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    [ "${entry##*/}" != "$3" ] || continue
+    cp -R "$entry" "$2/"
+  done
+}
+
+copy_harness() {
+  local from="$MAIN/.harness"
+  # .harness 나 runtime 이 링크이면 링크만 복사되므로 가상환경이 딸려 오지 않는다.
+  if [ -L "$from" ] || [ -L "$from/runtime" ] || [ ! -d "$from/runtime" ]; then
+    cp -R "$from" "$HARNESS_TMP"
+  else
+    copy_except "$from" "$HARNESS_TMP" runtime
+    copy_except "$from/runtime" "$HARNESS_TMP/runtime" .venv
+    # 새로 만든 두 폴더의 권한을 원본과 맞춘다. 쓰기 권한이 없을 수 있어 복사가 끝난 뒤에 한다.
+    chmod "$(/usr/bin/stat -f %Lp "$from/runtime")" "$HARNESS_TMP/runtime"
+    chmod "$(/usr/bin/stat -f %Lp "$from")" "$HARNESS_TMP"
+  fi
+  mv "$HARNESS_TMP" "$WT/.harness"
+}
+
+rm -rf "${WT:?}/.harness.provision-tmp"
 HARNESS_COPIED=""
-if [ -e "$WT/.harness" ]; then
+if [ -e "$WT/.harness" ] || [ -L "$WT/.harness" ]; then
   echo "[3] .harness exists — skip"
 else
-  cp -R "$MAIN/.harness" "$WT/.harness"
+  copy_harness
   HARNESS_COPIED="1"
   echo "[3] .harness copied"
 fi
@@ -338,6 +372,25 @@ if [ -f "$WT/package.json" ]; then
 else
   echo "[7] no package.json — install skip"
 fi
+
+# 하네스 Python 환경 설치. 준비된 환경이면 setup.sh 가 아무것도 바꾸지 않는다. 실패하면 경고하고 계속한다.
+# .harness 가 링크이면 main 의 환경을 바꾸게 되므로 실행하지 않는다.
+setup_runtime() {
+  local setup log reason code=0
+  if [ -n "$SELF_SYNCED" ] || [ -L "$WT/.harness" ] || [ ! -f "$WT/.harness/runtime/setup.sh" ]; then
+    return 0
+  fi
+  setup="$(cd "$WT" && pwd -P)/.harness/runtime/setup.sh"
+  log="$(bash "$setup" 2>&1)" || code=$?
+  if [ "$code" -eq 0 ]; then
+    echo "[7] harness Python environment ready"
+    return 0
+  fi
+  # LC_ALL=C: 출력에 깨진 글자가 있으면 sed 가 실패한다.
+  reason="$(printf '%s\n' "$log" | LC_ALL=C sed -n 's/^harness-runtime setup: error: //p' | tail -n 1)" || reason=""
+  echo "[7] WARN harness Python environment setup failed: ${reason:-setup.sh ended with exit code $code}; to repair it, run: bash '$(printf '%s' "$setup" | sed "s/'/'\\\\''/g")'" >&2
+}
+setup_runtime
 
 # --- 9. 격리 프로브 + git status 검증 ---
 echo "=== isolation probe (worktree .harness → worktree dev-context) ==="
