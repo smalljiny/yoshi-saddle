@@ -187,6 +187,15 @@ prep_s3_inputs() {
   printf 'bait checkpoints\n' > "$repo/src/.claude/checkpoints.log"
   printf 'bait session\n' > "$repo/src/.claude/sessions/bait"
   printf 'bait ds\n' > "$repo/src/.claude/skills/.DS_Store"
+
+  # 하네스 가상환경: 대상의 것은 유지하고 원본의 것은 복사하지 않는다.
+  # setup.sh 가 있어야 대상의 .venv 가 하네스의 것으로 판정된다.
+  mkdir -p "$ext/.harness/runtime/.venv/bin" "$repo/src/.harness/runtime/.venv/bin"
+  printf 'old setup\n' > "$ext/.harness/runtime/setup.sh"
+  printf 'target venv\n' > "$ext/.harness/runtime/.venv/keep"
+  printf 'target python\n' > "$ext/.harness/runtime/.venv/bin/python"
+  printf 'bait venv\n' > "$repo/src/.harness/runtime/.venv/bait"
+  printf 'bait python\n' > "$repo/src/.harness/runtime/.venv/bin/python"
 }
 
 scenario_S3() {
@@ -205,6 +214,11 @@ scenario_S3() {
   expect_content "$ext/.claude/agents/user-note.md" 'user note'
   expect_absent "$ext/.claude/sessions/bait"
   expect_absent "$ext/.claude/skills/.DS_Store"
+  expect_content "$ext/.harness/runtime/.venv/keep" 'target venv'
+  expect_content "$ext/.harness/runtime/.venv/bin/python" 'target python'
+  expect_absent "$ext/.harness/runtime/.venv/bait"
+  [ -z "$(find "$ext/.harness-backups" -name .venv)" ] || fail "backup contains .harness/runtime/.venv"
+  ! grep -Fq 'runtime/.venv' "$ext/.harness/.deploy-manifest.json" || fail "manifest contains .harness/runtime/.venv"
   cmp -s "$dir/repo/src/.claude/agents/planner.md" "$ext/.claude/agents/planner.md" \
     || fail "harness file not deployed: .claude/agents/planner.md"
   [ -n "$(ls -A "$ext"/.harness-backups/harness-deploy-*/ 2>/dev/null)" ] \
@@ -221,6 +235,7 @@ scenario_S4() {
   snapshot "$ext" . > "$dir/snapshot.txt"
   diff -q "$dir/before.txt" "$dir/snapshot.txt" >/dev/null || fail "dry-run changed the target tree"
   expect_absent "$ext/.harness-backups"
+  ! grep -Fq 'runtime/.venv' "$dir/deploy.log" || fail "dry-run lists .harness/runtime/.venv"
 }
 
 scenario_S5() {

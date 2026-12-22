@@ -76,7 +76,7 @@ detect_copy_tool() {
 # cp 경로 전용: rsync 의 COMMON_RSYNC_OPTS 제외 규칙을 <transfer-root> 아래에서 재현한다.
 # <transfer-root> 는 rsync 전송 루트(복사 대상 항목의 부모 디렉토리)에 해당한다.
 # extra basename 은 rsync 의 앵커 없는 --exclude 처럼 깊이와 무관하게 지운다.
-# 이 함수는 임시 stage 디렉토리와 새로 만든 백업 디렉토리 안에서만 호출한다 —
+# 이 함수는 임시 stage 디렉토리 안에서만 호출한다 —
 # 대상 디렉토리에 호출하면 사용자 데이터(sessions 등)가 지워진다.
 apply_excludes() {
   local root="$1"
@@ -88,10 +88,51 @@ apply_excludes() {
   if [ ! -L "$root/.claude" ]; then
     rm -rf "$root/.claude/sessions" "$root/.claude/settings.local.json" "$root/.claude/checkpoints.log"
   fi
+  # 같은 이유로 .harness 나 .harness/runtime 이 링크이면 그 링크를 거쳐 지우지 않는다.
+  if [ ! -L "$root/.harness" ] && [ ! -L "$root/.harness/runtime" ]; then
+    rm -rf "${root:?}/.harness/runtime/.venv"
+  fi
   find "$root" -name '.DS_Store' -prune -exec rm -rf {} +
   for name in "$@"; do
     find "$root" -name "$name" -prune -exec rm -rf {} +
   done
+}
+
+# <dir> 에서 이름이 <skip> 인 항목만 빼고 <dest-parent>/<dir 이름>/ 에 복사한다.
+copy_dir_except() {
+  local dir="$1" dest="$2/$(basename "$1")" skip="$3"
+  local entry
+  mkdir -p "$dest"
+  for entry in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    [ "${entry##*/}" != "$skip" ] || continue
+    cp -a "$entry" "$dest/"
+  done
+}
+
+# <from> 폴더의 권한과 시각을 <to> 에 옮긴다. 안의 항목을 모두 복사한 뒤에 부른다.
+copy_dir_metadata() {
+  local mode
+  mode="$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1")"
+  chmod "$mode" "$2"
+  touch -r "$1" "$2"
+}
+
+# cp 경로 전용: <source> 를 임시 stage 에 복사한다. 하네스 가상환경은 복사한 뒤 지우지 않고 처음부터
+# 고르지 않는다 — 중간에 끊겨도 사본이 남지 않는다. .harness 나 .harness/runtime 이 링크이면 링크만 복사한다.
+copy_to_stage() {
+  local source="$1"
+  local venv="$source/runtime/.venv"
+  if [ "$(basename "$source")" = .harness ] && [ ! -L "$source" ] && [ ! -L "$source/runtime" ] \
+    && { [ -e "$venv" ] || [ -L "$venv" ]; }; then
+    copy_dir_except "$source" "$STAGE_DIR" runtime
+    copy_dir_except "$source/runtime" "$STAGE_DIR/.harness" .venv
+    copy_dir_metadata "$source/runtime" "$STAGE_DIR/.harness/runtime"
+    copy_dir_metadata "$source" "$STAGE_DIR/.harness"
+    return 0
+  fi
+  # source 끝에 '/' 를 붙이지 않는다 (BSD cp 는 끝 '/' 가 있으면 내용만 복사한다).
+  cp -a "$source" "$STAGE_DIR/"
 }
 
 # cp 경로 copy_item: 원본을 임시 stage 에 복사해 그 안에서만 제외 대상을 지운 뒤
@@ -115,8 +156,7 @@ copy_item_cp() {
   done
 
   STAGE_DIR="$(mktemp -d)"
-  # source 끝에 '/' 를 붙이지 않는다 (BSD cp 는 끝 '/' 가 있으면 내용만 복사한다).
-  cp -a "$source" "$STAGE_DIR/"
+  copy_to_stage "$source"
   apply_excludes "$STAGE_DIR" ${excludes[@]+"${excludes[@]}"}
 
   if [ "$DRY_RUN" -eq 1 ]; then
@@ -169,9 +209,13 @@ backup_existing() {
   local dest_parent="$BACKUP_DIR/$(dirname "$rel")"
   mkdir -p "$dest_parent"
   if [ "$COPY_TOOL" = "cp" ]; then
-    # 백업은 이번 실행이 새로 만든 디렉토리라 임시 stage 없이 백업 안에서 제외 대상을 지운다.
-    cp -af "$source" "$dest_parent/"
-    apply_excludes "$dest_parent"
+    # 제외 대상을 뺀 완성본만 백업에 들어가도록 stage 를 거친다.
+    STAGE_DIR="$(mktemp -d)"
+    copy_to_stage "$source"
+    apply_excludes "$STAGE_DIR"
+    cp -af "$STAGE_DIR/$(basename "$source")" "$dest_parent/"
+    rm -rf "$STAGE_DIR"
+    STAGE_DIR=""
     return 0
   fi
   rsync "${COMMON_RSYNC_OPTS[@]}" "$source" "$dest_parent/"
@@ -429,6 +473,7 @@ COMMON_RSYNC_OPTS=(
   --exclude='.claude/sessions/'
   --exclude='.claude/settings.local.json'
   --exclude='.claude/checkpoints.log'
+  --exclude='.harness/runtime/.venv'
 )
 
 # rsync options for src→target sync (copy_item only — not used by backup_existing).

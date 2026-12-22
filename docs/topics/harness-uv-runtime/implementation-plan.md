@@ -146,24 +146,25 @@
 - **Done**: 30db9ae8dc9092ea4155fd0587104b6cce4c60ce
 - **Commit**: `feat(harness): 보호용 훅을 위한 실행 모드를 추가한다`
 
-### [ ] Story 4: 실제 uv로 격리 확인
+### [x] Story 4: 실제 uv로 격리 확인
 - **Type**: infra
 - **Goal**: 프로젝트 종류와 uv 설정에 관계없이 같은 환경이 설치되고 실행되는지 실제 uv로 확인한다.
 - **Tasks**:
-  - [ ] T4.1 — Node, Python, 혼합 프로젝트 모양의 격리 시험을 추가한다
+  - [x] T4.1 — Node, Python, 혼합 프로젝트 모양의 격리 시험을 추가한다
     - `scripts/harness-runtime-uv.test.sh`. 사용자 uv 설정은 임시 폴더의 `XDG_CONFIG_HOME`으로 바꿔 실제 설정을 건드리지 않는다.
     - 활성화된 가상환경, 프로젝트를 가리키는 `PYTHONPATH`와 `PYTHONHOME`, 프로젝트의 `json.py`를 함께 둔다.
-  - [ ] T4.2 — 하네스 값과 충돌하는 uv 설정 시험을 추가한다
+  - [x] T4.2 — 하네스 값과 충돌하는 uv 설정 시험을 추가한다
     - 프로젝트 `uv.toml`, 사용자 uv 설정, `UV_*` 변수를 하나씩 충돌시킨다.
-  - [ ] T4.3 — 시험이 드러낸 setup.sh와 run.sh의 결함을 고친다
+  - [x] T4.3 — 시험이 드러낸 setup.sh와 run.sh의 결함을 고친다
     - 결함이 없으면 고치지 않는다. 고치면 가짜 `uv` 시험에도 사례를 더한다.
 - **Completion Criteria**:
-  - [ ] uv가 설치된 환경에서 `bash scripts/harness-runtime-uv.test.sh`가 exit 0이고 출력에 `SKIP`이 없으며 다음을 포함한다.
+  - [x] uv가 설치된 환경에서 `bash scripts/harness-runtime-uv.test.sh`가 exit 0이고 출력에 `SKIP`이 없으며 다음을 포함한다.
     - 세 프로젝트 모양에서 `sys.prefix`가 하네스 `.venv`이고 Python이 3.13이며 표준 `json`이 로드됨
     - 충돌 설정마다 설치 위치, Python 버전, 설치된 패키지가 기준 설치와 같음
     - 설치와 실행 전후로 프로젝트의 `package.json`, `pyproject.toml`, lock 파일이 바이트 단위로 같음
-  - [ ] 시험이 `PATH`에서 uv를 뺀 채 자신을 실행한 경우 `SKIP`을 출력하고 exit 0임을 확인한다.
-  - [ ] `bash scripts/harness-runtime-setup.test.sh`, `bash scripts/harness-runtime-run.test.sh`, `bash scripts/harness-runtime-guard.test.sh`가 각각 exit 0이다.
+  - [x] 시험이 `PATH`에서 uv를 뺀 채 자신을 실행한 경우 `SKIP`을 출력하고 exit 0임을 확인한다.
+  - [x] `bash scripts/harness-runtime-setup.test.sh`, `bash scripts/harness-runtime-run.test.sh`, `bash scripts/harness-runtime-guard.test.sh`가 각각 exit 0이다.
+- **Done**: 4c9db3d6632393ecdd7bf948a7c9d6e62153115e
 - **Commit**: `test(harness): 실제 uv로 하네스 환경의 격리를 확인한다`
 
 ### [ ] Story 5: 배포 복사와 매니페스트에서 `.venv` 제외

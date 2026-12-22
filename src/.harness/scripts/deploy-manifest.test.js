@@ -3,7 +3,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
@@ -433,9 +433,49 @@ describe('deploy-manifest.js', () => {
       assert.ok(result.stderr.includes('ignoring excluded path: .claude/checkpoints.log'))
     })
 
+    test('list-src: 하네스 가상환경은 폴더든 링크든 출력하지 않는다', () => {
+      const root = mkdtempSync(join(tmpdir(), 'manifest-venv-'))
+      try {
+        const outside = join(root, 'outside')
+        mkdirSync(outside)
+        writeFileSync(join(outside, 'x'), 'x', 'utf8')
+        for (const kind of ['folder', 'link']) {
+          const srcDir = join(root, kind)
+          const runtime = join(srcDir, '.harness', 'runtime')
+          mkdirSync(runtime, { recursive: true })
+          writeFileSync(join(runtime, 'setup.sh'), 'x', 'utf8')
+          writeFileSync(join(runtime, '.gitignore'), '.venv\n', 'utf8')
+          if (kind === 'folder') {
+            mkdirSync(join(runtime, '.venv', 'bin'), { recursive: true })
+            writeFileSync(join(runtime, '.venv', 'bin', 'python'), 'x', 'utf8')
+          } else {
+            symlinkSync(outside, join(runtime, '.venv'))
+          }
+          const lines = run('list-src', srcDir).stdout.split('\n').filter(Boolean).sort()
+          assert.deepEqual(lines, ['.harness/runtime/.gitignore', '.harness/runtime/setup.sh'], kind)
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+
+    test('read-files: 매니페스트에 기록된 가상환경 경로를 내보내지 않는다', () => {
+      const root = mkdtempSync(join(tmpdir(), 'manifest-venv-'))
+      try {
+        const manifest = join(root, 'm.json')
+        const list = join(root, 'list')
+        writeFileSync(list, '.harness/runtime/setup.sh\n.harness/runtime/.venv\n.harness/runtime/.venv/bin/python\n', 'utf8')
+        run('write', manifest, list, '--commit=c', '--branch=b')
+        const lines = run('read-files', manifest).stdout.split('\n').filter(Boolean)
+        assert.deepEqual(lines, ['.harness/runtime/setup.sh'])
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+
     test('list-excludes: rsync 패턴 형식의 제외 목록을 줄 단위 출력', () => {
       const lines = run('list-excludes').stdout.split('\n').filter(Boolean)
-      assert.deepEqual(lines, ['.DS_Store', '.claude/sessions/', '.claude/settings.local.json', '.claude/checkpoints.log'])
+      assert.deepEqual(lines, ['.DS_Store', '.claude/sessions/', '.claude/settings.local.json', '.claude/checkpoints.log', '.harness/runtime/.venv'])
     })
   })
 
