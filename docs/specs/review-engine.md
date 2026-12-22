@@ -91,7 +91,7 @@ Path Check는 필드마다(spec은 `spec`, plan은 `plan` 다음 `spec`) 다음 
 | R3 게이트 | 감지 후 캐시 확인. 실패는 `switchable` | 건너뜀 |
 | R4 snapshot | 실행 | 실행 |
 | R5 코드 해시 | 가드 스크립트·`dev-context.js`·`validate-path.js`·`antigravity-settings.json`의 `shasum -a 256` | 건너뜀 |
-| R6 리뷰 | 엔진 호출(`mktemp` 로그 디렉토리, 한 번의 Bash 호출, 제한 300초) | C1–C4 |
+| R6 리뷰 | 엔진 호출(`mktemp` 로그 디렉토리, 한 번의 Bash 호출, 제한 codex 360초·antigravity 600초) | C1–C4 |
 | R7 코드 해시 재확인 | R5와 비교 | 건너뜀 |
 | R8 verify | 실행 | 건너뜀 |
 | R9 발행 또는 무효화 | `ok:true`면 publish, 아니면 reject | publish |
