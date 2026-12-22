@@ -1,14 +1,14 @@
 ---
-version: 4
+version: 5
 name: adapter-firecrawl
-description: Search-adapter skill that calls Firecrawl REST API v1 via Bash curl. Loaded by skill-registry with [search-adapter, firecrawl] tags. Requires $FIRECRAWL_API_KEY. Provides /v1/search, /v1/scrape, and /v1/crawl operations.
+description: Search-adapter skill that calls Firecrawl REST API v2 via Bash curl. Loaded by skill-registry with [search-adapter, firecrawl] tags. Requires $FIRECRAWL_API_KEY. Provides /v2/search, /v2/scrape, and /v2/crawl operations.
 origin: harness
 capabilities: [search-adapter, firecrawl]
 ---
 
 # adapter-firecrawl
 
-Targets Firecrawl REST API v1 at `https://api.firecrawl.dev/v1/`. Migration to v2 is a separate change.
+Targets Firecrawl REST API v2 at `https://api.firecrawl.dev/v2/`. v1 was shut down on 2026-12-17 and returns HTTP 410 for every operation.
 
 ## Language and messages
 
@@ -37,7 +37,7 @@ All requests include `Authorization: Bearer $FIRECRAWL_API_KEY` and `--max-time 
 
 Use `jq -cn --arg val "$VALUE" '{field: $val}'` to safely escape user input before passing to curl.
 
-### /v1/search — Web Search
+### /v2/search — Web Search
 
 **Input parameters:**
 - `QUERY` (string, required): search query
@@ -45,20 +45,29 @@ Use `jq -cn --arg val "$VALUE" '{field: $val}'` to safely escape user input befo
 
 **curl template:**
 ```bash
-curl -s --max-time 30 -X POST https://api.firecrawl.dev/v1/search \
+RESP_FILE=$(mktemp)
+trap 'rm -f "$RESP_FILE"' EXIT
+HTTP_CODE=$(curl -s --max-time 30 -X POST https://api.firecrawl.dev/v2/search \
   -H "Authorization: Bearer $FIRECRAWL_API_KEY" \
   -H "Content-Type: application/json" \
-  -d "$(jq -cn --arg q "$QUERY" --argjson lim "${LIMIT:-10}" '{"query": $q, "limit": $lim}')"
+  -o "$RESP_FILE" -w "%{http_code}" \
+  -d "$(jq -cn --arg q "$QUERY" --argjson lim "${LIMIT:-10}" '{"query": $q, "limit": $lim}')")
+
+cat "$RESP_FILE"
+if [ "$HTTP_CODE" != "200" ]; then
+  echo "Error: Firecrawl request failed (HTTP $HTTP_CODE)." >&2
+  exit 1
+fi
 ```
 
-**Raw response fields:**
-- `data[].title` — page title
-- `data[].url` — page URL
-- `data[].description` — search result snippet
+**Raw response fields** (`data` is an object keyed by source; web results are in `data.web`, treat a missing `data.web` as an empty array):
+- `data.web[].title` — page title
+- `data.web[].url` — page URL
+- `data.web[].description` — search result snippet
 
 ---
 
-### /v1/scrape — Single URL Scraping
+### /v2/scrape — Single URL Scraping
 
 **Input parameters:**
 - `URL` (string, required): target URL to scrape
@@ -67,10 +76,19 @@ curl -s --max-time 30 -X POST https://api.firecrawl.dev/v1/search \
 **curl template:**
 ```bash
 FORMATS_JSON=${FORMATS_JSON:-'["markdown"]'}
-curl -s --max-time 30 -X POST https://api.firecrawl.dev/v1/scrape \
+RESP_FILE=$(mktemp)
+trap 'rm -f "$RESP_FILE"' EXIT
+HTTP_CODE=$(curl -s --max-time 30 -X POST https://api.firecrawl.dev/v2/scrape \
   -H "Authorization: Bearer $FIRECRAWL_API_KEY" \
   -H "Content-Type: application/json" \
-  -d "$(jq -cn --arg u "$URL" --argjson fmt "$FORMATS_JSON" '{"url": $u, "formats": $fmt}')"
+  -o "$RESP_FILE" -w "%{http_code}" \
+  -d "$(jq -cn --arg u "$URL" --argjson fmt "$FORMATS_JSON" '{"url": $u, "formats": $fmt}')")
+
+cat "$RESP_FILE"
+if [ "$HTTP_CODE" != "200" ]; then
+  echo "Error: Firecrawl request failed (HTTP $HTTP_CODE)." >&2
+  exit 1
+fi
 ```
 
 **Raw response fields:**
@@ -80,7 +98,7 @@ curl -s --max-time 30 -X POST https://api.firecrawl.dev/v1/scrape \
 
 ---
 
-### /v1/crawl — Multi-page Crawl (2 steps)
+### /v2/crawl — Multi-page Crawl (2 steps)
 
 **Input parameters:**
 - `URL` (string, required): crawl start URL
@@ -95,7 +113,7 @@ curl -s --max-time 30 -X POST https://api.firecrawl.dev/v1/scrape \
 SCRAPE_FORMATS_JSON=${SCRAPE_FORMATS_JSON:-'["markdown"]'}
 CRAWL_RESP_FILE=$(mktemp)
 trap 'rm -f "$CRAWL_RESP_FILE"' EXIT
-HTTP_CODE=$(curl -s --max-time 30 -X POST https://api.firecrawl.dev/v1/crawl \
+HTTP_CODE=$(curl -s --max-time 30 -X POST https://api.firecrawl.dev/v2/crawl \
   -H "Authorization: Bearer $FIRECRAWL_API_KEY" \
   -H "Content-Type: application/json" \
   -o "$CRAWL_RESP_FILE" -w "%{http_code}" \
@@ -122,7 +140,7 @@ POLL_FILE=$(mktemp)
 trap 'rm -f "$POLL_FILE"' EXIT
 for i in $(seq 1 5); do
   sleep 10
-  POLL_HTTP=$(curl -s --max-time 30 -X GET "https://api.firecrawl.dev/v1/crawl/$JOB_ID" \
+  POLL_HTTP=$(curl -s --max-time 30 -X GET "https://api.firecrawl.dev/v2/crawl/$JOB_ID" \
     -H "Authorization: Bearer $FIRECRAWL_API_KEY" \
     -o "$POLL_FILE" -w "%{http_code}")
   if [ "$POLL_HTTP" = "401" ] || [ "$POLL_HTTP" = "403" ]; then
@@ -134,30 +152,35 @@ for i in $(seq 1 5); do
     echo "Error: Firecrawl rate limit exceeded during crawl polling." >&2
     exit 1
   fi
+  if [ "$POLL_HTTP" -ge 400 ] && [ "$POLL_HTTP" -lt 500 ]; then
+    cat "$POLL_FILE" >&2
+    echo "Error: Firecrawl request failed (HTTP $POLL_HTTP) during crawl polling." >&2
+    exit 1
+  fi
   if [ "$POLL_HTTP" -ge 500 ] 2>/dev/null; then
     if [ "$i" -lt 5 ]; then continue; fi
     echo "Error: Firecrawl server error (HTTP $POLL_HTTP) during crawl polling." >&2
     exit 1
   fi
   STATUS_RESPONSE=$(cat "$POLL_FILE")
-  STATUS=$(echo "$STATUS_RESPONSE" | jq -r '.status // empty' 2>/dev/null)
+  STATUS=$(printf '%s\n' "$STATUS_RESPONSE" | jq -r '.status // empty' 2>/dev/null)
   if [ -z "$STATUS" ]; then
     if [ "$i" -lt 5 ]; then continue; fi
     echo "Error: Firecrawl returned invalid JSON during crawl polling." >&2
     exit 1
   fi
   if [ "$STATUS" = "completed" ]; then
-    echo "$STATUS_RESPONSE"
+    printf '%s\n' "$STATUS_RESPONSE"
     break
   fi
   if [ "$STATUS" = "failed" ] || [ "$STATUS" = "cancelled" ]; then
-    echo "$STATUS_RESPONSE" >&2
+    printf '%s\n' "$STATUS_RESPONSE" >&2
     exit 1
   fi
   if [ "$i" -eq 5 ]; then
-    PARTIAL_COUNT=$(echo "$STATUS_RESPONSE" | jq '.data // [] | length')
+    PARTIAL_COUNT=$(printf '%s\n' "$STATUS_RESPONSE" | jq '.data // [] | length')
     if [ "$PARTIAL_COUNT" -gt 0 ]; then
-      echo "$STATUS_RESPONSE" | jq '{status:"partial", data:(.data // [])}'
+      printf '%s\n' "$STATUS_RESPONSE" | jq '{status:"partial", data:(.data // [])}'
     else
       echo '{"status":"timeout","data":[]}' >&2
       exit 1
@@ -200,7 +223,7 @@ For crawl polling outcomes, an additional `"status"` field is included: `"comple
 
 | Operation | Raw field | Extraction |
 |-----------|-----------|------------|
-| `/search` | `data[].description` | Use `description` as-is |
+| `/search` | `data.web[].description` | Use `description` as-is |
 | `/scrape` | `data.markdown` | First 300 characters of `markdown` |
 | `/crawl` | `data[].metadata.description` or `data[].markdown` | Use `metadata.description` if present; otherwise first 300 characters of `markdown` |
 
@@ -226,14 +249,14 @@ Abort immediately and return {{msg:KEY_MISSING}} to the caller.
 Up to 3 attempts total (1 initial + 2 retries). Wait before each retry using exponential backoff: 2s before attempt 2, 4s before attempt 3.  
 If attempt 3 still returns 429, propagate the error to the caller.
 
-Apply this pattern to any operation (example shown for `/v1/search`):
+Apply this pattern to any operation (example shown for `/v2/search`):
 
 ```bash
 RESP_FILE=$(mktemp)
 trap 'rm -f "$RESP_FILE"' EXIT
 RESPONSE=""
 for attempt in 1 2 3; do
-  HTTP_CODE=$(curl -s --max-time 30 -X POST https://api.firecrawl.dev/v1/search \
+  HTTP_CODE=$(curl -s --max-time 30 -X POST https://api.firecrawl.dev/v2/search \
     -H "Authorization: Bearer $FIRECRAWL_API_KEY" \
     -H "Content-Type: application/json" \
     -o "$RESP_FILE" -w "%{http_code}" \
@@ -242,12 +265,21 @@ for attempt in 1 2 3; do
   if [ "$HTTP_CODE" != "429" ]; then break; fi
   if [ "$attempt" -lt 3 ]; then sleep $((2 ** attempt)); fi
 done
-# $RESPONSE and $HTTP_CODE are available after the loop
+if [ "$HTTP_CODE" != "200" ]; then
+  printf '%s\n' "$RESPONSE" >&2
+  echo "Error: Firecrawl request failed (HTTP $HTTP_CODE)." >&2
+  exit 1
+fi
+printf '%s\n' "$RESPONSE"
 ```
 
 ### HTTP 401 / 403 (Authentication error)
 
 The API key is invalid or lacks permission. Do not retry — propagate {{msg:AUTH_FAILED}} immediately (`{http_status}`: `401` or `403`).
+
+### Other HTTP 4xx (402, 410, and the rest)
+
+Do not retry and do not treat the response as an empty result. Propagate {{msg:REQUEST_FAILED}} immediately. `{http_status}` is the HTTP status code; `{detail}` is the `error` field of the response body, or the status code when the field is absent. HTTP 410 with `code: "ENDPOINT_REMOVED"` means Firecrawl removed the API version this skill targets, and `replacement` names the new endpoint.
 
 ### Network timeout
 
