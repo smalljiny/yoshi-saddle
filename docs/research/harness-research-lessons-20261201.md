@@ -4,7 +4,7 @@
 
 *작성: 2026-12-01 | SOURCE: `harness-design`(research/01~20, design/overview.md, design/open-issues.md 전부 읽음) | TARGET: yoshi-saddle (`src/` 기준으로 확인)*
 
-1차 분석(`docs/research/harness-spec-adoption-20261201.md`)은 명세(REQ)와 TARGET을 비교했다. 이 문서는 명세 뒤의 **근거와 추론**을 다룬다. 1차 분석이 이미 확인한 결함(D1~D5)과 후보(R·S·G·V·P)는 ID로만 가리키고, 근거가 새로 보태는 것만 적는다.
+1차 분석(`docs/research/harness-spec-adoption-appendix/first-pass-20261201.md`)은 명세(REQ)와 TARGET을 비교했다. 이 문서는 명세 뒤의 **근거와 추론**을 다룬다. 1차 분석이 이미 확인한 결함(D1~D5)과 후보(R·S·G·V·P)는 ID로만 가리키고, 근거가 새로 보태는 것만 적는다.
 
 ## 0. 표기와 확인 범위
 
