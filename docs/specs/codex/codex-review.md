@@ -25,10 +25,10 @@ Codex는 `config.review.engine`의 기본 엔진이다. 별도 어댑터 스킬�
 
 ### 자동 호출
 
-가용성 게이트를 통과하면 어댑터는 snapshot 후 한 번의 Bash 호출(제한 300초)로 다음을 실행한다.
+가용성 게이트를 통과하면 어댑터는 snapshot 후 한 번의 Bash 호출(제한 360초)로 다음을 실행한다.
 
 ```bash
-DEV_CONTEXT_PATH="<workContextPath>" "$TIMEOUT_BIN" 120 codex exec -s workspace-write "$PROMPT" < /dev/null > "$LOG_DIR/stdout" 2> "$LOG_DIR/stderr"
+DEV_CONTEXT_PATH="<workContextPath>" "$TIMEOUT_BIN" 300 codex exec -s workspace-write "$PROMPT" < /dev/null > "$LOG_DIR/stdout" 2> "$LOG_DIR/stderr"
 ```
 
 - `TIMEOUT_BIN`은 `gtimeout`, 없으면 `timeout`이다. 둘 다 없으면 시간 제한 없이 같은 명령을 실행한다.
