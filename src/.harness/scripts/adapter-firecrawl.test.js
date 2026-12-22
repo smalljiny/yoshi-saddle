@@ -251,7 +251,7 @@ each('429 재시도: 429는 다시 시도하고, 이어진 네트워크 실패�
 
 for (const [name, script] of [['search', SEARCH], ['scrape', SCRAPE], ['429 재시도', RETRY]]) {
   each(`${name}: 200이어도 본문이 결과 형식이 아니면 stdout 없이 실패한다`, (shell) => {
-    const bodies = ['', '<html>gateway</html>', '{"success":false,"error":"x"}', '{"success":false,"data":{}}', '{"success":true}', '{"data":[]}', 'null']
+    const bodies = ['', '<html>gateway</html>', '{"success":false,"error":"x"}', '{"success":false,"data":{}}', '{"success":true}', '{"data":[]}', 'null', '{"data":{}}{"data":{}}']
     for (const body of bodies) {
       const r = run(shell, script, [{ code: '200', body }], INPUT)
       assert.equal(r.status, 1, body)
@@ -273,6 +273,7 @@ each('search: 결과가 0건인 응답은 성공한다', (shell) => {
 each('잘못된 LIMIT·formats 값이면 요청하지 않고 실패한다', (shell) => {
   const cases = [
     ...[SEARCH, RETRY, START].flatMap((b) => ['abc', '"5"', '0', '-1', '1.5'].map((LIMIT) => [b, { LIMIT }])),
+    [SEARCH, { QUERY: '' }], [RETRY, { QUERY: '' }], [SCRAPE, { URL: '' }], [START, { URL: '' }],
     ...['markdown', '"markdown"', '{}'].flatMap((f) => [[SCRAPE, { FORMATS_JSON: f }], [START, { SCRAPE_FORMATS_JSON: f }]]),
   ]
   for (const [script, env] of cases) {
@@ -312,6 +313,10 @@ each('poll: 완료 응답의 next를 끝까지 따라가 합친다', (shell) => 
   assert.deepEqual(out.data.map((d) => d.markdown), ['p1', 'p2', 'p3'])
   assert.ok(!('next' in out))
   assert.ok(r.args[1].includes(nextUrl(1)) && r.args[2].includes(nextUrl(2)))
+  for (const args of r.args) {
+    assert.ok(args.includes('Authorization: Bearer test-key'))
+    assert.equal(args[args.indexOf('--max-time') + 1], '30')
+  }
   assert.deepEqual(r.leftovers, [])
 })
 
@@ -323,7 +328,7 @@ each('poll: next 쪽이 비어 있으면 next가 남아 있어도 완료로 끝�
 })
 
 each('poll: next 쪽을 받지 못하면 받은 데이터를 partial로 내고 이유를 알린다', (shell) => {
-  const failures = [NET_FAIL, json({ error: 'x' }, '500'), { code: '200', body: '' }, { code: '200', body: '<html>' }, json({ status: 'completed' }), { ...page(2), exit: 28 }]
+  const failures = [NET_FAIL, json({ error: 'x' }, '500'), { code: '200', body: '' }, { code: '200', body: '<html>' }, json({ status: 'completed' }), { ...page(2), exit: 28 }, json({ success: false, error: 'x', data: [] }), json({ error: 'x' }, '401')]
   for (const bad of failures) {
     const label = JSON.stringify(bad)
     const r = run(shell, POLL, [page(1, nextUrl(1)), bad], JOB)
@@ -334,7 +339,7 @@ each('poll: next 쪽을 받지 못하면 받은 데이터를 partial로 내고 �
 })
 
 each('poll: 다른 주소의 next에는 API 키를 보내지 않는다', (shell) => {
-  for (const next of ['https://evil.example/v2/crawl/job-1?skip=1', 'https://api.firecrawl.dev.evil.example/v2/crawl/job-1?skip=1', 'http://api.firecrawl.dev/v2/crawl/job-1?skip=1', 'https://api.firecrawl.dev/v2/crawl/other?skip=1']) {
+  for (const next of ['https://evil.example/v2/crawl/job-1?skip=1', 'https://api.firecrawl.dev.evil.example/v2/crawl/job-1?skip=1', 'http://api.firecrawl.dev/v2/crawl/job-1?skip=1', 'https://api.firecrawl.dev/v2/crawl/other?skip=1', 'https://api.firecrawl.dev/v2/crawl/job-10?skip=1']) {
     const r = run(shell, POLL, [page(1, next), page(2)], JOB)
     assert.equal(r.calls, 1, next)
     assert.equal(JSON.parse(r.stdout).status, 'partial', next)
@@ -349,4 +354,46 @@ each('poll: next는 5쪽까지만 따라가고 남으면 partial로 낸다', (sh
   const out = JSON.parse(r.stdout)
   assert.equal(out.status, 'partial')
   assert.equal(out.data.length, 6)
+})
+
+each('poll: 완료 응답에 data 배열이 없거나 success가 false면 stdout 없이 실패한다', (shell) => {
+  for (const body of [{ status: 'completed' }, { success: false, status: 'completed', error: 'x', data: [] }, { status: 'completed', data: { a: 1 } }]) {
+    const label = JSON.stringify(body)
+    const r = run(shell, POLL, [json(body)], JOB)
+    assert.equal(r.status, 1, label)
+    assert.equal(r.stdout, '', label)
+    assert.ok(r.stderr.includes(label), label)
+    assert.match(r.stderr, /unexpected response/i, label)
+  }
+})
+
+each('poll: 완료된 쪽이 0개면 빈 결과로 성공한다', (shell) => {
+  const r = run(shell, POLL, [json({ status: 'completed', data: [] })], JOB)
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(JSON.parse(r.stdout), { status: 'completed', data: [] })
+})
+
+each('poll: status가 없는 응답이 이어지면 본문을 알리고 실패한다', (shell) => {
+  const r = run(shell, POLL, Array(5).fill(json({ success: false, error: 'Job expired' })), JOB)
+  assert.equal(r.status, 1)
+  assert.equal(r.stdout, '')
+  assert.match(r.stderr, /Job expired/)
+})
+
+each('poll: 이어 받기의 429는 한 번만 다시 시도한다', (shell) => {
+  const limited = json({ error: 'slow down' }, '429')
+  const ok = run(shell, POLL, [page(1, nextUrl(1)), limited, page(2, null)], JOB)
+  assert.equal(ok.calls, 3)
+  assert.equal(JSON.parse(ok.stdout).status, 'completed')
+  const bad = run(shell, POLL, [page(1, nextUrl(1)), limited, limited, page(2, null)], JOB)
+  assert.equal(bad.calls, 3)
+  assert.equal(JSON.parse(bad.stdout).status, 'partial')
+  assert.match(bad.stderr, /slow down/)
+})
+
+each('crawl 시작: 작업 id를 stderr에 남긴다', (shell) => {
+  const r = run(shell, START, [json({ success: true, id: 'job-1' })], INPUT)
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout, '')
+  assert.match(r.stderr, /job-1/)
 })

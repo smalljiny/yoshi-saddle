@@ -52,9 +52,10 @@ HTTP 200 alone is not success. The search and scrape blocks print the body to st
 **curl template:**
 ```bash
 BODY=$(jq -cn --arg q "$QUERY" --argjson lim "${LIMIT:-10}" '
-  if ($lim | type) == "number" and $lim >= 1 and $lim == ($lim | floor) then {"query": $q, "limit": $lim}
+  if $q == "" then error("QUERY is empty")
+  elif ($lim | type) == "number" and $lim >= 1 and $lim == ($lim | floor) then {"query": $q, "limit": $lim}
   else error("LIMIT must be a positive integer") end') || {
-  echo "Error: invalid request input (LIMIT)." >&2
+  echo "Error: invalid request input (QUERY or LIMIT)." >&2
   exit 1
 }
 RESP_FILE=$(mktemp)
@@ -95,9 +96,10 @@ cat "$RESP_FILE"
 ```bash
 FORMATS_JSON=${FORMATS_JSON:-'["markdown"]'}
 BODY=$(jq -cn --arg u "$URL" --argjson fmt "$FORMATS_JSON" '
-  if ($fmt | type) == "array" then {"url": $u, "formats": $fmt}
+  if $u == "" then error("URL is empty")
+  elif ($fmt | type) == "array" then {"url": $u, "formats": $fmt}
   else error("FORMATS_JSON must be a JSON array") end') || {
-  echo "Error: invalid request input (FORMATS_JSON)." >&2
+  echo "Error: invalid request input (URL or FORMATS_JSON)." >&2
   exit 1
 }
 RESP_FILE=$(mktemp)
@@ -137,17 +139,18 @@ cat "$RESP_FILE"
 
 **Note:** Suited for small crawls (≤10 pages). The 5-poll / 50-second budget may be exhausted for larger sites; partial results are returned in that case.
 
-Run Step 1 and Step 2 in one Bash call: concatenate both blocks in order, because `$JOB_ID` does not survive into a separate call. Set the Bash tool `timeout` to `420000` for that call; the default of 120 seconds is shorter than the worst case (about 400 seconds).
+Run Step 1 and Step 2 in one Bash call: concatenate both blocks in order, because `$JOB_ID` does not survive into a separate call. Set the Bash tool `timeout` to `480000` for that call; the default of 120 seconds is shorter than the worst case (about 430 seconds). Step 1 prints the job id to stderr; when Step 2 fails or is cut off, set `JOB_ID` to that id and run Step 2 alone instead of starting a second crawl.
 
 #### Step 1: Start job (POST)
 
 ```bash
 SCRAPE_FORMATS_JSON=${SCRAPE_FORMATS_JSON:-'["markdown"]'}
 BODY=$(jq -cn --arg u "$URL" --argjson lim "${LIMIT:-10}" --argjson fmt "$SCRAPE_FORMATS_JSON" '
-  if ($lim | type) != "number" or $lim < 1 or $lim != ($lim | floor) then error("LIMIT must be a positive integer")
+  if $u == "" then error("URL is empty")
+  elif ($lim | type) != "number" or $lim < 1 or $lim != ($lim | floor) then error("LIMIT must be a positive integer")
   elif ($fmt | type) != "array" then error("SCRAPE_FORMATS_JSON must be a JSON array")
   else {"url": $u, "limit": $lim, "scrapeOptions": {"formats": $fmt}} end') || {
-  echo "Error: invalid request input (LIMIT or SCRAPE_FORMATS_JSON)." >&2
+  echo "Error: invalid request input (URL, LIMIT, or SCRAPE_FORMATS_JSON)." >&2
   exit 1
 }
 CRAWL_RESP_FILE=$(mktemp)
@@ -170,6 +173,7 @@ if [ -z "$JOB_ID" ]; then
   exit 1
 fi
 rm -f "$CRAWL_RESP_FILE"
+echo "Crawl job id: $JOB_ID" >&2
 ```
 
 #### Step 2: Poll for completion (GET)
@@ -178,7 +182,7 @@ Poll interval: **10 seconds**, max attempts: **5**
 
 ```bash
 if [ -z "${JOB_ID:-}" ]; then
-  echo "Error: JOB_ID is empty. Run Step 1 and Step 2 in one Bash call." >&2
+  echo "Error: JOB_ID is empty. Run Step 1 and Step 2 in one Bash call, or set JOB_ID to the id Step 1 printed." >&2
   exit 1
 fi
 POLL_FILE=$(mktemp)
@@ -221,7 +225,8 @@ for i in $(seq 1 5); do
   STATUS=$(printf '%s\n' "$STATUS_RESPONSE" | jq -r '.status // empty' 2>/dev/null)
   if [ -z "$STATUS" ]; then
     if [ "$i" -lt 5 ]; then continue; fi
-    echo "Error: Firecrawl returned invalid JSON during crawl polling." >&2
+    cat "$POLL_FILE" >&2
+    echo "Error: Firecrawl returned an unexpected response body during crawl polling." >&2
     exit 1
   fi
   if [ "$STATUS" = "completed" ]; then break; fi
@@ -242,8 +247,14 @@ done
 
 # A completed response larger than 10 MB is split; .next points to the rest.
 if [ "$STATUS" = "completed" ]; then
+  if ! jq -es 'length == 1 and (.[0] | .success != false and (.data | type) == "array")' "$POLL_FILE" >/dev/null 2>&1; then
+    cat "$POLL_FILE" >&2
+    echo "Error: Firecrawl returned an unexpected response body for the completed crawl." >&2
+    exit 1
+  fi
   cp "$POLL_FILE" "$RESULT_FILE"
   INCOMPLETE=""
+  RETRIED=""
   PAGES=0
   NEXT=$(jq -r '.next // empty' "$RESULT_FILE")
   while [ -n "$NEXT" ]; do
@@ -252,14 +263,20 @@ if [ "$STATUS" = "completed" ]; then
       *) INCOMPLETE="unexpected next URL"; break ;;
     esac
     if [ "$PAGES" -ge 5 ]; then INCOMPLETE="more than 5 follow-up pages"; break; fi
-    PAGES=$((PAGES + 1))
     : > "$POLL_FILE"
     POLL_HTTP=$(curl -s --max-time 30 -X GET "$NEXT" \
       -H "Authorization: Bearer $FIRECRAWL_API_KEY" \
       -o "$POLL_FILE" -w "%{http_code}") || POLL_HTTP="000"
-    if [ "$POLL_HTTP" != "200" ]; then INCOMPLETE="HTTP $POLL_HTTP on a follow-up page"; break; fi
-    if ! jq -s 'if length == 2 and (.[1].data | type) == "array" then .[0] + {data: ((.[0].data // []) + .[1].data)}
+    if [ "$POLL_HTTP" = "429" ] && [ -z "$RETRIED" ]; then RETRIED=1; sleep 4; continue; fi
+    if [ "$POLL_HTTP" != "200" ]; then
+      cat "$POLL_FILE" >&2
+      INCOMPLETE="HTTP $POLL_HTTP on a follow-up page"
+      break
+    fi
+    PAGES=$((PAGES + 1))
+    if ! jq -s 'if length == 2 and .[1].success != false and (.[1].data | type) == "array" then .[0] + {data: (.[0].data + .[1].data)}
         else error("unexpected page") end' "$RESULT_FILE" "$POLL_FILE" > "$MERGE_FILE" 2>/dev/null; then
+      cat "$POLL_FILE" >&2
       INCOMPLETE="unexpected response body on a follow-up page"
       break
     fi
@@ -269,14 +286,14 @@ if [ "$STATUS" = "completed" ]; then
   done
   if [ -n "$INCOMPLETE" ]; then
     echo "Warning: crawl results are incomplete ($INCOMPLETE)." >&2
-    jq '{status: "partial", data: (.data // [])}' "$RESULT_FILE"
+    jq '{status: "partial", data: .data}' "$RESULT_FILE"
   else
     jq 'del(.next)' "$RESULT_FILE"
   fi
 fi
 ```
 
-When a completed crawl has a `next` URL, the block follows it for up to 5 more pages and merges their `data`. If a page cannot be fetched, more pages remain, or the URL is not this job's URL on `api.firecrawl.dev`, it prints the pages received so far with `"status": "partial"` and the reason on stderr. Report a `partial` result to the caller as incomplete.
+When a completed crawl has a `next` URL, the block follows it for up to 5 more pages and merges their `data`. It retries a 429 once per crawl. If a page cannot be fetched, more pages remain, or the URL is not this job's URL on `api.firecrawl.dev`, it prints the pages received so far with `"status": "partial"` and the reason on stderr. Report a `partial` result to the caller as incomplete. This applies to every follow-up failure, including 401, 403, 429, 5xx, and network failures: the rules under Rate Limits & Error Handling that propagate an error cover only the start call and polling before `completed`.
 
 **Raw response fields:**
 - `data[].metadata.title` — title of each page
@@ -341,9 +358,10 @@ Apply this pattern to any operation (example shown for `/v2/search`):
 
 ```bash
 BODY=$(jq -cn --arg q "$QUERY" --argjson lim "${LIMIT:-10}" '
-  if ($lim | type) == "number" and $lim >= 1 and $lim == ($lim | floor) then {"query": $q, "limit": $lim}
+  if $q == "" then error("QUERY is empty")
+  elif ($lim | type) == "number" and $lim >= 1 and $lim == ($lim | floor) then {"query": $q, "limit": $lim}
   else error("LIMIT must be a positive integer") end') || {
-  echo "Error: invalid request input (LIMIT)." >&2
+  echo "Error: invalid request input (QUERY or LIMIT)." >&2
   exit 1
 }
 RESP_FILE=$(mktemp)
@@ -385,15 +403,15 @@ For `/v2/search`, `/v2/scrape`, and the `/v2/crawl` start call, do not retry; pr
 
 ### Network failure or timeout (HTTP code `000`)
 
-`--max-time 30` is set on all curl calls. On a connection error, timeout, or cut-off transfer, propagate {{msg:REQUEST_FAILED}} without retrying, including during crawl polling (`{http_status}`: `000`; `{detail}`: a short description of the network error or timeout). Do not return data from an earlier poll.
+`--max-time 30` is set on all curl calls. On a connection error, timeout, or cut-off transfer, propagate {{msg:REQUEST_FAILED}} without retrying, including during crawl polling (`{http_status}`: `000`; `{detail}`: a short description of the network error or timeout). Do not return data from an earlier poll. Exception: a failure while following `next` after `completed` returns the received pages as `partial` (see `/v2/crawl` Step 2).
 
 ### Unexpected HTTP 200 body
 
-The body is empty, not a single JSON object, has `success: false`, or lacks an object `data`. Do not retry and do not treat it as zero results; propagate {{msg:REQUEST_FAILED}} (`{http_status}`: `200`; `{detail}`: the `error` field of the body, or a short description when the field is absent).
+For `/v2/search` and `/v2/scrape`: the body is empty, not a single JSON object, has `success: false`, or lacks an object `data`. For a `completed` crawl: the body has `success: false` or lacks an array `data`. The crawl start response has no `data`; it needs only `id`. In these cases do not treat it as zero results; propagate {{msg:REQUEST_FAILED}} (`{http_status}`: `200`; `{detail}`: the `error` field of the body, or a short description when the field is absent).
 
 ### Invalid input value
 
-When `LIMIT` is not a positive integer or a formats value is not a JSON array, the block exits before sending a request. Fix the value and run it again.
+When `QUERY` or `URL` is empty, `LIMIT` is not a positive integer, or a formats value is not a JSON array, the block exits before sending a request. Fix the value and run it again.
 
 ### /crawl polling failure (5 attempts exhausted)
 
