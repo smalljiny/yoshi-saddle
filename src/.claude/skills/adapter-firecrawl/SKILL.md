@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 name: adapter-firecrawl
 description: Search-adapter skill that calls Firecrawl REST API v2 via Bash curl. Loaded by skill-registry with [search-adapter, firecrawl] tags. Requires $FIRECRAWL_API_KEY. Provides /v2/search, /v2/scrape, and /v2/crawl operations.
 origin: harness
@@ -35,6 +35,10 @@ Before printing each message, look its ID up in the catalog text you read. When 
 
 All requests include `Authorization: Bearer $FIRECRAWL_API_KEY` and `--max-time 30`.
 
+Every curl call sets the HTTP code to `000` when curl itself fails (connection error, timeout, or a transfer cut off mid-body), so a truncated body is never read as a result even if the server had already sent 200.
+
+`$FIRECRAWL_API_KEY` appears as a `-H` argument, which other users of a shared system can see via `ps aux`. On shared servers, inject the key via `curl -K -`.
+
 Use `jq -cn --arg val "$VALUE" '{field: $val}'` to safely escape user input before passing to curl.
 
 ### /v2/search — Web Search
@@ -51,13 +55,14 @@ HTTP_CODE=$(curl -s --max-time 30 -X POST https://api.firecrawl.dev/v2/search \
   -H "Authorization: Bearer $FIRECRAWL_API_KEY" \
   -H "Content-Type: application/json" \
   -o "$RESP_FILE" -w "%{http_code}" \
-  -d "$(jq -cn --arg q "$QUERY" --argjson lim "${LIMIT:-10}" '{"query": $q, "limit": $lim}')")
+  -d "$(jq -cn --arg q "$QUERY" --argjson lim "${LIMIT:-10}" '{"query": $q, "limit": $lim}')") || HTTP_CODE="000"
 
-cat "$RESP_FILE"
 if [ "$HTTP_CODE" != "200" ]; then
+  cat "$RESP_FILE" >&2
   echo "Error: Firecrawl request failed (HTTP $HTTP_CODE)." >&2
   exit 1
 fi
+cat "$RESP_FILE"
 ```
 
 **Raw response fields** (`data` is an object keyed by source; web results are in `data.web`, treat a missing `data.web` as an empty array):
@@ -82,13 +87,14 @@ HTTP_CODE=$(curl -s --max-time 30 -X POST https://api.firecrawl.dev/v2/scrape \
   -H "Authorization: Bearer $FIRECRAWL_API_KEY" \
   -H "Content-Type: application/json" \
   -o "$RESP_FILE" -w "%{http_code}" \
-  -d "$(jq -cn --arg u "$URL" --argjson fmt "$FORMATS_JSON" '{"url": $u, "formats": $fmt}')")
+  -d "$(jq -cn --arg u "$URL" --argjson fmt "$FORMATS_JSON" '{"url": $u, "formats": $fmt}')") || HTTP_CODE="000"
 
-cat "$RESP_FILE"
 if [ "$HTTP_CODE" != "200" ]; then
+  cat "$RESP_FILE" >&2
   echo "Error: Firecrawl request failed (HTTP $HTTP_CODE)." >&2
   exit 1
 fi
+cat "$RESP_FILE"
 ```
 
 **Raw response fields:**
@@ -118,13 +124,15 @@ HTTP_CODE=$(curl -s --max-time 30 -X POST https://api.firecrawl.dev/v2/crawl \
   -H "Content-Type: application/json" \
   -o "$CRAWL_RESP_FILE" -w "%{http_code}" \
   -d "$(jq -cn --arg u "$URL" --argjson lim "${LIMIT:-10}" --argjson fmt "$SCRAPE_FORMATS_JSON" \
-        '{"url": $u, "limit": $lim, "scrapeOptions": {"formats": $fmt}}')")
+        '{"url": $u, "limit": $lim, "scrapeOptions": {"formats": $fmt}}')") || HTTP_CODE="000"
 
-if [ "$HTTP_CODE" -ge 400 ]; then
+if [ "$HTTP_CODE" != "200" ]; then
   cat "$CRAWL_RESP_FILE" >&2
+  echo "Error: Firecrawl request failed (HTTP $HTTP_CODE) while starting the crawl." >&2
   exit 1
 fi
 JOB_ID=$(jq -r '.id // empty' "$CRAWL_RESP_FILE")
+rm -f "$CRAWL_RESP_FILE"
 if [ -z "$JOB_ID" ]; then
   echo "Error: Firecrawl did not return a job id" >&2
   exit 1
@@ -140,9 +148,14 @@ POLL_FILE=$(mktemp)
 trap 'rm -f "$POLL_FILE"' EXIT
 for i in $(seq 1 5); do
   sleep 10
+  : > "$POLL_FILE"
   POLL_HTTP=$(curl -s --max-time 30 -X GET "https://api.firecrawl.dev/v2/crawl/$JOB_ID" \
     -H "Authorization: Bearer $FIRECRAWL_API_KEY" \
-    -o "$POLL_FILE" -w "%{http_code}")
+    -o "$POLL_FILE" -w "%{http_code}") || POLL_HTTP="000"
+  if [ "$POLL_HTTP" = "000" ]; then
+    echo "Error: Firecrawl network error or timeout during crawl polling." >&2
+    exit 1
+  fi
   if [ "$POLL_HTTP" = "401" ] || [ "$POLL_HTTP" = "403" ]; then
     echo "Error: Firecrawl API authentication failed (HTTP $POLL_HTTP)." >&2
     exit 1
@@ -152,14 +165,14 @@ for i in $(seq 1 5); do
     echo "Error: Firecrawl rate limit exceeded during crawl polling." >&2
     exit 1
   fi
-  if [ "$POLL_HTTP" -ge 400 ] && [ "$POLL_HTTP" -lt 500 ]; then
-    cat "$POLL_FILE" >&2
-    echo "Error: Firecrawl request failed (HTTP $POLL_HTTP) during crawl polling." >&2
-    exit 1
-  fi
-  if [ "$POLL_HTTP" -ge 500 ] 2>/dev/null; then
+  if [ "$POLL_HTTP" -ge 500 ]; then
     if [ "$i" -lt 5 ]; then continue; fi
     echo "Error: Firecrawl server error (HTTP $POLL_HTTP) during crawl polling." >&2
+    exit 1
+  fi
+  if [ "$POLL_HTTP" != "200" ]; then
+    cat "$POLL_FILE" >&2
+    echo "Error: Firecrawl request failed (HTTP $POLL_HTTP) during crawl polling." >&2
     exit 1
   fi
   STATUS_RESPONSE=$(cat "$POLL_FILE")
@@ -256,11 +269,12 @@ RESP_FILE=$(mktemp)
 trap 'rm -f "$RESP_FILE"' EXIT
 RESPONSE=""
 for attempt in 1 2 3; do
+  : > "$RESP_FILE"
   HTTP_CODE=$(curl -s --max-time 30 -X POST https://api.firecrawl.dev/v2/search \
     -H "Authorization: Bearer $FIRECRAWL_API_KEY" \
     -H "Content-Type: application/json" \
     -o "$RESP_FILE" -w "%{http_code}" \
-    -d "$(jq -cn --arg q "$QUERY" --argjson lim "${LIMIT:-10}" '{"query": $q, "limit": $lim}')")
+    -d "$(jq -cn --arg q "$QUERY" --argjson lim "${LIMIT:-10}" '{"query": $q, "limit": $lim}')") || HTTP_CODE="000"
   RESPONSE=$(cat "$RESP_FILE")
   if [ "$HTTP_CODE" != "429" ]; then break; fi
   if [ "$attempt" -lt 3 ]; then sleep $((2 ** attempt)); fi
@@ -281,9 +295,13 @@ The API key is invalid or lacks permission. Do not retry — propagate {{msg:AUT
 
 Do not retry and do not treat the response as an empty result. Propagate {{msg:REQUEST_FAILED}} immediately. `{http_status}` is the HTTP status code; `{detail}` is the `error` field of the response body, or the status code when the field is absent. HTTP 410 with `code: "ENDPOINT_REMOVED"` means Firecrawl removed the API version this skill targets, and `replacement` names the new endpoint.
 
-### Network timeout
+### HTTP 5xx (Server error)
 
-`--max-time 30` is set on all curl calls. On timeout, return an error without retrying.
+For `/v2/search`, `/v2/scrape`, and the `/v2/crawl` start call, do not retry; propagate {{msg:REQUEST_FAILED}} with the same `{http_status}` and `{detail}` rules as other HTTP 4xx. During crawl polling, a 5xx response uses up one of the 5 polls; if the 5th poll also returns 5xx, propagate {{msg:REQUEST_FAILED}}.
+
+### Network failure or timeout (HTTP code `000`)
+
+`--max-time 30` is set on all curl calls. On a connection error, timeout, or cut-off transfer, return an error without retrying, including during crawl polling. Do not return data from an earlier poll.
 
 ### /crawl polling failure (5 attempts exhausted)
 

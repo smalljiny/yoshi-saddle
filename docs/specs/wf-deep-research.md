@@ -19,7 +19,7 @@
 
 | 필드 | 값 |
 |------|----|
-| `version` | `1` |
+| `version` | `4` |
 | `name` | `adapter-deep-research` |
 | `description` | skill-registry search-adapter 기반 심층 연구 워크플로우 |
 | `origin` | `harness` |
