@@ -18,7 +18,7 @@
 
 | 필드 | 값 |
 |------|----|
-| `version` | `6` |
+| `version` | `7` |
 | `name` | `adapter-firecrawl` |
 | `origin` | `harness` |
 | `capabilities` | `[search-adapter, firecrawl]` |
@@ -30,7 +30,7 @@
 | `## When to Activate` | `$FIRECRAWL_API_KEY` 설정 여부, skill-registry 쿼리 조건, MCP 공존 시 비활성화 |
 | `## Search Procedure` | `/v2/search`, `/v2/scrape`, `/v2/crawl` curl 템플릿 |
 | `## Response Format` | 공통 스키마 + snippet 매핑 규칙 + title fallback |
-| `## Rate Limits & Error Handling` | API 키 미설정, 429 재시도, 401/403, 그 밖의 4xx, 5xx, 네트워크 실패·timeout, 폴링 실패 |
+| `## Rate Limits & Error Handling` | API 키 미설정, 429 재시도, 401/403, 그 밖의 4xx, 5xx, 네트워크 실패·timeout, 예상 밖 200 본문, 잘못된 입력값, 폴링 실패 |
 
 ## 동작
 
@@ -49,10 +49,13 @@
 
 **`/v2/crawl`** — 다중 페이지 크롤 (2단계)
 
+- 두 단계를 한 번의 Bash 호출로 실행한다(timeout 480000ms). `JOB_ID`는 별도 호출로 전달되지 않으며, 비어 있으면 Step 2가 요청 없이 실패한다. Step 1이 stderr에 남긴 작업 id로 Step 2만 다시 실행할 수 있다
 - Step 1: POST로 잡 시작 → `JOB_ID` 추출 (HTTP 상태 코드 가드 포함)
 - Step 2: 10초 간격, 최대 5회 폴링 (GET `/v2/crawl/<job-id>`)
-- 폴링 루프에서 네트워크 실패·401/403·그 밖의 4xx는 즉시 종료하고, 429·5xx·해석할 수 없는 JSON은 남은 횟수 안에서 다시 폴링한다
+- 폴링 루프에서 네트워크 실패·401/403·그 밖의 4xx는 즉시 종료하고, 429·5xx·해석할 수 없는 JSON·`status` 없는 응답은 남은 횟수 안에서 다시 폴링한다
 - 폴링마다 응답 파일을 비워 이전 폴링의 응답이 결과로 나가지 않게 한다
+- 완료 응답에 `next`가 있으면(응답이 10MB를 넘을 때) 최대 5쪽을 더 받아 `data`를 합친다. 빈 쪽을 만나면 완료로 끝낸다. 429는 한 번만 다시 시도한다
+- 이어 받기에 실패하거나 쪽이 더 남으면 받은 데이터를 `partial`로 내고 이유를 stderr에 적는다. `next`가 `api.firecrawl.dev`의 해당 작업 주소가 아니면 API 키를 보내지 않도록 요청하지 않는다
 - 5회 내 미완료: `data` 비어 있지 않으면 partial 반환, 비어 있으면 timeout 에러
 
 ### 반환 스키마
@@ -90,6 +93,9 @@ title이 없으면 URL의 도메인(호스트)을 fallback으로 사용한다.
 | 그 밖의 HTTP 4xx (402·410 등) | 즉시 에러 전파 (재시도 없음). 빈 결과로 처리하지 않는다 |
 | HTTP 5xx | search·scrape·crawl 시작은 즉시 에러 전파 (재시도 없음). crawl 폴링은 남은 횟수 안에서 다시 폴링하고 5회째도 5xx면 에러 전파 |
 | 네트워크 실패·timeout | 연결 실패, `--max-time 30` 초과, 본문 수신 중 끊김은 에러 반환 (폴링 포함 재시도 없음). 먼저 받은 200 상태나 이전 폴링 데이터를 결과로 쓰지 않는다 |
+| 예상 밖의 200 본문 | search·scrape는 본문이 JSON 객체 하나이고 `success`가 `false`가 아니며 `data`가 객체일 때만 성공이다. 완료된 crawl은 `success`가 `false`가 아니고 `data`가 배열이어야 한다. crawl 시작은 비어 있지 않은 문자열 `id`가 있어야 하고, 5회째에도 진행 중인 응답은 `data`가 배열일 때만 partial로 낸다. 아니면 에러 전파 (재시도 없음). 결과 0건(`data.web: []`)은 성공이다 |
+| 잘못된 입력값 | `QUERY`·`URL`이 비었거나 `LIMIT`이 양의 정수가 아니거나 formats가 JSON 배열이 아니면 요청하지 않고 에러 반환 |
+| crawl 완료 뒤 이어 받기 실패 | 위 행보다 우선한다. 401·429·5xx·네트워크 실패를 포함해, 받은 데이터를 `partial`로 반환하고 이유를 stderr에 적는다 |
 | crawl 폴링 5회 실패 | partial(data 있음) 또는 timeout 에러(data 없음) |
 
 오류 본문과 메시지는 stderr로, 성공한 결과만 stdout으로 낸다. 이 정책은 `.harness/scripts/adapter-firecrawl.test.js`가 스킬의 셸 블록을 가짜 `curl`로 실행해 zsh와 bash에서 검사한다.
