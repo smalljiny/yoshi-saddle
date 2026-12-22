@@ -18,7 +18,7 @@
 
 | 필드 | 값 |
 |------|----|
-| `version` | `5` |
+| `version` | `6` |
 | `name` | `adapter-firecrawl` |
 | `origin` | `harness` |
 | `capabilities` | `[search-adapter, firecrawl]` |
@@ -30,7 +30,7 @@
 | `## When to Activate` | `$FIRECRAWL_API_KEY` 설정 여부, skill-registry 쿼리 조건, MCP 공존 시 비활성화 |
 | `## Search Procedure` | `/v2/search`, `/v2/scrape`, `/v2/crawl` curl 템플릿 |
 | `## Response Format` | 공통 스키마 + snippet 매핑 규칙 + title fallback |
-| `## Rate Limits & Error Handling` | API 키 미설정, 429 재시도, 401/403, 그 밖의 4xx, timeout, 폴링 실패 |
+| `## Rate Limits & Error Handling` | API 키 미설정, 429 재시도, 401/403, 그 밖의 4xx, 5xx, 네트워크 실패·timeout, 폴링 실패 |
 
 ## 동작
 
@@ -51,7 +51,8 @@
 
 - Step 1: POST로 잡 시작 → `JOB_ID` 추출 (HTTP 상태 코드 가드 포함)
 - Step 2: 10초 간격, 최대 5회 폴링 (GET `/v2/crawl/<job-id>`)
-- 폴링 루프에서 401/403과 그 밖의 4xx 즉시 종료, 429 재시도, 5xx 일시 오류 처리, invalid JSON 가드 적용
+- 폴링 루프에서 네트워크 실패·401/403·그 밖의 4xx는 즉시 종료하고, 429·5xx·해석할 수 없는 JSON은 남은 횟수 안에서 다시 폴링한다
+- 폴링마다 응답 파일을 비워 이전 폴링의 응답이 결과로 나가지 않게 한다
 - 5회 내 미완료: `data` 비어 있지 않으면 partial 반환, 비어 있으면 timeout 에러
 
 ### 반환 스키마
@@ -87,8 +88,11 @@ title이 없으면 URL의 도메인(호스트)을 fallback으로 사용한다.
 | HTTP 429 | 지수 백오프(2s, 4s) 최대 3회 재시도 후 에러 전파 |
 | HTTP 401/403 | 즉시 에러 전파 (재시도 없음) |
 | 그 밖의 HTTP 4xx (402·410 등) | 즉시 에러 전파 (재시도 없음). 빈 결과로 처리하지 않는다 |
-| 네트워크 timeout | `--max-time 30` 초과 시 에러 반환 (재시도 없음) |
+| HTTP 5xx | search·scrape·crawl 시작은 즉시 에러 전파 (재시도 없음). crawl 폴링은 남은 횟수 안에서 다시 폴링하고 5회째도 5xx면 에러 전파 |
+| 네트워크 실패·timeout | 연결 실패, `--max-time 30` 초과, 본문 수신 중 끊김은 에러 반환 (폴링 포함 재시도 없음). 먼저 받은 200 상태나 이전 폴링 데이터를 결과로 쓰지 않는다 |
 | crawl 폴링 5회 실패 | partial(data 있음) 또는 timeout 에러(data 없음) |
+
+오류 본문과 메시지는 stderr로, 성공한 결과만 stdout으로 낸다. 이 정책은 `.harness/scripts/adapter-firecrawl.test.js`가 스킬의 셸 블록을 가짜 `curl`로 실행해 zsh와 bash에서 검사한다.
 
 ## 로드 방법
 
