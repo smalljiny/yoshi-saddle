@@ -87,22 +87,22 @@
 - **Done**: f378c5e79c1e3b22edec32235c70c77d3b8287b6
 - **Commit**: `feat(harness): 하네스 전용 Python 환경 정의와 설치 명령을 추가한다`
 
-### [ ] Story 2: `run.sh` 일반 실행
+### [x] Story 2: `run.sh` 일반 실행
 - **Type**: infra
 - **Goal**: 하네스 Python 스크립트를 하네스 환경에서 실행하고 환경 실패와 스크립트 실패를 종료 코드로 구분한다.
 - **Tasks**:
-  - [ ] T2.1 — 일반 실행의 실패하는 시험을 작성한다
+  - [x] T2.1 — 일반 실행의 실패하는 시험을 작성한다
     - `scripts/harness-runtime-run.test.sh`
-  - [ ] T2.2 — 인자 검사와 준비 상태 판정을 구현한다
+  - [x] T2.2 — 인자 검사와 준비 상태 판정을 구현한다
     - `src/.harness/runtime/run.sh`. 스펙 3.4의 인자 규칙.
     - `--guard`는 이 Story에서는 지원하지 않는 인자로 보고 스펙 3.4의 보호 실행 인자 오류와 같은 코드(2)로 막는다.
     - 판정과 시험 실행 함수는 `setup.sh`의 것과 같은 본문을 쓴다. 공유 파일을 새로 만들지 않고, 두 본문이 같은지를 시험으로 확인한다.
-  - [ ] T2.3 — 자식 프로세스 실행과 비정상 종료 뒤의 재판정을 구현한다
+  - [x] T2.3 — 자식 프로세스 실행과 비정상 종료 뒤의 재판정을 구현한다
     - `<script>`는 절대 경로로 넘겨 호출자의 작업 폴더를 유지한다. `exec`를 쓰면 재판정할 수 없으므로 쓰지 않는다.
     - 종료 코드는 스펙 3.4 표의 "일반" 열, 입출력은 입출력 표의 "일반" 열을 따른다.
-  - [ ] T2.4 — 스펙 3.3 형식의 복구 명령을 만드는 함수를 작성한다
+  - [x] T2.4 — 스펙 3.3 형식의 복구 명령을 만드는 함수를 작성한다
 - **Completion Criteria**:
-  - [ ] `bash scripts/harness-runtime-run.test.sh`가 exit 0이며 다음을 포함한다.
+  - [x] `bash scripts/harness-runtime-run.test.sh`가 exit 0이며 다음을 포함한다.
     - 스펙 3.4 종료 코드 표의 "일반" 열 전체: 0, 2, 그 밖의 코드, 신호, 스크립트가 낸 64와 78, 인자 오류
     - 스펙 3.5 상태 표의 `run.sh` 열
     - 네 파일(환경 정의 세 파일과 `definition.sha256`) 각각이 새 버전이거나 없는 경우를 기존 설치가 있을 때와 없을 때 모두 확인: exit 78, 스크립트와 `uv` 호출 0회
@@ -114,7 +114,8 @@
     - 공백과 작은따옴표가 든 프로젝트 경로의 복구 명령을 그대로 실행하면 `setup.sh`가 실행됨
     - `--guard`를 준 실행은 스크립트를 부르지 않고 exit 2
     - `run.sh`와 `setup.sh`의 판정·시험 실행 함수 본문이 같음
-  - [ ] `bash -n src/.harness/runtime/run.sh`가 exit 0이다.
+  - [x] `bash -n src/.harness/runtime/run.sh`가 exit 0이다.
+- **Done**: cbecb1d59a3af067f548dfb275a8bb45bf71e119
 - **Commit**: `feat(harness): 하네스 Python 스크립트의 공통 실행 명령을 추가한다`
 
 ### [ ] Story 3: `run.sh --guard` 보호 실행

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
-# harness-runtime-run.test.sh — src/.harness/runtime/run.sh 일반 실행 시험 (가짜 uv, 네트워크 없음)
+# harness-runtime-run.test.sh — src/.harness/runtime/run.sh 일반 실행 시험. --guard 는 harness-runtime-guard.test.sh (가짜 uv, 네트워크 없음)
 #
 # Usage: bash scripts/harness-runtime-run.test.sh
 #
 #   (1) 종료 코드        (2) 상태 표의 run.sh 열    (3) 섞인 정의
 #   (4) 입출력과 작업 폴더, 환경 변수, 바이트코드    (5) 겹친 설치와 재판정
-#   (6) 복구 명령        (7) --guard 미지원, 공통 함수 본문
+#   (6) 복구 명령        (7) 공통 함수 본문
 # FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -233,13 +233,9 @@ t6() {
   check '(6) .harness/runtime link -> path of the calling project' env_failure lb "$WORK/p6-b"
 }
 
-# ---------- (7) --guard 미지원, 공통 함수 ----------
+# ---------- (7) 공통 함수 본문 ----------
 body() { sed -n "/^$2() {/,/^}/p" "$FX_SRC/$1"; }
 t7() {
-  ready p7
-  run g "$P" --guard hooks/exit.sh 0
-  check '(7) --guard -> 2' rc_is g 2
-  check '(7) --guard -> not run' not_ran g
   local fn
   for fn in runtime_ready runtime_probe; do
     check "(7) $fn exists" test -n "$(body run.sh "$fn")"
