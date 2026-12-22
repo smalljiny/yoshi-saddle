@@ -1,5 +1,7 @@
 # 리뷰 이력 분석 — spec/plan 리뷰 루프가 수렴하지 않는 이유
 
+> 2026-12-22: 처방별 효과를 재는 #72의 비교 기준이다. 수치를 인용할 때는 [통합 보고서](harness-improvement-consolidated-20261201.md) §5.2의 정정을 함께 본다. 원본 보고서와 아래의 작업 파일은 저장소에 없다.
+
 - 작성일: 2026-12-01
 - 대상: `docs/_local/done/<topic>/{spec,plan}-review-*.md` 7개 토픽 137건 + `docs/_local/backlog/review-engine-select/spec-review-*.md` 10건 = **보고서 147건**
 - 분류 대상: `## Required Fixes` 항목 **341건 전수** (표본 추출 없음. 전 항목을 읽고 수동 분류)
