@@ -35,6 +35,10 @@ REAL_NODE="$(command -v node)" || { printf 'missing tool for test: node\n' >&2; 
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+# 배포가 부르는 환경 설치는 가짜 uv 로 한다 (네트워크와 사용자의 uv 를 쓰지 않는다).
+. "$SCRIPT_DIR/harness-runtime-fixture.sh"
+fx_fake_uv "$WORK/uvbin"
+export PATH="$WORK/uvbin:$PATH" FAKE_UV_LOG="$WORK/uv-log"
 FAILS=0
 
 pass() { printf 'PASS %s\n' "$1"; }
@@ -343,7 +347,7 @@ no_venv_under() { [ ! -e "$1" ] || [ -z "$(find "$1" -name .venv)" ]; }
 
 # rsync 를 숨긴 PATH. 도구를 링크로 모으고 rsync 만 뺀다.
 NORSYNC="$WORK/norsync"; mkdir "$NORSYNC"
-for dir in /usr/bin /bin; do
+for dir in "$WORK/uvbin" /usr/bin /bin; do
   for tool in "$dir"/*; do
     [ "${tool##*/}" = rsync ] || [ -e "$NORSYNC/${tool##*/}" ] || ln -s "$tool" "$NORSYNC/${tool##*/}"
   done

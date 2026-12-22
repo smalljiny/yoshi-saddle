@@ -39,6 +39,11 @@ RESULTS="$WORK/results.txt"
 SHIM=""
 CUR_FAIL=0
 
+# 배포가 부르는 환경 설치는 가짜 uv 로 한다. PATH 맨 앞에 두어 rsync 를 가린 shim 도 이것을 고른다.
+. "$SCRIPT_DIR/harness-runtime-fixture.sh"
+fx_fake_uv "$WORK/uvbin"
+export PATH="$WORK/uvbin:$PATH" FAKE_UV_LOG="$WORK/uv-log"
+
 # ---------- 공통 헬퍼 ----------
 
 fail() {
@@ -117,6 +122,7 @@ prep_repo() {
 
 # 정규화 스냅샷: "<상대경로> <cksum> <size>" 정렬 목록.
 #   - 백업 디렉토리 이름의 시각은 BACKUP 으로 바꾼다.
+#   - 하네스 가상환경은 설치 결과가 경로마다 다르므로 뺀다.
 #   - .deploy-manifest.json 은 files 배열만 "<경로> MANIFEST <항목>" 으로 남긴다.
 snapshot() {
   local root="$1"
@@ -128,7 +134,7 @@ snapshot() {
       [ -e "$item" ] && items+=("$item")
     done
     [ "${#items[@]}" -gt 0 ] || exit 0
-    find "${items[@]}" -type f ! -name '.deploy-manifest.json' -exec cksum {} + |
+    find "${items[@]}" -type f ! -name '.deploy-manifest.json' ! -path '*.harness/runtime/.venv/*' -exec cksum {} + |
       awk '{ crc = $1; size = $2; $1 = ""; $2 = ""; sub(/^ +/, ""); print $0 " " crc " " size }'
     find "${items[@]}" -type f -name '.deploy-manifest.json' | while IFS= read -r manifest; do
       node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
@@ -202,7 +208,15 @@ scenario_S3() {
   local mode="$1" dir="$2" ext="$2/ext"
   prep_repo "$dir/repo"
   prep_s3_inputs "$dir/repo" "$ext"
-  run_deploy "$mode" "$dir/repo" "$dir/deploy.log" "$ext"
+  # setup.sh 는 준비되지 않은 .venv 를 지우고 다시 설치한다. 복사·백업 단계가 대상의 .venv 를 그대로
+  # 두었는지 보려고, 설치가 불린 시점의 .venv 를 남기는 setup.sh 를 배포한다.
+  local setup="$dir/repo/src/.harness/runtime/setup.sh"
+  { head -n 1 "$setup"; printf 'cp -R "$(dirname "$0")/.venv" "$VENV_AT_SETUP"\n'; tail -n +2 "$setup"; } > "$dir/setup.sh"
+  cp "$dir/setup.sh" "$setup"
+  fx_tree "$ext/.harness/runtime/.venv" > "$dir/venv-before.txt"
+  VENV_AT_SETUP="$dir/venv-at-setup" run_deploy "$mode" "$dir/repo" "$dir/deploy.log" "$ext"
+  fx_tree "$dir/venv-at-setup" | diff "$dir/venv-before.txt" - > /dev/null || fail "target .venv changed before the setup"
+  expect_present "$ext/.harness/runtime/.venv/harness-definition"
 
   expect_content "$ext/CLAUDE.md" 'user CLAUDE'
   expect_content "$ext/AGENTS.md" 'user AGENTS'
@@ -214,9 +228,6 @@ scenario_S3() {
   expect_content "$ext/.claude/agents/user-note.md" 'user note'
   expect_absent "$ext/.claude/sessions/bait"
   expect_absent "$ext/.claude/skills/.DS_Store"
-  expect_content "$ext/.harness/runtime/.venv/keep" 'target venv'
-  expect_content "$ext/.harness/runtime/.venv/bin/python" 'target python'
-  expect_absent "$ext/.harness/runtime/.venv/bait"
   [ -z "$(find "$ext/.harness-backups" -name .venv)" ] || fail "backup contains .harness/runtime/.venv"
   ! grep -Fq 'runtime/.venv' "$ext/.harness/.deploy-manifest.json" || fail "manifest contains .harness/runtime/.venv"
   cmp -s "$dir/repo/src/.claude/agents/planner.md" "$ext/.claude/agents/planner.md" \
@@ -231,9 +242,11 @@ scenario_S4() {
   prep_repo "$dir/repo"
   prep_s3_inputs "$dir/repo" "$ext"
   snapshot "$ext" . > "$dir/before.txt"
+  fx_tree "$ext/.harness/runtime" > "$dir/runtime-before.txt"
   run_deploy "$mode" "$dir/repo" "$dir/deploy.log" --dry-run "$ext"
   snapshot "$ext" . > "$dir/snapshot.txt"
   diff -q "$dir/before.txt" "$dir/snapshot.txt" >/dev/null || fail "dry-run changed the target tree"
+  fx_tree "$ext/.harness/runtime" | diff "$dir/runtime-before.txt" - > /dev/null || fail "dry-run changed .harness/runtime"
   expect_absent "$ext/.harness-backups"
   ! grep -Fq 'runtime/.venv' "$dir/deploy.log" || fail "dry-run lists .harness/runtime/.venv"
 }

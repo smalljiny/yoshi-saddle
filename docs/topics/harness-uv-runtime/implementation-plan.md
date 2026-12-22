@@ -190,23 +190,23 @@
 - **Done**: 1da4da7c53e91f63e46397bef2f302a8307f1c82
 - **Commit**: `feat(harness): 배포 복사와 매니페스트에서 가상환경을 제외한다`
 
-### [ ] Story 6: 배포 해제가 가상환경을 지움
+### [x] Story 6: 배포 해제가 가상환경을 지움
 - **Type**: infra
 - **Goal**: 배포 해제가 설치와 겹쳐도 하네스의 `.venv`를 남기지 않고 하네스의 것이 아닌 `.venv`는 보존한다.
 - **Tasks**:
-  - [ ] T6.1 — 배포 해제의 실패하는 시험을 작성한다
+  - [x] T6.1 — 배포 해제의 실패하는 시험을 작성한다
     - `scripts/undeploy-harness.test.sh`를 새로 만든다. 저장소 사본에서 실행하고, `undeploy-harness.sh`가 읽는 루트 `.harness` 헬퍼는 기존 배포 시험 (i)처럼 `src/.harness`를 복사해 둔다.
-  - [ ] T6.2 — 링크 검사와 소유권 판정을 추가한다
+  - [x] T6.2 — 링크 검사와 소유권 판정을 추가한다
     - `scripts/undeploy-harness.sh`. 스펙 3.5의 소유권과 배포 해제.
-  - [ ] T6.3 — 설치와 같은 잠금 안에서 삭제하도록 바꾼다
+  - [x] T6.3 — 설치와 같은 잠금 안에서 삭제하도록 바꾼다
     - 잠금 전에 매니페스트와 `setup.sh`의 존재를 읽어 잠금이 필요한지만 정한다. 이 결과로 지우지 않는다.
     - 잠금을 얻은 뒤 매니페스트, 링크 여부, 소유권을 다시 읽어 지울 대상을 정하고, 매니페스트를 지울 때까지 잠금을 유지한다. 그 사이 매니페스트가 사라졌으면 아무것도 지우지 않고 중단한다. 잠금 조건은 스펙 3.5, `lockf`가 없을 때는 스펙 3.3을 따른다.
     - Windows(Git Bash)에는 `lockf`가 없고 `setup.sh`도 설치하지 않으므로 경고하고 잠금 없이 진행해 지금의 배포 해제를 유지한다.
-  - [ ] T6.4 — .venv를 가장 먼저 지우고 실패하면 멈추게 한다
+  - [x] T6.4 — .venv를 가장 먼저 지우고 실패하면 멈추게 한다
     - 소유권이 하네스에 있으면 매니페스트에 `setup.sh`가 없어도 잠금을 풀기 전에 `.harness/runtime/setup.sh`를 기존 백업 설정(`--no-backup` 포함)에 따라 백업하고 지운다. 배포가 파일 복사와 매니페스트 기록 사이에 끊기면 이 상태가 된다. 남겨 두면 해제를 기다리던 설치가 Story 1의 존재 확인을 통과해 `.venv`를 다시 만든다.
     - dry-run의 빈 폴더 예측에도 지울 `.venv`를 반영한다.
 - **Completion Criteria**:
-  - [ ] `bash scripts/undeploy-harness.test.sh`가 exit 0이며 다음을 포함한다.
+  - [x] `bash scripts/undeploy-harness.test.sh`가 exit 0이며 다음을 포함한다.
     - 스펙 3.5 상태 표의 배포 해제 열. 하네스의 것이 아닌 `.venv`와 링크 대상은 내용이 그대로임
     - `setup.sh`가 없고 매니페스트에만 기록된 경우에도 잠금을 얻고 `.venv`를 지움
     - 잠금을 기다리는 동안 매니페스트의 내용이 바뀌면 바뀐 내용으로 지우고, 매니페스트가 사라지면 아무것도 지우지 않고 0이 아닌 코드
@@ -219,7 +219,8 @@
     - `lockf`가 없을 때 macOS는 실패, Linux와 Windows는 경고 후 진행
     - dry-run은 잠그지 않고 아무것도 바꾸지 않으며 지울 경로를 출력함. `.venv`가 마지막 항목인 `.harness/runtime`을 지울 빈 폴더로 예측함
     - 백업에 `.venv`가 없음
-  - [ ] `bash scripts/deploy-harness.test.sh`가 exit 0이다. 기존 배포 해제 시험 (i)을 포함한다.
+  - [x] `bash scripts/deploy-harness.test.sh`가 exit 0이다. 기존 배포 해제 시험 (i)을 포함한다.
+- **Done**: 4bdc4a5788cf96b11788084b9219af100ec8dd60
 - **Commit**: `feat(harness): 배포 해제가 하네스 가상환경을 지운다`
 
 ### [ ] Story 7: 배포가 소유권을 확인하고 환경을 설치함
@@ -228,7 +229,7 @@
 - **Tasks**:
   - [ ] T7.1 — 배포 시험이 가짜 uv를 쓰게 한다
     - `scripts/deploy-harness.test.sh`의 `run_deploy`와 `scripts/verify-deploy-parity.sh`. 가짜 `uv`를 `PATH` 맨 앞에 두며, rsync를 숨기는 shim도 그 `uv`를 고르게 한다.
-    - parity의 트리 비교에서 `.harness/runtime/.venv`를 뺀다. `pyvenv.cfg` 같은 설치 결과는 경로에 따라 다르다. S3의 대상 `.venv`에는 설치 기록이 없으므로 가짜 `uv`가 불린다. 가짜 `uv`는 처음 불린 시점의 대상 `.venv` 목록과 내용을 기록하고, S3은 이 기록을 배포 전과 비교해 복사·백업 단계의 보존을 설치 결과와 따로 확인한다.
+    - parity의 트리 비교에서 `.harness/runtime/.venv`를 뺀다. `pyvenv.cfg` 같은 설치 결과는 경로에 따라 다르다. S3의 대상 `.venv`에는 설치 기록이 없으므로 가짜 `uv`가 불린다. `setup.sh`는 uv를 부르기 전에 `.venv`를 지우므로, 시험용 `setup.sh`가 불린 시점의 대상 `.venv`를 복사해 두고 S3은 이 기록을 배포 전과 비교해 복사·백업 단계의 보존을 설치 결과와 따로 확인한다.
   - [ ] T7.2 — 소유권과 설치 연동의 실패하는 시험을 작성한다
     - `scripts/deploy-harness-runtime.test.sh`를 새로 만든다.
   - [ ] T7.3 — 파일을 바꾸기 전에 링크와 소유권을 확인한다
