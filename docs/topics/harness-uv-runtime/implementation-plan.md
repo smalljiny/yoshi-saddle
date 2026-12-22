@@ -118,22 +118,22 @@
 - **Done**: cbecb1d59a3af067f548dfb275a8bb45bf71e119
 - **Commit**: `feat(harness): 하네스 Python 스크립트의 공통 실행 명령을 추가한다`
 
-### [ ] Story 3: `run.sh --guard` 보호 실행
+### [x] Story 3: `run.sh --guard` 보호 실행
 - **Type**: infra
 - **Goal**: 보호용 훅이 실행되지 못하거나 실패하면 정확한 복구 명령만 통과시키고 나머지를 막는다.
 - **Tasks**:
-  - [ ] T3.1 — 보호 실행과 복구 명령 검사의 실패하는 시험을 작성한다
+  - [x] T3.1 — 보호 실행과 복구 명령 검사의 실패하는 시험을 작성한다
     - `scripts/harness-runtime-guard.test.sh`
-  - [ ] T3.2 — 입력 보관과 출력 보류를 구현한다
+  - [x] T3.2 — 입력 보관과 출력 보류를 구현한다
     - `src/.harness/runtime/run.sh`. 스펙 3.4 입출력 표의 `--guard` 열.
     - bash 3.2의 here-string과 heredoc은 임시 파일을 만들므로 보관한 입력은 파이프로 넘긴다.
     - 스크립트가 입력을 읽지 않고 끝나도 파이프를 쓰는 쪽의 실패가 아니라 스크립트의 종료 코드를 쓴다.
     - stdout은 `base64`로 바꿔 변수에 보관하고 돌려줄 때 되돌린다. bash 변수에 그대로 담으면 NUL과 끝 개행이 사라진다. 종료 코드는 파이프의 마지막 명령이 아니라 스크립트의 것을 쓴다.
-  - [ ] T3.3 — plutil을 쓰는 복구 명령 검사를 구현한다
+  - [x] T3.3 — plutil을 쓰는 복구 명령 검사를 구현한다
     - 스펙 3.4의 복구 명령 검사. 값 끝의 개행이 명령 치환에서 사라져 통과하지 않도록 끝 표시를 붙여 보존한 뒤 비교한다. NUL은 bash 변수에 담을 수 없지만 `plutil`이 `\u0000`이 든 JSON을 오류로 거부하므로(2026-12-22 macOS에서 확인) 비교에 이르지 않고 막힌다.
-  - [ ] T3.4 — 막는 이유와 복구 명령 안내를 구현한다
+  - [x] T3.4 — 막는 이유와 복구 명령 안내를 구현한다
 - **Completion Criteria**:
-  - [ ] `bash scripts/harness-runtime-guard.test.sh`가 exit 0이며 다음을 포함한다.
+  - [x] `bash scripts/harness-runtime-guard.test.sh`가 exit 0이며 다음을 포함한다.
     - 스펙 3.4 종료 코드 표의 `--guard` 열 전체
     - 스펙 3.6의 보호 실행 항목 전체. JSON 거부 응답과, NUL과 끝 개행이 든 출력의 stdout은 바이트 단위로 같음
     - 스펙 3.6의 복구 명령 검사 항목 전체를 환경 실패와 스크립트 실패 양쪽에서 확인
@@ -142,7 +142,8 @@
     - 실행 중 기록만 지워지고 exit 1이면 복구 명령 검사, exit 2면 2
     - 보관한 입력이 파일을 거치지 않음: 스크립트가 실행 중에 자신의 stdin이 파이프이고 `TMPDIR`과 작업 폴더에 새 파일이 없음을 기록하며, `run.sh`에 `mktemp`, `<<`, `<<<`가 없음. bash 3.2의 here-string은 만들자마자 이름을 지운 파일로 입력을 넘기므로 폴더 목록만으로는 잡지 못한다
     - 환경 실패에서는 이유와 복구 명령을, 스크립트 실패에서는 이유를 stderr에 알림
-  - [ ] `bash scripts/harness-runtime-run.test.sh`가 exit 0이다. Story 2의 `--guard` 미지원 사례는 이 Story에서 지운다.
+  - [x] `bash scripts/harness-runtime-run.test.sh`가 exit 0이다. Story 2의 `--guard` 미지원 사례는 이 Story에서 지운다.
+- **Done**: 30db9ae8dc9092ea4155fd0587104b6cce4c60ce
 - **Commit**: `feat(harness): 보호용 훅을 위한 실행 모드를 추가한다`
 
 ### [ ] Story 4: 실제 uv로 격리 확인
