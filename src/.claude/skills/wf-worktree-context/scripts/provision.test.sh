@@ -94,6 +94,7 @@ fail() { printf 'FAIL %s\n' "$1"; FAILS=$((FAILS + 1)); }
 
 # --- 가짜 uv: 하네스 Python 환경 설치를 네트워크와 사용자의 uv 없이 시험한다 ---
 # 이 파일은 프로젝트에도 배포되므로 저장소 scripts/ 의 도우미를 쓰지 않는다.
+# FAKE_UV_FAIL=1 이면 아무것도 만들지 않고 실패한다.
 # FAKE_UV_ABORT=1 이면 .venv 의 일부만(.gitignore 없이) 만들고 자신을 부른 setup.sh 를 강제 종료한다.
 FAKEBIN="$WORK/fakebin"
 mkdir -p "$FAKEBIN"
@@ -101,6 +102,7 @@ cat > "$FAKEBIN/uv" <<'FAKE_UV'
 #!/bin/bash
 venv="$UV_PROJECT_ENVIRONMENT"
 mkdir -p "$venv/bin"
+if [ "${FAKE_UV_FAIL:-}" = 1 ]; then echo "fake uv: failed" >&2; exit 1; fi
 if [ "${FAKE_UV_ABORT:-}" = 1 ]; then
   : > "$venv/partial-file"
   pid=$PPID; targets=''
@@ -768,6 +770,17 @@ check "V1 main .venv unchanged" test "$MAIN_VENV" = "$(tree_of "$FIX/$RT/.venv")
 check "V1 no temporary copy" absent "$WT/.harness.provision-tmp"
 check "V1 worktree status clean" test -z "$(git -C "$WT" status --porcelain)"
 
+# (V1b) GNU stat 처럼 -f 를 다른 뜻으로 쓰는 stat 에서도 권한을 맞춘다
+make_runtime_fixture v1b
+chmod 750 "$FIX/$RT"
+mkdir "$WORK/gnustat"
+printf '#!/bin/bash\n[ "$1" = -c ] || { echo "  File: x"; exit 1; }\nexec /usr/bin/stat -f %%Lp "$3"\n' > "$WORK/gnustat/stat"
+chmod +x "$WORK/gnustat/stat"
+PATH="$WORK/gnustat:$PATH" run_prov "$OUT" "$TOPIC" "$FIX"
+check "V1b exit code 0" rc_is "$OUT" 0
+check "V1b folder permissions kept" test "$(/usr/bin/stat -f %Lp "$WT/$RT")" = 750
+check "V1b no BSD-only stat call" test "$(grep -c '/usr/bin/stat' "$SCRIPT_DIR/provision.sh")" = 0
+
 # (V2) 이미 복사된 .harness 에서 설치
 rm -rf "${WT:?}/${RT:?}/.venv"
 run_prov "$OUT/again" "$TOPIC" "$FIX"
@@ -885,6 +898,12 @@ printf '#!/bin/bash\nexit 7\n' > "$FIX/$RT/setup.sh"
 run_prov "$OUT" "$TOPIC" "$FIX"
 check "V9c exit code 0" rc_is "$OUT" 0
 check "V9c warning with the exit code" repair_warning "$OUT/stderr" "[7] WARN harness Python environment setup failed" "exit code 7" "$WT"
+
+# (V9e) uv 가 실패하면 경고만 보고도 uv 의 출력을 볼 방법을 알 수 있다
+make_runtime_fixture v9e
+FAKE_UV_FAIL=1 run_prov "$OUT" "$TOPIC" "$FIX"
+check "V9e exit code 0" rc_is "$OUT" 0
+check "V9e warning tells how to see the uv output" repair_warning "$OUT/stderr" "[7] WARN harness Python environment setup failed" "run setup.sh again to see it" "$WT"
 
 # (V9d) 공백과 작은따옴표가 든 경로: 경고의 명령을 그대로 실행하면 복구된다
 make_runtime_fixture "v9d it's"

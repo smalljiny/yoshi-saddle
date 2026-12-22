@@ -343,5 +343,5 @@ discarded before /flow-done (--discard-unfinished)
 ## INSTALL_WARNINGS
 
 ```text
-Dependencies were not installed in the worktree. Install them as the lines below describe before running tests:
+Some installs did not finish in the worktree. Follow the lines below before running tests:
 ```

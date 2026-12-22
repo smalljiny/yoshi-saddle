@@ -154,7 +154,7 @@ check '(4) uv fails once -> .venv removed before the retry' absent "$WORK/p4a/.h
 check '(4) uv fails once -> ready' ready "$WORK/p4a"
 fx_runtime "$WORK/p4b"
 setup s4b "$WORK/p4b" FAKE_UV_FAIL=9
-check '(4) uv keeps failing -> failure' failed_with s4b 'uv sync failed'
+check '(4) uv keeps failing -> failure' failed_with s4b 'uv sync failed.*run setup.sh again'
 check '(4) uv keeps failing -> two calls only' ncalls s4b 2
 check '(4) uv keeps failing -> no record' absent "$WORK/p4b/.harness/runtime/.venv/harness-definition"
 check '(4) uv output is shown' grep -q 'fake uv: call 2 failed' "$WORK/s4b.err"

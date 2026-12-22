@@ -215,6 +215,13 @@ copy_except() {
   done
 }
 
+# copy_mode <from> <to> — GNU stat 과 BSD stat 의 형식을 차례로 쓴다.
+copy_mode() {
+  local mode
+  mode="$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1")"
+  chmod "$mode" "$2"
+}
+
 copy_harness() {
   local from="$MAIN/.harness"
   # .harness 나 runtime 이 링크이면 링크만 복사되므로 가상환경이 딸려 오지 않는다.
@@ -224,8 +231,8 @@ copy_harness() {
     copy_except "$from" "$HARNESS_TMP" runtime
     copy_except "$from/runtime" "$HARNESS_TMP/runtime" .venv
     # 새로 만든 두 폴더의 권한을 원본과 맞춘다. 쓰기 권한이 없을 수 있어 복사가 끝난 뒤에 한다.
-    chmod "$(/usr/bin/stat -f %Lp "$from/runtime")" "$HARNESS_TMP/runtime"
-    chmod "$(/usr/bin/stat -f %Lp "$from")" "$HARNESS_TMP"
+    copy_mode "$from/runtime" "$HARNESS_TMP/runtime"
+    copy_mode "$from" "$HARNESS_TMP"
   fi
   mv "$HARNESS_TMP" "$WT/.harness"
 }

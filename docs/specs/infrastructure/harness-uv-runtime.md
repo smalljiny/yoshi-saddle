@@ -9,7 +9,7 @@
 | 하려는 일 | 명령 |
 |---|---|
 | 스크립트 실행 | `bash <프로젝트>/.harness/runtime/run.sh <script> [args...]` |
-| 보호용 훅(`PreToolUse`)으로 실행 | `bash <프로젝트>/.harness/runtime/run.sh --guard <script> [args...]` |
+| 보호용 훅(`PreToolUse`)으로 실행 | `/bin/bash -p <프로젝트>/.harness/runtime/run.sh --guard <script> [args...]` |
 | 설치·복구 | `bash '<프로젝트의 절대 경로>/.harness/runtime/setup.sh'` |
 
 세 명령 모두 작업 폴더와 관계없이 동작한다.
@@ -70,6 +70,7 @@ uv 관리 Python 3.13이 없으면 처음 설치할 때 내려받는다. 프로�
 
 `--guard`로 실행할 스크립트는 다음을 지킨다.
 
+- 훅은 `/bin/bash -p`로 등록한다. `-p`가 없으면 상속된 `BASH_ENV`, `SHELLOPTS=noexec`, export된 함수가 `run.sh`보다 먼저 적용돼 검사 없이 0으로 끝날 수 있다.
 - 입력은 끝까지 읽혀 메모리에 보관된 뒤 전달되므로, stdin이 닫히지 않으면 시작하지 않는다.
 - stdout은 스크립트가 끝난 뒤 한꺼번에 나간다. 백그라운드 프로세스를 남기면서 stdout을 넘기지 않는다. 그 프로세스가 끝날 때까지 훅이 기다린다.
 - 0과 2가 아닌 코드로 끝나면 stdout은 버려진다. 이유는 stderr에 쓴다.
@@ -89,6 +90,7 @@ uv 관리 Python 3.13이 없으면 처음 설치할 때 내려받는다. 프로�
 | 하네스의 것이 아님 | 없음 | 없음 | 아무것도 바꾸지 않고 중단 | 남기고 나머지를 해제 |
 
 - **배포**: 파일을 바꾸기 전에 `.harness`와 `.harness/runtime`이 링크가 아닌지, `.venv`가 하네스의 것인지 확인하고, 매니페스트를 기록한 뒤 `setup.sh`를 실행한다. 설치 실패는 배포의 종료 코드를 바꾸지 않고 `[deploy-harness] warning: runtime setup failed: <원인>; to repair it, run: <복구 명령>` 한 줄로 알린다.
+- **신뢰할 수 없는 대상**: 대상에 이미 `setup.sh`와 `.venv`가 있으면 설치가 준비 상태를 확인하려고 그 `.venv/bin/python`을 실행한다. 출처를 믿을 수 없는 저장소에는 `.harness/runtime/.venv`를 지우고 배포한다.
 - **배포 해제**: `setup.sh`와 같은 잠금을 얻고 `.venv`를 가장 먼저 지운다. 지우지 못하면 매니페스트를 남기고 멈추므로 같은 명령으로 이어 간다. `.harness`나 `.harness/runtime`이 링크이거나 접근할 수 없을 때, 매니페스트의 파일 목록을 읽을 수 없을 때는 아무것도 지우지 않는다. `.venv`만 링크이면 표대로 링크를 남기고 진행한다.
 - **worktree**: [`../worktree-provisioning.md`](../worktree-provisioning.md)의 1b·3·7단계.
 
@@ -98,6 +100,7 @@ uv 관리 Python 3.13이 없으면 처음 설치할 때 내려받는다. 프로�
 |---|---|
 | `run.sh`가 78로 끝나거나, 보호용 훅이 `blocked: …`와 함께 복구 명령을 알리거나, 배포·worktree 준비가 설치 실패를 경고함 | 출력된 복구 명령을 그대로 실행한다. 원인이 아래 행에 있으면 그것부터 해결한다 |
 | `uv is not installed or not on PATH` | uv를 설치한 뒤(macOS: `brew install uv`) 복구 명령을 실행한다 |
+| `uv sync failed` | 복구 명령을 실행해 uv의 출력에서 원인(네트워크, 인증 등)을 확인하고 해결한 뒤 다시 실행한다 |
 | `the environment definition … is incomplete or mixed` | 하네스를 다시 배포한다. 하네스 저장소에서 `bash scripts/deploy-harness.sh <프로젝트>`, 대상이 하네스 저장소 자신이면 인자 없이 실행한다. 보호용 훅이 배포 명령도 막으므로 자기 터미널에서 실행한다 |
 | `….venv is a symbolic link` | 링크를 치우고 복구 명령을 실행한다 |
 | `….harness`나 `….harness/runtime is a symbolic link` | 링크를 치우면 `setup.sh`도 그 경로에서 사라지므로 복구 명령을 쓸 수 없다. 링크를 치우고 하네스를 다시 배포한다. 설치도 배포가 한다. main의 링크를 복사한 worktree이면 main을 먼저 이렇게 고치고, worktree를 제거한 뒤 다시 준비한다 |

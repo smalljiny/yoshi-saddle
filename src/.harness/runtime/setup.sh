@@ -122,7 +122,7 @@ install_environment() {
   for attempt in 1 2; do
     rm -rf -- "${RUNTIME_DIR:?}/.venv" || die "cannot remove $RUNTIME_DIR/.venv"
     if ! (cd -- "$COPY_DIR" && uv sync --frozen --python-preference only-managed) </dev/null >&2; then
-      cause='uv sync failed; see the uv output above'
+      cause='uv sync failed; if the uv output is not shown above, run setup.sh again to see it'
     elif ! runtime_probe "$RUNTIME_DIR"; then
       cause='the installed Python does not start in the harness environment'
     else

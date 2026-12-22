@@ -343,5 +343,5 @@ main hub 토픽의 로컬 폴더(localDir)가 {expected}가 아니라 {local_dir
 ## INSTALL_WARNINGS
 
 ```text
-worktree 에 의존성을 설치하지 않았습니다. 테스트를 실행하기 전에 아래 안내대로 설치하세요:
+worktree 에 설치하지 못한 항목이 있습니다. 테스트를 실행하기 전에 아래 안내를 따르세요:
 ```
