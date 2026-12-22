@@ -116,7 +116,7 @@ v1에서는 trial을 3회 실행하므로 pass@1 지표는 사용하지 않는�
 
 ### 레퍼런스 예시
 
-`adapter-exa` eval 케이스(`.claude/evals/adapter-exa.md`)는 파일 존재·capabilities 필드·operation 섹션 4개를 Capability eval로, response schema 표준 필드 유지를 Regression eval로 검증한다. `adapter-firecrawl` eval 케이스(`.claude/evals/adapter-firecrawl.md`)는 동일 구조로 `/v2/search`, `/v2/scrape`, `/v2/crawl` operation 섹션 3개를 검증하고, 종료된 v0·v1 엔드포인트가 남지 않았는지와 네트워크 실패·HTTP 오류를 결과로 내지 않는지(`adapter-firecrawl.test.js`)를 Regression eval에 더한다.
+`adapter-exa` eval 케이스(`.claude/evals/adapter-exa.md`)는 파일 존재·capabilities 필드·operation 섹션 4개를 Capability eval로, response schema 표준 필드 유지를 Regression eval로 검증한다. `adapter-firecrawl` eval 케이스(`.claude/evals/adapter-firecrawl.md`)는 동일 구조로 `/v2/search`, `/v2/scrape`, `/v2/crawl` operation 섹션 3개를 검증하고, 종료된 v0·v1 엔드포인트가 남지 않았는지와 네트워크 실패·HTTP 오류·예상 밖 200 본문을 결과로 내지 않는지(`adapter-firecrawl.test.js`)를 Regression eval에 더한다.
 
 ## 제약사항
 

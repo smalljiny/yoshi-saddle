@@ -1,5 +1,5 @@
 ## EVAL: adapter-firecrawl
-버전: 4
+버전: 5
 마지막 실행: 2026-04-24
 
 ### Capability Evals
@@ -22,5 +22,5 @@
 2. [REGRESSION] 종료된 v0·v1 엔드포인트를 호출하지 않고, search 결과를 `data.web[]`에서 읽는다
    - Command: `bash -c "! grep -qE 'api\.firecrawl\.dev/v[01]/' .claude/skills/adapter-firecrawl/SKILL.md && grep -qF 'data.web[].url' .claude/skills/adapter-firecrawl/SKILL.md"`
 
-3. [REGRESSION] 네트워크 실패·HTTP 오류를 결과로 내지 않는다 (가짜 curl로 셸 블록 실행, 네트워크 미사용)
+3. [REGRESSION] 네트워크 실패·HTTP 오류·예상 밖 200 본문을 결과로 내지 않고, 입력값 검사와 crawl `next` 처리가 유지되어 있다 (가짜 curl로 셸 블록 실행, 네트워크 미사용)
    - Command: `node --test .harness/scripts/adapter-firecrawl.test.js`
