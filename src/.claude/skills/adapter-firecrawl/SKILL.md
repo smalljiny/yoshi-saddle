@@ -166,7 +166,8 @@ if [ "$HTTP_CODE" != "200" ]; then
   echo "Error: Firecrawl request failed (HTTP $HTTP_CODE) while starting the crawl." >&2
   exit 1
 fi
-JOB_ID=$(jq -r '.id // empty' "$CRAWL_RESP_FILE" 2>/dev/null)
+JOB_ID=$(jq -rs 'if length == 1 and (.[0] | type == "object" and .success != false and (.id | type) == "string") then .[0].id
+  else empty end' "$CRAWL_RESP_FILE" 2>/dev/null)
 if [ -z "$JOB_ID" ]; then
   cat "$CRAWL_RESP_FILE" >&2
   echo "Error: Firecrawl did not return a job id" >&2
@@ -235,6 +236,11 @@ for i in $(seq 1 5); do
     exit 1
   fi
   if [ "$i" -eq 5 ]; then
+    if ! jq -es 'length == 1 and (.[0] | type == "object" and .success != false and (.data == null or (.data | type) == "array"))' "$POLL_FILE" >/dev/null 2>&1; then
+      cat "$POLL_FILE" >&2
+      echo "Error: Firecrawl returned an unexpected response body during crawl polling." >&2
+      exit 1
+    fi
     PARTIAL_COUNT=$(printf '%s\n' "$STATUS_RESPONSE" | jq '.data // [] | length')
     if [ "$PARTIAL_COUNT" -gt 0 ]; then
       printf '%s\n' "$STATUS_RESPONSE" | jq '{status:"partial", data:(.data // [])}'
@@ -247,7 +253,7 @@ done
 
 # A completed response larger than 10 MB is split; .next points to the rest.
 if [ "$STATUS" = "completed" ]; then
-  if ! jq -es 'length == 1 and (.[0] | .success != false and (.data | type) == "array")' "$POLL_FILE" >/dev/null 2>&1; then
+  if ! jq -es 'length == 1 and (.[0] | type == "object" and .success != false and (.data | type) == "array")' "$POLL_FILE" >/dev/null 2>&1; then
     cat "$POLL_FILE" >&2
     echo "Error: Firecrawl returned an unexpected response body for the completed crawl." >&2
     exit 1
@@ -274,7 +280,7 @@ if [ "$STATUS" = "completed" ]; then
       break
     fi
     PAGES=$((PAGES + 1))
-    if ! jq -s 'if length == 2 and .[1].success != false and (.[1].data | type) == "array" then .[0] + {data: (.[0].data + .[1].data)}
+    if ! jq -s 'if length == 2 and (.[1] | type == "object" and .success != false and (.data | type) == "array") then .[0] + {data: (.[0].data + .[1].data)}
         else error("unexpected page") end' "$RESULT_FILE" "$POLL_FILE" > "$MERGE_FILE" 2>/dev/null; then
       cat "$POLL_FILE" >&2
       INCOMPLETE="unexpected response body on a follow-up page"
@@ -407,7 +413,7 @@ For `/v2/search`, `/v2/scrape`, and the `/v2/crawl` start call, do not retry; pr
 
 ### Unexpected HTTP 200 body
 
-For `/v2/search` and `/v2/scrape`: the body is empty, not a single JSON object, has `success: false`, or lacks an object `data`. For a `completed` crawl: the body has `success: false` or lacks an array `data`. The crawl start response has no `data`; it needs only `id`. In these cases do not treat it as zero results; propagate {{msg:REQUEST_FAILED}} (`{http_status}`: `200`; `{detail}`: the `error` field of the body, or a short description when the field is absent).
+For `/v2/search` and `/v2/scrape`: the body is empty, not a single JSON object, has `success: false`, or lacks an object `data`. For a `completed` crawl: the body has `success: false` or lacks an array `data`. For the crawl start response, which has no `data`: the body is not a single JSON object, has `success: false`, or lacks a non-empty string `id`. For an unfinished crawl at the 5th poll: the body is not a single JSON object, has `success: false`, or has a `data` that is not an array. In these cases do not treat it as zero results; propagate {{msg:REQUEST_FAILED}} (`{http_status}`: `200`; `{detail}`: the `error` field of the body, or a short description when the field is absent).
 
 ### Invalid input value
 

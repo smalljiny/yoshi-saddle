@@ -66,6 +66,9 @@ for (const [name, body] of Object.entries(STUBS)) {
   chmodSync(join(BIN, name), 0o755)
 }
 
+// 사용자 환경의 같은 이름 변수가 스킬 입력이나 PATH를 바꾸지 않게 자식 셸에 넘기지 않는다.
+const NOT_INHERITED = new Set(['BASH_ENV', 'QUERY', 'URL', 'LIMIT', 'FORMATS_JSON', 'SCRAPE_FORMATS_JSON', 'JOB_ID'])
+
 function run([shell, flags], script, responses, env = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'firecrawl-test-'))
   try {
@@ -74,7 +77,7 @@ function run([shell, flags], script, responses, env = {}) {
     responses.forEach((r, i) => writeFileSync(join(dir, `${i + 1}.json`), JSON.stringify(r)))
     // 셸 설정이 PATH를 바꿔 실제 curl이 잡히면 네트워크를 쓰지 않고 멈춘다.
     const guard = `[ "$(command -v curl)" = "${join(BIN, 'curl')}" ] || { echo 'fake curl not in use' >&2; exit 99; }\n`
-    const { BASH_ENV: _bashEnv, ...inherited } = process.env
+    const inherited = Object.fromEntries(Object.entries(process.env).filter(([k]) => !NOT_INHERITED.has(k)))
     const res = spawnSync(shell, [...flags, '-c', guard + script], {
       encoding: 'utf8',
       timeout: 20000,
@@ -396,4 +399,27 @@ each('crawl 시작: 작업 id를 stderr에 남긴다', (shell) => {
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.stdout, '')
   assert.match(r.stderr, /job-1/)
+})
+
+each('crawl 시작: 200이어도 본문이 작업 생성 형식이 아니면 폴링 없이 실패한다', (shell) => {
+  const bodies = ['{"success":false,"id":"job-1"}', '{"id":123}', '{"id":{}}', '{"id":""}', '{"id":"a"}{"id":"b"}', '["job-1"]', '<html>', '']
+  for (const body of bodies) {
+    const r = run(shell, `${START}\n${POLL}`, [{ code: '200', body }, DONE], INPUT)
+    assert.equal(r.status, 1, body)
+    assert.equal(r.calls, 1, body)
+    assert.equal(r.stdout, '', body)
+    assert.ok(r.stderr.includes(body), body)
+    assert.match(r.stderr, /job id/, body)
+  }
+})
+
+each('poll: 5회째 진행 중 응답의 형식이 틀리면 partial로 내지 않는다', (shell) => {
+  const bodies = ['{"status":"scraping","data":"abc"}', '{"status":"scraping","data":{"a":1}}', '{"status":"scraping","data":5}', '{"success":false,"status":"scraping","data":[1]}', '{"status":"scraping","data":[1]}{"status":"scraping","data":[2]}']
+  for (const body of bodies) {
+    const r = run(shell, POLL, Array(5).fill({ code: '200', body }), JOB)
+    assert.equal(r.status, 1, body)
+    assert.equal(r.stdout, '', body)
+    assert.ok(r.stderr.includes(body), body)
+    assert.match(r.stderr, /unexpected response/i, body)
+  }
 })
