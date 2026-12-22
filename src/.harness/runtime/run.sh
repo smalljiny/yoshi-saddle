@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-{ # 파일 전체를 묶는다. 덮어쓰다 끊겨 잘린 파일은 일부만 실행되지 않고 구문 오류(2)로 끝난다.
+{ # 파일 전체를 묶는다. 이 줄 뒤에서 잘린 파일은 구문 오류(2)로 끝난다. 빈 파일과 첫 줄만 남은 파일은 0이다.
 #
 # run.sh — 하네스 Python 스크립트를 하네스 전용 환경에서 실행한다.
 #
@@ -133,8 +133,8 @@ main() {
     shift
     # 예상하지 못한 오류를 포함해, 허용으로 정한 경우가 아니면 모두 막는다.
     trap '[ "$HR_ALLOWED" = 1 ] || exit 2' EXIT
-    # bash 3.2 에서는 신호로 끝날 때 EXIT trap 이 종료 코드를 바꾸지 못한다. KILL 은 막을 수 없다.
-    trap 'exit 2' HUP INT QUIT TERM PIPE ABRT ALRM USR1 USR2 XCPU XFSZ
+    # bash 3.2 에서는 신호로 끝날 때 EXIT trap 이 종료 코드를 바꾸지 못한다. KILL 과 여기에 없는 신호(SEGV 등)는 막지 못한다.
+    trap 'exit 2' HUP INT QUIT TERM PIPE ABRT ALRM USR1 USR2 XCPU XFSZ VTALRM PROF
   fi
   HR_LOGICAL_DIR="$(CDPATH='' cd -L -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -L)" &&
     HR_DIR="$(cd -P -- "$HR_LOGICAL_DIR" && pwd -P)" &&

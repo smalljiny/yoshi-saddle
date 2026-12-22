@@ -111,7 +111,7 @@ t2() {
     check "(2) $s with a closed stderr pipe -> blocked" rc_is pipe 2
   done
   printf 'echo $PPID > "$1"\nsleep 0.5\n' > "$R/slow.sh"
-  for s in HUP INT QUIT TERM ABRT ALRM USR1 USR2 XCPU XFSZ; do
+  for s in HUP INT QUIT TERM ABRT ALRM USR1 USR2 XCPU XFSZ VTALRM PROF; do
     # 배경 작업은 INT 와 QUIT 를 무시한 채 시작하므로 perl 로 되돌린 뒤 자기 PID 를 남긴다
     (/usr/bin/perl -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; open F, ">", shift; print F $$; close F; exec @ARGV' "$WORK/pid-$s" \
       /bin/bash "$R/run.sh" --guard slow.sh "$WORK/started-$s" < "$WORK/in2" > /dev/null 2> "$WORK/sig$s.err"
@@ -121,7 +121,7 @@ t2() {
     check "(2) SIG$s while the script runs -> blocked" rc_is "sig$s" 2
   done
 
-  # 덮어쓰는 도중에 끊겨 잘린 run.sh 는 어느 줄에서 잘렸든 허용으로 끝나지 않는다
+  # 덮어쓰는 도중에 끊겨 잘린 run.sh 는 허용으로 끝나지 않는다. 빈 파일과 첫 줄만 남은 파일은 막을 수 없어 뺀다
   local n total passed=''
   total="$(wc -l < "$R/run.sh")"
   cp "$R/run.sh" "$WORK/run-full.sh"
@@ -134,7 +134,7 @@ t2() {
   done
   cp "$WORK/run-full.sh" "$R/run.sh"
   [ -z "$passed" ] || echo "    not blocked when cut after line:$passed"
-  check '(2) run.sh cut after any line -> blocked' test -z "$passed"
+  check '(2) run.sh cut after line 2 or later -> blocked' test -z "$passed"
 
   # 문서가 안내하는 bash -p 호출은 상속된 bash 설정의 영향을 받지 않는다. 가짜 Python 도 bash 라 그 설정을
   # 읽으므로, 스크립트를 실행하기 전에 run.sh 가 스스로 막는 경우(없는 스크립트)로 확인한다.
