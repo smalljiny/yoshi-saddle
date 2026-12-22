@@ -51,6 +51,22 @@ docs/
 - 도입이 완료되면 해당 `specs/` 파일로 결과가 흡수되므로 research 파일은 소멸형
 - 유효 기간이 지난 파일은 삭제해도 무방
 
+**원본과 정리본**: `/flow-spec`의 리서치 단계가 만드는 `research-<topic>-<timestamp>.md`는 git이 무시하는 로컬 원본이다. 남길 가치가 있으면 민감 정보가 없는지 확인하고 아래 주제별 문서에 병합한 뒤 원본을 지운다. 맞는 문서가 없으면 `research-` 접두사 없이 새로 만든다.
+
+| 문서 | 내용 | 관련 이슈 |
+|------|------|-----------|
+| [coding-agent-harness-trends-20261222.md](research/coding-agent-harness-trends-20261222.md) | 개발용 하네스의 최근 동향과 시사점 | #71, #72 |
+| [review-loop-and-engines.md](research/review-loop-and-engines.md) | 리뷰 루프 수렴, 중단된 단계의 재개, Codex·Antigravity CLI | #64, #72, #124, #127, #128 |
+| [review-loop-history-20261201.md](research/review-loop-history-20261201.md) | 리뷰 보고서 147건의 분석. 처방 실험의 비교 기준 | #72 |
+| [cli-and-hook-contracts.md](research/cli-and-hook-contracts.md) | 훅 입출력 계약, 상태 파일 CLI의 입력 검증 | #61, #77, #125 |
+| [edit-gate-design.md](research/edit-gate-design.md) | 편집 관문의 경로 분류, 판정표, 오탐 17건 | #77, #125 |
+| [worktree-lifecycle.md](research/worktree-lifecycle.md) | 의존성 설치, 제거 전 가드, 세션 종료 순서와 cmux 실측 | #84, #114 |
+| [language-and-messages.md](research/language-and-messages.md) | 언어 설정, 메시지 카탈로그, 진단 출력 | #79 |
+| [document-management.md](research/document-management.md) | 토픽 문서의 수명, 산출물 형식, 관리 블록 | #84, #89 |
+| [harness-improvement-consolidated-20261201.md](research/harness-improvement-consolidated-20261201.md) | 하네스 진단과 권고, 이슈 대응표, 도입·제거하지 않은 이유 | #61~#79 |
+| [harness-decision-lessons-20261201.md](research/harness-decision-lessons-20261201.md) | 다른 하네스의 결정 기록 164건에서 뒤집힌 결정과 이유 | #61, #69, #73 |
+| [harness-research-lessons-20261201.md](research/harness-research-lessons-20261201.md) | 하네스 설계 조사 20건의 근거 강도와 교훈 | #71, #75 |
+
 **여기에 두면 안 되는 것**: 구현 명세, 현재 동작 계약
 
 ---

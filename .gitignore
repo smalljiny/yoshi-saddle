@@ -10,7 +10,7 @@ docs/_local/
 # src/ 하위에 생기는 로컬 세션 로그 (배포 제외 대상, 커밋하지 않음)
 /src/.claude/sessions/
 
-# wf-deep-research 자동 생성 리서치 보고서 (재생성 가능, 민감 내용 포함 가능)
+# 자동 생성 리서치 보고서 원본 (민감 내용 포함 가능). 남길 내용은 주제별 문서로 병합해 추적한다 (docs/README.md)
 docs/research/research-*.md
 
 # 참조 자료 (외부 프로젝트, read-only)

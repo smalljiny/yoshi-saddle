@@ -1,6 +1,8 @@
 # harness-design 조사·설계 근거 → yoshi-saddle 교훈
 
-*작성: 2026-12-01 | SOURCE: `harness-design`(research/01~20, design/overview.md, design/open-issues.md 전부 읽음) | TARGET: `/Users/mario/Workspace/mario/yoshi-saddle` (`src/` 기준으로 확인)*
+> 2026-12-22: 근거와 기각 사유를 찾는 용도로 보관한다. 이 저장소의 상태를 적은 칸과 줄 번호는 2026-12-01 기준이며 일부는 이미 고쳐졌다(현재 상태는 [통합 보고서](harness-improvement-consolidated-20261201.md) §0). "1차 분석"·"1차 문서"는 지운 문서이고 `git show 6e9ebe4:docs/research/harness-spec-adoption-appendix/first-pass-20261201.md`로 볼 수 있다.
+
+*작성: 2026-12-01 | SOURCE: `harness-design`(research/01~20, design/overview.md, design/open-issues.md 전부 읽음) | TARGET: yoshi-saddle (`src/` 기준으로 확인)*
 
 1차 분석(`docs/research/harness-spec-adoption-20261201.md`)은 명세(REQ)와 TARGET을 비교했다. 이 문서는 명세 뒤의 **근거와 추론**을 다룬다. 1차 분석이 이미 확인한 결함(D1~D5)과 후보(R·S·G·V·P)는 ID로만 가리키고, 근거가 새로 보태는 것만 적는다.
 
