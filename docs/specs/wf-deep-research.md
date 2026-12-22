@@ -66,12 +66,12 @@ Step 3에서 성공한 어댑터 중 우선순위 1위(`adapter-exa` > `adapter-
 
 | 어댑터 | Content 오퍼레이션 | 호출 방식 |
 |--------|-----------------|----------|
-| adapter-firecrawl | `/v1/scrape` | 단일 URL — URL마다 반복 |
+| adapter-firecrawl | `/v2/scrape` | 단일 URL — URL마다 반복 |
 | adapter-exa | `/contents` | JSON 배열 — 전체 URL 일괄 호출 |
 
 ### 부분 실패 정책
 
-API 키 누락, HTTP 401/403, HTTP 429(재시도 소진), 네트워크 타임아웃, HTTP 5xx, 응답 파싱 불가 → 해당 어댑터 건너뜀, 나머지로 계속. 모든 어댑터 실패 시 즉시 중단.
+API 키 누락, HTTP 401/403, HTTP 429(재시도 소진), 그 밖의 HTTP 4xx(402·410 등), 네트워크 타임아웃, HTTP 5xx, 응답 파싱 불가 → 해당 어댑터 건너뜀, 나머지로 계속. 모든 어댑터 실패 시 즉시 중단.
 
 실패 경고는 리포트 메타 라인과 Methodology 섹션 양쪽에 표기된다.
 

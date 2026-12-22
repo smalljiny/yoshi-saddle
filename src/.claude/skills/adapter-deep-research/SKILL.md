@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: adapter-deep-research
 description: >
   Multi-source deep research workflow using skill-registry search adapters.
@@ -91,6 +91,7 @@ re-query skill-registry.
 | API key missing (`$KEY` unset) | Skip adapter, continue with others. Mark in report: `⚠️ <adapter>: API key not set` |
 | HTTP 401 / 403 | Skip adapter, continue with others. Mark in report: `⚠️ <adapter>: authentication failed (HTTP 4xx)` |
 | HTTP 429 (after adapter-level 3 retries) | Skip adapter, continue with others. Mark in report: `⚠️ <adapter>: rate limit exceeded` |
+| Other HTTP 4xx (402, 410, and the rest) | Skip adapter, continue with others. Mark in report: `⚠️ <adapter>: request failed (HTTP 4xx)` |
 | Network timeout | Skip adapter, continue with others. Mark in report: `⚠️ <adapter>: request timed out` |
 | HTTP 5xx / server error | Skip adapter, continue with others. Mark in report: `⚠️ <adapter>: server error (HTTP 5xx)` |
 | Malformed / unparseable response | Skip adapter, continue with others. Mark in report: `⚠️ <adapter>: unexpected response format` |
@@ -123,7 +124,7 @@ For EACH sub-question, call all discovered adapters sequentially. Follow each ad
 
 | Adapter | Search Operation | Params |
 |---------|-----------------|--------|
-| adapter-firecrawl | `/v1/search` | `query`, `limit: 8` |
+| adapter-firecrawl | `/v2/search` | `query`, `limit: 8` |
 | adapter-exa | `/search` | `query`, `numResults: 8`, `type: "auto"` (default; deep/deep-reasoning out of scope — 90s timeout) |
 
 **Search strategy:**
@@ -162,7 +163,7 @@ Follow the representative adapter's **Search Procedure** section for content fet
 
 | Adapter | Content Operation |
 |---------|-----------------|
-| adapter-firecrawl | `/v1/scrape` | Single-URL — loop per URL |
+| adapter-firecrawl | `/v2/scrape` | Single-URL — loop per URL |
 | adapter-exa | `/contents` | JSON array input — batch all target URLs in one call |
 
 Fetch all 5-8 selected URLs; read the 3-5 most relevant in depth, skim the rest.

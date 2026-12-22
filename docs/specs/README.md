@@ -59,7 +59,7 @@ harness 구성 요소의 설계 계약과 동작 명세. 각 파일은 단일 �
 | 파일 | 내용 |
 |------|------|
 | [search-adapters/exa.md](search-adapters/exa.md) | Exa REST API search-adapter 스킬 (`$EXA_API_KEY` 기반 curl) — search·contents·answer·findSimilar |
-| [search-adapters/firecrawl.md](search-adapters/firecrawl.md) | Firecrawl REST API v1 search-adapter 스킬 (`$FIRECRAWL_API_KEY` 기반 curl) — search·scrape·crawl |
+| [search-adapters/firecrawl.md](search-adapters/firecrawl.md) | Firecrawl REST API v2 search-adapter 스킬 (`$FIRECRAWL_API_KEY` 기반 curl) — search·scrape·crawl |
 
 ### prompt/ — 프롬프트 작성·평가
 
