@@ -257,25 +257,25 @@
 - **Done**: 3df752d0d8eb7cf9113830337d44efa2d46b9507
 - **Commit**: `feat(harness): 배포할 때 하네스 Python 환경을 설치한다`
 
-### [ ] Story 8: worktree 준비가 환경을 설치함
+### [x] Story 8: worktree 준비가 환경을 설치함
 - **Type**: infra
 - **Goal**: 새 worktree가 자기 하네스 환경을 갖고 설치 실패가 사용자에게 보이게 한다.
 - **Tasks**:
-  - [ ] T8.1 — worktree의 실패하는 시험을 작성하고 가짜 uv를 쓰게 한다
+  - [x] T8.1 — worktree의 실패하는 시험을 작성하고 가짜 uv를 쓰게 한다
     - `src/.claude/skills/wf-worktree-context/scripts/provision.test.sh`. 이 파일은 프로젝트에 배포되므로 `scripts/`의 도우미를 쓰지 않고 가짜 `uv`를 직접 만든다.
     - 원본 저장소 사례는 `git archive HEAD`로 만들므로 Story 7이 커밋된 뒤에 실행해야 새 배포 스크립트를 시험한다.
-  - [ ] T8.2 — .harness 복사에서 .venv를 뺀다
+  - [x] T8.2 — .harness 복사에서 .venv를 뺀다
     - `src/.claude/skills/wf-worktree-context/scripts/provision.sh` 3단계. `.harness/runtime/.venv`를 뺀 항목만 골라 worktree 루트의 임시 폴더에 복사한 뒤, 이름을 바꿔 `.harness`로 옮긴다. 같은 폴더 안이라 볼륨이 갈리지 않아 이름 바꾸기가 한 번에 끝난다. 최종 위치에 바로 복사하면, 끊긴 실행을 다시 할 때 `.harness`가 있다고 보고 건너뛰어 불완전한 사본이 남는다. 시작할 때 이전 실행이 남긴 임시 사본을 지운다.
     - 복사는 worktree에 `.harness`가 아예 없을 때만 한다. 지금의 `-e` 검사는 끊어진 링크를 없는 것으로 보므로 링크 여부도 함께 검사한다.
     - `.harness`나 `.harness/runtime`이 링크로 복사되면 그 링크를 거쳐 아무것도 지우지 않는다.
-  - [ ] T8.3 — .harness가 준비된 뒤 setup.sh를 실행한다
+  - [x] T8.3 — .harness가 준비된 뒤 setup.sh를 실행한다
     - 실행 조건은 스펙 3.5. 생성물을 만드는 7단계에 두고, 실패하면 `[7] WARN `으로 시작하는 한 줄에 원인과 복구 명령을 넣는다.
-  - [ ] T8.4 — worktree 시작 안내가 배포의 설치 경고도 보여 주게 한다
+  - [x] T8.4 — worktree 시작 안내가 배포의 설치 경고도 보여 주게 한다
     - `src/.claude/skills/flow-worktree/SKILL.md` S3은 성공한 준비의 로그를 지우고 `[7] WARN ` 줄만 남긴다. `INSTALL_WARN` 추출에 Story 7의 `[deploy-harness] warning: runtime setup failed` 접두를 더하고 값 설명을 고친다. `version`을 1 올린다.
-  - [ ] T8.5 — worktree 스킬의 준비 표에 런타임 환경을 추가한다
+  - [x] T8.5 — worktree 스킬의 준비 표에 런타임 환경을 추가한다
     - `src/.claude/skills/wf-worktree-context/SKILL.md`. 새 문장은 영어로 쓰고 `version`을 1 올린다.
 - **Completion Criteria**:
-  - [ ] `bash src/.claude/skills/wf-worktree-context/scripts/provision.test.sh`가 exit 0이고 출력에 `SKIP harness-source cases`가 없으며 다음을 포함한다.
+  - [x] `bash src/.claude/skills/wf-worktree-context/scripts/provision.test.sh`가 exit 0이고 출력에 `SKIP harness-source cases`가 없으며 다음을 포함한다.
     - 원본 저장소: 소유권 중단 때 0이 아닌 코드와 완료 표식 없음, `.venv`를 치운 뒤 재실행으로 완료, 첫 실행에서 `setup.sh` 호출 1회
     - 다른 프로젝트: `.venv`를 뺀 복사, git이 추적하는 `.harness`, 이미 복사된 `.harness`에서 설치
     - 복사 중간과 이름을 바꾸기 직전에 각각 끊기면 worktree에 `.harness`가 없고 임시 사본에도 `.venv`가 없으며, 다시 실행하면 main의 `.venv`가 복사되지 않은 채 완료되며 임시 사본이 남지 않음. main의 `.venv`는 그대로임
@@ -284,9 +284,10 @@
     - `.harness`가 링크이거나 `setup.sh`가 없는 옛 버전이면 실행하지 않음. main의 `.venv`는 내용이 그대로임
     - 두 경로에서 uv가 없을 때 exit 0과 원인·복구 명령이 든 경고
     - `.venv/.gitignore`가 생기기 전에 끊긴 설치에서도 worktree의 `git status`에 `.venv` 아래 파일이 없고, worktree에 `.venv` 규칙이 든 `.harness/runtime/.gitignore`가 있음
-  - [ ] 같은 시험이 `flow-worktree/SKILL.md`의 `INSTALL_WARN` 추출 줄을 읽어 두 경고 접두를 모두 고르는지 확인하고, 이 저장소에서 실행한 출력에 이 사례의 통과가 있다. 하네스 원본 저장소에서 그 파일이나 추출 줄을 읽지 못하면 실패로 처리하고, 배포된 프로젝트에 그 파일이 없을 때만 이 사례를 `SKIP`한다.
-  - [ ] `node src/.harness/scripts/i18n-check.js`와 `node --test "src/.harness/scripts/i18n-check.test.js"`가 각각 exit 0이다.
-  - [ ] `git diff HEAD -- src/.claude/skills/wf-worktree-context/SKILL.md src/.claude/skills/flow-worktree/SKILL.md`에서 두 파일의 `version`이 각각 1 올랐다.
+  - [x] 같은 시험이 `flow-worktree/SKILL.md`의 `INSTALL_WARN` 추출 줄을 읽어 두 경고 접두를 모두 고르는지 확인하고, 이 저장소에서 실행한 출력에 이 사례의 통과가 있다. 하네스 원본 저장소에서 그 파일이나 추출 줄을 읽지 못하면 실패로 처리하고, 배포된 프로젝트에 그 파일이 없을 때만 이 사례를 `SKIP`한다.
+  - [x] `node src/.harness/scripts/i18n-check.js`와 `node --test "src/.harness/scripts/i18n-check.test.js"`가 각각 exit 0이다.
+  - [x] `git diff HEAD -- src/.claude/skills/wf-worktree-context/SKILL.md src/.claude/skills/flow-worktree/SKILL.md`에서 두 파일의 `version`이 각각 1 올랐다.
+- **Done**: 89a097adf6fb4411295972a3dc590a63eb7eb8b6
 - **Commit**: `feat(skill): worktree를 준비할 때 하네스 Python 환경을 설치한다`
 
 ### [ ] Story 9: 참조 문서와 루트 동기화

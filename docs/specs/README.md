@@ -53,6 +53,7 @@ harness 구성 요소의 설계 계약과 동작 명세. 각 파일은 단일 �
 | [infrastructure/src-layout.md](infrastructure/src-layout.md) | `src/`를 배포 단일 진실 원천으로 두고 self-sync(루트↔src)·외부 프로젝트 배포 두 모드를 운용 |
 | [infrastructure/scripts-esm-compat.md](infrastructure/scripts-esm-compat.md) | `.harness/scripts/`·`.claude/scripts/` Node 스크립트 ESM 통일과 디렉토리별 `package.json` 격리 |
 | [infrastructure/deploy-manifest.md](infrastructure/deploy-manifest.md) | `deploy-harness.sh` 매니페스트 기반 selective cleanup. 이전 deploy 파일만 정리, 사용자 추가 파일 보존 |
+| [infrastructure/harness-uv-runtime.md](infrastructure/harness-uv-runtime.md) | 하네스 전용 Python 환경 `.harness/runtime/` — `setup.sh` 설치·복구, `run.sh` 실행과 종료 코드, 준비 상태, 배포·배포 해제·worktree 연동 |
 
 ### search-adapters/ — 검색 API 어댑터
 

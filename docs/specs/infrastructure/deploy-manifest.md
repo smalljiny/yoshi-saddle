@@ -55,7 +55,7 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
 | `list-src <src-dir>` | positional 1 | src-dir 하위 모든 파일을 src-dir 기준 상대 경로로 정렬(`localeCompare`)해 줄 단위 stdout. **경로 구분자는 항상 `/`** — Windows 의 `path.relative` 가 돌려주는 `\` 를 `/` 로 바꿔, 매니페스트를 플랫폼 간에 공유하고 OBSOLETE 정리의 `/` 기준 경로 분해가 동작하게 한다. **심볼릭 링크는 따라가지 않음** (`Dirent.isSymbolicLink()` skip). 디렉토리 순회는 직접 재귀로 구현해 `readdirSync({recursive:true})` 의 심링크 descent 가 외부 파일을 결과에 포함시키는 회귀를 차단. 복사 제외 대상은 출력하지 않는다. |
 | `read-files <manifest-path>` | positional 1 | 매니페스트의 `files` 배열을 줄 단위 stdout. 각 항목의 `\` 를 `/` 로 정규화한 뒤 출력한다 (이전에 Windows 에서 `\` 구분자로 기록된 매니페스트 호환 — 정규화하지 않으면 PREV − CURRENT 에서 모든 항목이 OBSOLETE 가 된다). 비존재/손상 JSON/`files` 키 부재/배열 아님 → 빈 출력 + stderr 경고 + exit 0 (silent failure 의도, 첫 deploy 시나리오 안전). 정규화 **후** emit 단계에서 path traversal 항목(`..` 세그먼트, 절대경로, `\0`/`\n`/`\r` 포함)은 무시 + stderr 경고 (defense-in-depth — `..\` 형태도 차단). 복사 제외 대상 경로(제외 규칙 도입 전 매니페스트에 들어간 세션 로그 등)도 무시 + stderr 경고 — 정리·undeploy 가 대상의 로컬 데이터를 지우지 않는다. |
 | `write <target-manifest> <files-list-path> --commit=<sha> --branch=<name> [--dirty=true\|false]` | positional 2 + 옵션 3 | files-list 의 줄을 정렬·중복제거해 매니페스트 JSON 작성. `--commit=`/`--branch=` 빈 값 → `null` 기록. `--dirty` 는 `true`/`false` 외 값·생략이면 `null`. 부모 디렉토리 자동 생성. 원자적 쓰기(`tmp + rename`). JSON 들여쓰기 2칸 + 끝 개행. |
-| `list-excludes` | 없음 | 복사 제외 패턴(rsync 형식: `.DS_Store`, `.claude/sessions/`, `.claude/settings.local.json`, `.claude/checkpoints.log`)을 줄 단위 stdout. `list-src`·`read-files` 가 쓰는 규칙과 같으며, `scripts/deploy-harness.test.sh` (j) 가 `COMMON_RSYNC_OPTS` 와의 일치를 검사한다. |
+| `list-excludes` | 없음 | 복사 제외 패턴(rsync 형식: `.DS_Store`, `.claude/sessions/`, `.claude/settings.local.json`, `.claude/checkpoints.log`, `.harness/runtime/.venv`)을 줄 단위 stdout. `list-src`·`read-files` 가 쓰는 규칙과 같으며, `scripts/deploy-harness.test.sh` (j) 가 `COMMON_RSYNC_OPTS` 와의 일치를 검사한다. |
 | `strip-gitignore-block <gitignore-path>` | positional 1 | 대상 `.gitignore` 에서 내용이 달라진 기존 harness ignore 블록을 제거한다 (`update_gitignore` 가 최신 블록을 다시 추가하기 전에 호출). |
 
 알 수 없는 서브커맨드 또는 인자 누락 → non-zero exit + 사용 가능한 서브커맨드 목록 stderr.
@@ -64,12 +64,12 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
 
 | 도구 | 선택 조건 | 복사 방식 |
 |------|-----------|-----------|
-| rsync | `command -v rsync` 성공 | `rsync -a` + `COMMON_RSYNC_OPTS` 의 `--exclude` (`.DS_Store`, `.claude/sessions/`, `.claude/settings.local.json`, `.claude/checkpoints.log`). `SYNC_RSYNC_OPTS=()` 빈 배열, `--delete` 없음. dry-run 은 `--dry-run --itemize-changes`. |
-| cp | rsync 없음 (예: Windows Git Bash) | 항목마다 원본을 `mktemp -d` stage 에 `cp -a` 로 복사 → stage **안에서만** `apply_excludes` 로 제외 대상을 지움 → stage 결과를 대상에 `cp -af` 로 덮어씀. 대상 쪽에서는 어떤 파일도 지우지 않는다. dry-run 은 stage 의 파일을 `would copy: <rel>` 로 나열하고 대상·백업에 아무것도 쓰지 않는다. stage 는 사용 직후 지우며, 중간 실패 시 EXIT trap 이 정리한다. |
+| rsync | `command -v rsync` 성공 | `rsync -a` + `COMMON_RSYNC_OPTS` 의 `--exclude` (`.DS_Store`, `.claude/sessions/`, `.claude/settings.local.json`, `.claude/checkpoints.log`, `.harness/runtime/.venv`). `SYNC_RSYNC_OPTS=()` 빈 배열, `--delete` 없음. dry-run 은 `--dry-run --itemize-changes`. |
+| cp | rsync 없음 (예: Windows Git Bash) | 항목마다 원본을 `mktemp -d` stage 에 `cp -a` 로 복사(`.harness/runtime/.venv` 는 stage 에도 복사하지 않음) → stage **안에서만** `apply_excludes` 로 제외 대상을 지움 → stage 결과를 대상에 `cp -af` 로 덮어씀. 대상 쪽에서는 어떤 파일도 지우지 않는다. dry-run 은 stage 의 파일을 `would copy: <rel>` 로 나열하고 대상·백업에 아무것도 쓰지 않는다. stage 는 사용 직후 지우며, 중간 실패 시 EXIT trap 이 정리한다. |
 
 실행 시 `[deploy-harness] copy tool: rsync|cp` 를 출력한다.
 
-`apply_excludes <root> [basename...]` 는 rsync 제외 규칙을 재현한다: `<root>/.claude/{sessions,settings.local.json,checkpoints.log}` 삭제, 깊이와 무관하게 `.DS_Store` 삭제, extra basename(예: external 의 `commit-scopes.md` 보존용 `--exclude='commit-scopes.md'`)은 `find -name … -prune -exec rm -rf` 로 깊이와 무관하게 삭제. stage 와 새로 만든 백업 디렉토리에만 호출하고 대상에는 호출하지 않는다.
+`apply_excludes <root> [basename...]` 는 rsync 제외 규칙을 재현한다: `<root>/.claude/{sessions,settings.local.json,checkpoints.log}` 와 `<root>/.harness/runtime/.venv` 삭제(중간 폴더가 링크이면 건너뜀), 깊이와 무관하게 `.DS_Store` 삭제, extra basename(예: external 의 `commit-scopes.md` 보존용 `--exclude='commit-scopes.md'`)은 `find -name … -prune -exec rm -rf` 로 깊이와 무관하게 삭제. 복사와 백업이 쓰는 stage 에만 호출하고 대상에는 호출하지 않는다.
 
 ## 동작
 
@@ -78,12 +78,14 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
 ```
 1. 인자 파싱, 복사 도구 결정 (rsync 우선, 없으면 cp)
 2. 모드 결정 (self-sync vs external), src/ 존재 확인, HELPER = src/.harness/scripts/deploy-manifest.js
-3. 임시 파일 5종 + 임시 helper 디렉토리 mktemp + trap EXIT 정리 (cp stage 포함)
+3. 임시 파일 6종 + 임시 helper 디렉토리 mktemp + trap EXIT 정리 (cp stage 포함)
 4. HELPER 존재 확인 후 임시 사본을 mktemp -d 안에 .js 확장자로 복사 (TEMP_WRITE_HELPER)
 5. HELPER list-src 호출 → CURRENT_FILES_LIST
 6. git rev-parse 로 SOURCE_COMMIT, SOURCE_BRANCH 수집 (실패 시 빈 값 → 헬퍼가 null 기록)
-7. mode 분기 + TARGET_DIR 결정 + path traversal 안전 검사
-8. 백업 디렉토리 준비, info 출력 (mode/source/target/copy tool/backup)
+7. mode 분기 + TARGET_DIR 결정 + path traversal 안전 검사, info 출력 (mode/source/target/copy tool)
+7a. check_runtime_ownership: `.harness`·`.harness/runtime` 이 링크이거나 하네스의 것이 아닌 `.harness/runtime/.venv` 가 있으면
+    아무것도 바꾸지 않고 0이 아닌 코드로 중단 (dry-run 도 같음)
+8. 대상 디렉토리 생성, info 출력 (backup)
 9. OBSOLETE 계산:
    - 매니페스트 파일 존재 → HELPER read-files (stderr 보존, '\' → '/' 정규화) → PREV_FILES_LIST
    - PREV 가 비어 있으면 "previous manifest unreadable or empty; skipping cleanup" info + warn_legacy_review_skills
@@ -106,6 +108,7 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
     - MANIFEST_FILES_LIST = comm -23 CURRENT THIS_DEPLOY_SKIPPED
     - dry-run: "dry run: would write manifest with N files" info
     - 정상: TEMP_WRITE_HELPER 로 write 호출
+15. 대상의 `.harness/runtime/setup.sh` 실행 (dry-run 은 실행할 명령만 출력). 실패는 경고 한 줄로 알리고 종료 코드는 바꾸지 않음
 ```
 
 ### 리뷰 스킬 경고
@@ -125,7 +128,7 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
 external 모드에서 덮어쓰거나 지우기 전의 대상 항목을 `.harness-backups/harness-deploy-<시각>/` 아래에 nested path 를 보존해 복사한다. 제외 정책은 복사와 같다.
 
 - rsync 경로: `rsync -a "${COMMON_RSYNC_OPTS[@]}"` 로 백업.
-- cp 경로: 백업은 이번 실행이 새로 만드는 디렉토리이므로 stage 없이 `cp -af` 후 백업 안에서 `apply_excludes` 를 적용한다. 단, 대상의 `.claude` 가 symlink 이면 BSD `cp -a` 는 링크를 그대로 복사하므로, 링크를 거쳐 원본 `sessions` 등이 지워지지 않도록 고정 제외 처리를 건너뛴다 (백업에는 링크만 남는다).
+- cp 경로: 복사와 같은 stage 에서 `apply_excludes` 를 적용한 뒤 백업 디렉토리로 옮긴다. 단, 대상의 `.claude` 가 symlink 이면 BSD `cp -a` 는 링크를 그대로 복사하므로, 링크를 거쳐 원본 `sessions` 등이 지워지지 않도록 고정 제외 처리를 건너뛴다 (백업에는 링크만 남는다).
 - self-sync 모드와 `--dry-run` 에서는 백업하지 않는다.
 
 ### 회귀 방지 메커니즘
@@ -133,7 +136,7 @@ external 모드에서 덮어쓰거나 지우기 전의 대상 항목을 `.harnes
 | 시나리오 | 메커니즘 |
 |---------|---------|
 | 사용자 추가 파일 보존 | 첫 deploy 는 삭제 없이 복사만. 이후도 PREV − CURRENT 만 삭제 — 사용자 파일은 PREV 에 없으므로 영향 없음. cp 경로도 대상에서 지우지 않는다. |
-| 대상 로컬 데이터 보존 | `sessions/`·`settings.local.json`·`checkpoints.log`·`.DS_Store` 는 rsync 는 `--exclude`, cp 는 stage 안 삭제로 복사에서 빠진다 — 대상의 기존 파일은 그대로. 같은 규칙으로 매니페스트에도 기록하지 않고, 옛 매니페스트에 있어도 `read-files` 가 걸러 정리·undeploy 대상에서 빠진다. |
+| 대상 로컬 데이터 보존 | `sessions/`·`settings.local.json`·`checkpoints.log`·`.DS_Store`·`.harness/runtime/.venv` 는 rsync 는 `--exclude`, cp 는 stage 안 삭제(`.venv` 는 stage 에도 복사하지 않음)로 복사에서 빠진다 — 대상의 기존 파일은 그대로. 같은 규칙으로 매니페스트에도 기록하지 않고, 옛 매니페스트에 있어도 `read-files` 가 걸러 정리·undeploy 대상에서 빠진다. |
 | 같은 basename OBSOLETE 두 개 | `backup_existing` 이 `BACKUP_DIR/$(dirname "$rel")/` 로 nested path 보존. 두 백업이 서로 덮어쓰지 않음. |
 | 매니페스트 손상 (사용자 편집·외부 도구) | 헬퍼 silent failure (exit 0 + stderr) + deploy 의 info ("previous manifest unreadable or empty"). Cleanup 은 비활성화되지만 사용자가 신호를 인지. |
 | 매니페스트 path traversal (`..` / 절대경로) | `cmdReadFiles` 가 `\`→`/` 정규화 후 emit 단계에서 차단 — `rm -f`/백업/`rmdir` 의 인자가 TARGET_DIR 밖을 가리키지 못함. |
@@ -165,6 +168,7 @@ S1 self-sync / S2 첫 외부 배포 / S3 보존 대상이 있는 재배포 / S4 
 ## 관련 파일
 
 - `scripts/deploy-harness.sh` — deploy 진입점, 복사 도구 선택, OBSOLETE 계산·삭제·매니페스트 작성 흐름.
+- [`harness-uv-runtime.md`](harness-uv-runtime.md) — 배포가 설치하는 하네스 Python 환경과 소유권 규칙.
 - `scripts/verify-deploy-parity.sh` — 복사 경로별 S1~S5 검증과 rsync·cp 결과 비교.
 - `src/.harness/scripts/deploy-manifest.js` — JSON I/O + 파일 열거 헬퍼.
 - `src/.harness/scripts/deploy-manifest.test.js` — 헬퍼 단위 테스트.

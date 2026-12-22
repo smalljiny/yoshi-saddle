@@ -37,11 +37,11 @@ src/.claude/skills/flow-worktree/
 | 1. worktree 생성 | 없을 때만 base에서 `feature/<topic>`으로 만든다. base 브랜치가 없으면 `--base` 안내와 토픽 기록 수정 명령(`set-field --topic=<topic> --field=baseBranch`)을 출력하고 종료 코드 2(아무것도 기록하지 않음). 있으면 먼저 `topic-docs.js check --topic=<topic> --ref=<base>`로 토픽 문서(스펙·계획, 있으면 결정 기록)가 base에 커밋돼 있고 main 작업 트리와 같은지 확인한다. 확인이 실행되지 못하면(`topic-docs check failed to run`) 또는 커밋되지 않았으면(`topic documents of '<topic>' are not committed to '<base>'`) 확인 출력을 stderr에 쓰고 worktree를 만들지 않은 채 종료 코드 3으로 끝난다. 통과하면 worktree를 만든 뒤 `resolve-base --topic=<topic> --pin --explicit=<base>`로 토픽에 고정한다(생성이 실패하면 고정하지 않음). 이미 있으면 기존 worktree와 브랜치를 그대로 쓴다 |
 | 1b. self-sync | 하네스 원본 저장소에서만 실행한다(아래 Behavior) |
 | 2. 링크 주입 | `.claude`·`.codex`·`.agents`·`.mcp.json`·`AGENTS.md`·`CLAUDE.md`·`.serena` 중 worktree에 없는 항목만 main으로 링크한다 |
-| 3. `.harness` 복사 | worktree에 없을 때만 main에서 복사한다 |
+| 3. `.harness` 복사 | worktree에 없을 때만(끊어진 링크도 있는 것으로 본다) main에서 `.harness/runtime/.venv`를 빼고 복사한다. 임시 이름 `.harness.provision-tmp`로 복사한 뒤 이름을 바꾸므로, 끊긴 실행이 불완전한 `.harness`를 남기지 않는다. 남은 임시 사본은 다음 실행이 지운다 |
 | 4. `.secrets` 복사 | main에 있고 worktree에 없을 때 복사한다 |
 | 5. `docs/_local` | per-worktree 실디렉토리. main의 로컬 토픽 폴더(`docs/_local/topics/<topic>/`, 리뷰 보고서 등)와 `dev-context.json`만 없을 때 복사한다. 스펙·계획·결정 기록(`docs/topics/<topic>/`)은 base 체크아웃이 제공하므로 복사하지 않는다. main에 로컬 토픽 폴더가 없으면 빈 `docs/_local/topics/`만 둔다. 사본이 있으면 실행마다 hub의 `dev-context.js scope-topic --topic=<topic>`으로 사본에 대상 토픽만 남기고 `current_topic`을 대상 토픽으로 둔다(`[5] state copy scoped to <topic>`). 사본에 대상 토픽이 없으면 종료 코드 3으로 멈추고 사본은 바꾸지 않는다. 쓰기 전에 worktree의 `docs`·`docs/_local`·`docs/_local/topics`·`docs/_local/topics/<topic>`·`docs/_local/dev-context.json`이 심볼릭 링크인지 확인하고, 하나라도 링크면 `[5] symlink found: <항목> — run teardown, then provision again`을 stderr에 내고 종료 코드 1로 끝난다(링크를 거쳐 main 상태 파일의 토픽을 지우지 않게 한다) |
 | 6. exclude | 실제로 주입·복사한 항목만 main의 공용 `.git/info/exclude`에 등록한다 |
-| 7. 의존성 설치 | `package.json`이 있으면 worktree에서 git이 추적하는 lockfile로 패키지 관리자를 정해 고정 설치한다(아래 Behavior). 없으면 `[7] no package.json — install skip` |
+| 7. 의존성 설치 | `package.json`이 있으면 worktree에서 git이 추적하는 lockfile로 패키지 관리자를 정해 고정 설치한다(아래 Behavior). 없으면 `[7] no package.json — install skip`. 이어서 worktree의 하네스 Python 환경을 설치한다(아래 Behavior) |
 | 9. 검증 출력 | 격리 확인(worktree 상태 파일의 `current_topic`)과 `git status --short` |
 
 출력 형식(영어 고정, `flow-worktree` S3이 파싱한다):
@@ -92,6 +92,18 @@ worktree 루트에서 `git -C "$WT" ls-files -- <file>` 출력이 후보 이름�
 
 예전 프로비저닝이 남긴 추적되지 않는 lockfile(예: `pnpm-lock.yaml`)이 있는 worktree는 다시 실행해도 종료 코드 0이지만 9단계 `git status`에 그 파일이 나와 S3 검증에서 멈춘다. 사용자 파일이 아님을 확인하고 지운 뒤 다시 실행한다.
 
+### 7단계 하네스 Python 환경
+
+worktree의 `.harness/runtime/setup.sh`를 실행해 `.harness/runtime/.venv`를 만든다(`docs/specs/infrastructure/harness-uv-runtime.md`). 가상환경은 경로에 묶여 있어 main에서 복사하지 않는다. 이미 준비됐으면 바뀌지 않으므로 재실행마다 불러도 된다.
+
+| 상태 | 동작 |
+|---|---|
+| 이번 실행의 1b가 self-sync를 불렀음 | 실행하지 않는다. self-sync가 이미 설치했다 |
+| `.harness`가 링크 | 실행하지 않는다. main의 환경을 바꾸게 된다 |
+| `setup.sh`가 없음(옛 버전) | 실행하지 않는다 |
+| 성공 | `[7] harness Python environment ready` |
+| 실패 | `[7] WARN harness Python environment setup failed: <원인>; to repair it, run: <복구 명령>`을 stderr로 내고 계속한다 |
+
 ### 1b 단계
 
 `<marker>`는 `<git-dir>/provision-self-sync.done`이다(`git -C "$WT" rev-parse --absolute-git-dir`). worktree마다 따로 있고 작업 트리 밖이다. 처음 맞는 행을 적용한다.
@@ -102,7 +114,7 @@ worktree 루트에서 `git -C "$WT" ls-files -- <file>` 출력이 후보 이름�
 | `<marker>`가 있음 | `[1b] self-sync marker exists — skip` |
 | 그 외 | 아래 순서 1~4 |
 
-1. `bash "$WT/scripts/deploy-harness.sh" --no-backup`: `deploy-harness.sh`는 스크립트 위치로 대상 루트를 정하므로 worktree에 self-sync한다.
+1. `bash "$WT/scripts/deploy-harness.sh" --no-backup`: `deploy-harness.sh`는 스크립트 위치로 대상 루트를 정하므로 worktree에 self-sync한다. 하네스 Python 환경도 여기서 설치하며, 설치가 실패해도 멈추지 않고 `[deploy-harness] warning: runtime setup failed`로 시작하는 한 줄로 알린다. 하네스의 것이 아닌 `.harness/runtime/.venv`가 있으면 self-sync가 멈춘다. 그 폴더를 옮기거나 지우고 다시 실행한다.
 2. `CLAUDE.md`가 worktree의 HEAD에 있으면 `git checkout HEAD -- CLAUDE.md`로 인덱스와 작업 트리를 되돌린다. HEAD에 없으면 self-sync 결과를 둔다.
 3. main에 `.claude/settings.local.json`이 있으면 worktree 쪽 파일이나 링크를 지운 뒤 복사한다.
 4. `<marker>`를 만든다.
@@ -122,7 +134,7 @@ S3은 `--base` 값이 주어지면 `^[A-Za-z0-9._/-]+$`이고 `-`로 시작하�
 | `RC` = 3, 로그에 토픽 문서 미커밋 줄(`topic documents of '<topic>' are not committed to …` 또는 `topic-docs check failed to run …`)이 있음(`DOCS=uncommitted`) | 로그를 보여 준 뒤 `DOCS_NOT_COMMITTED`를 출력하고 중단. worktree는 만들어지지 않았다 |
 | 그 밖의 `RC` ≠ 0 | 로그를 보여 주고 중단 |
 | `RC` = 0, `PROBE` ≠ 토픽 또는 `STATUS`가 비어 있지 않음 | 로그를 보여 주고 S4 전에 중단 |
-| 그 외 | S4로 진행. `INSTALL_WARN`(로그의 `[7] WARN ` 줄 전부)을 S6에 넘긴다 |
+| 그 외 | S4로 진행. `INSTALL_WARN`(로그의 `[7] WARN ` 줄과 `[deploy-harness] warning: runtime setup failed` 줄 전부)을 S6에 넘긴다 |
 
 S4는 세션을 띄울 곳을 정한다. `--surface <ref>`가 있으면 그 surface에 `cd <WT> && claude`를 보낸다(S5, caller surface와 같으면 중단). 없으면 새 workspace를 만든다. `cmux identify`로 caller workspace ref를 얻고, `workspace-group list`에서 그 ref를 멤버로 가진 그룹을 찾는다. 그룹이 있으면 `new-workspace --group <g> --group-placement afterCurrent --group-reference <caller>`로 그 그룹 안 caller 바로 뒤에, 없으면 그룹 밖에 만든다. 새 workspace는 이름이 토픽, 작업 디렉토리가 `WT`이고 `--command claude`로 세션을 바로 띄운다. focus는 옮기지 않는다. cmux 0.65.2의 `new-workspace`는 `OK workspace:<N>` 한 줄을 출력하며, 이 ref를 얻지 못하면 출력을 보여 주고 수동 폴백(`READY_MANUAL`)으로 끝난다.
 
@@ -142,8 +154,8 @@ T3은 블록 안에서 `MAIN`을 다시 정한다. 그다음 main 상태 파일�
 
 | 픽스처 | 케이스 |
 |---|---|
-| 배포 대상 형태 | C(설정 base, 링크·복사본, 격리), C2(`.harness` 링크 회귀를 격리 확인이 드러냄), D(base 미설정이면 `develop`이 있어도 기본값 없이 종료 코드 3), S1–S4(다른 토픽 제거, 재실행 정리, 옛 `.harness` 사본에서도 hub CLI로 정리, 대상 토픽 없음 → 종료 코드 3·사본 불변), S5a·S5b(`docs/_local`·상태 사본이 main 링크 → 종료 코드 1·main 상태 파일 불변), E(`--base` 우선), E2·E3(잘못된 base 거부), L(`null` 거부), L2(줄바꿈 토픽 거부), R0–R10b(7단계: 관리자별 고정 설치 명령, lockfile 없음·복수·명령 없음·설치 실패 WARN, 추적되지 않는 lockfile 무시·보존, 같은 이름 디렉터리 제외, 8단계 출력 없음; 관리자 명령은 PATH 스텁), R11(zsh로 설치 함수를 실행해도 명령을 인자 목록으로 실행; zsh가 없으면 SKIP) |
-| 하네스 원본 저장소 (이 저장소 HEAD의 `src/`·`scripts/`) | A(최초 프로비저닝), B(재실행 건너뜀), B2(기존 HEAD 유지), H(`DEV_CONTEXT_PATH` 미끼), I(`current_topic`이 대상 토픽, 대상 항목과 `config` 유지), F·J(링크 오류), G·G2(`settings.local.json` 교체), K·M(`CLAUDE.md` 추적 여부), N(표식 삭제 뒤 복원) |
+| 배포 대상 형태 | C(설정 base, 링크·복사본, 격리), C2(`.harness` 링크 회귀를 격리 확인이 드러냄), D(base 미설정이면 `develop`이 있어도 기본값 없이 종료 코드 3), S1–S4(다른 토픽 제거, 재실행 정리, 옛 `.harness` 사본에서도 hub CLI로 정리, 대상 토픽 없음 → 종료 코드 3·사본 불변), S5a·S5b(`docs/_local`·상태 사본이 main 링크 → 종료 코드 1·main 상태 파일 불변), E(`--base` 우선), E2·E3(잘못된 base 거부), L(`null` 거부), L2(줄바꿈 토픽 거부), R0–R10b(7단계: 관리자별 고정 설치 명령, lockfile 없음·복수·명령 없음·설치 실패 WARN, 추적되지 않는 lockfile 무시·보존, 같은 이름 디렉터리 제외, 8단계 출력 없음; 관리자 명령은 PATH 스텁), R11(zsh로 설치 함수를 실행해도 명령을 인자 목록으로 실행; zsh가 없으면 SKIP), V1–V11(가짜 uv로 하네스 Python 환경: `.venv`를 뺀 복사와 설치, 추적된 `.harness`, 복사 중단과 재실행, 링크, 옛 버전, uv 없음, 깨진 설치 출력, 끊긴 설치의 git 제외, 시작 안내의 경고 추출) |
+| 하네스 원본 저장소 (이 저장소 HEAD의 `src/`·`scripts/`) | A(최초 프로비저닝), B(재실행 건너뜀), B2(기존 HEAD 유지), H(`DEV_CONTEXT_PATH` 미끼), I(`current_topic`이 대상 토픽, 대상 항목과 `config` 유지), F·J(링크 오류), G·G2(`settings.local.json` 교체), K·M(`CLAUDE.md` 추적 여부), N(표식 삭제 뒤 복원), W1–W4(self-sync의 환경 설치 1회, 하네스의 것이 아닌 `.venv`에서 중단과 재실행, uv 없음, 끊긴 설치의 git 제외) |
 
 하네스 원본 저장소 케이스는 원본 저장소 밖에서 실행하면 SKIP한다.
 
