@@ -90,8 +90,8 @@
 - **설치 과정**: 전체를 `.harness/runtime` 폴더의 잠금 안에서 실행한다.
   1. 자신의 `setup.sh`가 대상에 없으면 아무것도 만들지 않고 실패한다. 잠금을 기다리는 동안 배포가 해제된 경우다. `.harness`, `.harness/runtime`, `.venv` 중 하나라도 링크이면 건드리지 않고 실패하며 링크를 치우라고 알린다. 링크가 가리키는 다른 프로젝트의 환경을 바꾸지 않기 위해서다.
   2. 준비됨이고 시험 실행이 성공하면 아무것도 바꾸지 않고 exit 0.
-  3. 설치 기록을 지운다. 환경 정의 세 파일과 `definition.sha256`을 프로젝트 밖의 임시 폴더에 복사하고, 이후에는 이 **사본만** 쓴다. 사본이 완결된 정의가 아니면 uv를 부르지 않고 실패한다. `.venv`는 지우지 않는다. 하네스를 다시 배포해야 하며, 보호 실행은 배포 명령도 막으므로 사용자가 자기 터미널에서 해야 한다고 알린다.
-  4. 사본 폴더에서 `uv sync --frozen --python-preference only-managed`를 실행한다. 설치 위치는 `UV_PROJECT_ENVIRONMENT`로 하네스의 `.venv`를 지정한다. 이어서 시험 실행을 한다. 둘 중 하나가 실패하면 `.venv`를 지우고 이 단계를 한 번만 다시 한다.
+  3. 설치 기록을 지운다. 환경 정의 세 파일과 `definition.sha256`을 프로젝트 밖의 임시 폴더에 복사하고, 이후에는 이 **사본만** 쓴다. 사본이 완결된 정의가 아니거나 uv가 없으면 uv를 부르지 않고 실패한다. 이때 `.venv`는 지우지 않는다. 하네스를 다시 배포해야 하며, 보호 실행은 배포 명령도 막으므로 사용자가 자기 터미널에서 해야 한다고 알린다.
+  4. `.venv`가 있으면 지운다. `pyvenv.cfg`를 잃은 `.venv` 위에서 `uv sync`를 하면 uv가 공용 Python을 설치 대상으로 보고 그 패키지를 지우며, 이 판정을 캐시해 복구한 뒤에도 되풀이한다(2026-12-23 실제 uv로 재현). 이어서 사본 폴더에서 `uv sync --frozen --python-preference only-managed`를 실행한다. 설치 위치는 `UV_PROJECT_ENVIRONMENT`로 하네스의 `.venv`를 지정한다. 이어서 시험 실행을 한다. 둘 중 하나가 실패하면 `.venv`를 지우고 이 단계를 한 번만 다시 한다.
   5. 사본의 네 파일과 설치된 `.venv/pyvenv.cfg`를 3.2의 순서로 이어 붙여 임시 파일에 쓰고, 이름을 바꿔 설치 기록으로 남긴다. 사본 폴더는 성공과 실패에 관계없이 지운다.
 - 중간에 끊기거나 실패하면 설치 기록이 없어 준비 안 됨으로 남는다. 다시 실행하면 처음부터 이어진다. 완결된 정의가 아니어서 실패한 경우만 재배포가 먼저 필요하다.
 - **잠금**: `/usr/bin/lockf`를 쓴다. 이미 잠겨 있으면 최대 300초 기다리고, 넘으면 실패한다. `lockf`가 없으면 macOS에서는 실패하고, Linux에서는 경고하고 잠금 없이 진행한다. 이때 겹친 작업의 결과는 보장하지 않는다.
@@ -101,6 +101,7 @@
 - **uv 설정의 범위**
   - 설정 파일: 사본 폴더가 프로젝트 밖에 있으므로 프로젝트의 `uv.toml`과 `pyproject.toml`은 읽지 않는다. 사용자와 시스템의 uv 설정은 읽는다. 사내 저장소, 프록시, 인증서 설정이 필요할 수 있기 때문이다.
   - 환경 변수: `VIRTUAL_ENV`, `PYTHONPATH`, `PYTHONHOME`과 모든 `UV_*`를 지운 뒤 하네스가 정한 값만 넣는다. 예외로 남기는 것은 캐시, 네트워크, 인증, 저장소 관련 변수다: `UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`, `UV_PYTHON_INSTALL_MIRROR`, `UV_DEFAULT_INDEX`, `UV_INDEX`, `UV_INDEX_*`, `UV_KEYRING_PROVIDER`, `UV_NATIVE_TLS`, `UV_SYSTEM_CERTS`, `UV_HTTP_*`, `UV_OFFLINE`. `UV_`로 시작하지 않는 프록시와 인증서 변수도 남긴다.
+  - 상대 경로인 `UV_CACHE_DIR`과 `UV_PYTHON_INSTALL_DIR`은 `setup.sh`를 부른 작업 폴더 기준의 절대 경로로 바꾼다.
   - 우선순위: 설치 대상은 `UV_PROJECT_ENVIRONMENT`, Python 종류는 명령 옵션, Python 버전은 사본의 `.python-version`, 패키지 버전은 `uv.lock`이 정한다. 사용자 설정이 이와 충돌해도 하네스 값이 이긴다. 남긴 설정 때문에 내려받지 못하면(예: 오프라인) 설치 실패다.
 - 설치는 정의 파일을 바꾸지 않는다. `pyproject.toml`과 `uv.lock`이 맞는지(`uv lock --check`), `definition.sha256`이 세 파일과 맞는지는 하네스 저장소의 시험이 확인한다.
 - uv가 없으면 설치 방법을 알리고 실패한다. uv를 대신 설치하지 않는다. Windows(Git Bash)에서는 지원하지 않는다고 알리고 실패한다.
