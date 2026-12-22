@@ -1,5 +1,5 @@
 ---
-version: 26
+version: 27
 name: adapter-review-cli
 description: Run one spec-review or plan-review round with the engine selected by `config.review.engine` (codex, antigravity, or claude), verify the result with `review-guard.js`, and publish only a verified report ("Run Review"); or build the engine's manual review command ("Manual Command"). Callers name one of these two sections with a topic and a kind. Loop control is owned by the calling command, not this skill.
 origin: harness
@@ -57,7 +57,7 @@ When the read command exits non-zero, output {{msg:common:COMMAND_FAILED}} (`{co
 | | codex | antigravity | claude |
 |---|---|---|---|
 | Gate (Run Review step R3) | `node .claude/scripts/review-engine/detect-and-cache.js --engine=codex`, then `config.codex.available` and `config.codex.authenticated` | same with `--engine=antigravity` and `config.antigravity.*` | none |
-| Automatic call (step R6) | `codex exec -s workspace-write "$PROMPT" < /dev/null`, under `gtimeout`/`timeout` 120 when one exists | `agy -p "$PROMPT" --settings .harness/review/antigravity-settings.json --output-format json --print-timeout 600s < /dev/null` | Agent tool, `subagent_type: doc-reviewer` (steps C1–C4) |
+| Automatic call (step R6) | `codex exec -s workspace-write "$PROMPT" < /dev/null`, under `gtimeout`/`timeout` 300 when one exists | `agy -p "$PROMPT" --settings .harness/review/antigravity-settings.json --output-format json --print-timeout 600s < /dev/null` | Agent tool, `subagent_type: doc-reviewer` (steps C1–C4) |
 | Manual command | `codex "<prompt>"` | `agy -p "<prompt>" --settings .harness/review/antigravity-settings.json` | none (Manual Command step 3 prints the claude manual-mode notice) |
 | `--engine` value for verify and publish | `codex` | `antigravity` | `claude` (publish only; no verify) |
 | Engine switch question on a `switchable` failure | yes | yes | no |
@@ -188,7 +188,7 @@ When it exits non-zero, run the reject command (R9) and go to R10 as class `othe
 
 ### R6 Engine call (codex and antigravity)
 
-Build `<auto prompt>` (Engine Table) with the registered strings and `pendingPath`, and write it literally between the quoted heredoc markers. Run the block for the engine in one Bash call with `timeout: 300000` for codex and `timeout: 600000` (the Bash tool maximum) for antigravity; the call prints `log_dir=` first and the `exit=` line last.
+Build `<auto prompt>` (Engine Table) with the registered strings and `pendingPath`, and write it literally between the quoted heredoc markers. Run the block for the engine in one Bash call with `timeout: 360000` for codex and `timeout: 600000` (the Bash tool maximum) for antigravity; the call prints `log_dir=` first and the `exit=` line last.
 
 codex:
 
@@ -201,7 +201,7 @@ AUTO_PROMPT
 )
 TIMEOUT_BIN=$(command -v gtimeout 2>/dev/null || command -v timeout 2>/dev/null || true)
 if [ -n "$TIMEOUT_BIN" ]; then
-  DEV_CONTEXT_PATH="<workContextPath>" "$TIMEOUT_BIN" 120 codex exec -s workspace-write "$PROMPT" < /dev/null > "$LOG_DIR/stdout" 2> "$LOG_DIR/stderr"
+  DEV_CONTEXT_PATH="<workContextPath>" "$TIMEOUT_BIN" 300 codex exec -s workspace-write "$PROMPT" < /dev/null > "$LOG_DIR/stdout" 2> "$LOG_DIR/stderr"
 else
   DEV_CONTEXT_PATH="<workContextPath>" codex exec -s workspace-write "$PROMPT" < /dev/null > "$LOG_DIR/stdout" 2> "$LOG_DIR/stderr"
 fi
@@ -335,5 +335,5 @@ Switch question: {{ask:ENGINE_SWITCH|STOP|CLAUDE}} (`{engine}`: the engine of th
 
 ## Prerequisites
 
-- `gtimeout` (GNU `timeout` for macOS, from `brew install coreutils`) or `timeout` limits the codex call in R6 to 120 seconds. Without either, the codex call has no time limit of its own and the Bash call timeout in R6 applies.
+- `gtimeout` (GNU `timeout` for macOS, from `brew install coreutils`) or `timeout` limits the codex call in R6 to 300 seconds. Without either, the codex call has no time limit of its own and the Bash call timeout in R6 applies.
 - Do not add `-a always` to the codex call: it approves every action and disables the `workspace-write` sandbox.
