@@ -2,7 +2,7 @@
 
 > 2026-12-22: 근거와 기각 사유를 찾는 용도로 보관한다. 이 저장소의 상태를 적은 칸과 줄 번호는 2026-12-01 기준이며 일부는 이미 고쳐졌다(현재 상태는 [통합 보고서](harness-improvement-consolidated-20261201.md) §0). "1차 분석"·"1차 문서"는 지운 문서이고 `git show 6e9ebe4:docs/research/harness-spec-adoption-appendix/first-pass-20261201.md`로 볼 수 있다.
 
-*작성: 2026-12-01 | SOURCE: `scratchpad/harness-design/decisions/` 0001~0164 | TARGET: `src/` | 선행 문서: `docs/research/harness-spec-adoption-20261201.md`(이하 "1차 문서")*
+*작성: 2026-12-01 | SOURCE: `scratchpad/harness-design/decisions/` 0001~0164 | TARGET: `src/` | 선행 문서: `docs/research/harness-spec-adoption-appendix/first-pass-20261201.md`(이하 "1차 문서")*
 
 ## 0. 읽는 법과 한계
 
