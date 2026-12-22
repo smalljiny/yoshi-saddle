@@ -167,26 +167,27 @@
 - **Done**: 4c9db3d6632393ecdd7bf948a7c9d6e62153115e
 - **Commit**: `test(harness): 실제 uv로 하네스 환경의 격리를 확인한다`
 
-### [ ] Story 5: 배포 복사와 매니페스트에서 `.venv` 제외
+### [x] Story 5: 배포 복사와 매니페스트에서 `.venv` 제외
 - **Type**: infra
 - **Goal**: 가상환경이 배포 복사, 백업, 매니페스트에 들어가지 않게 한다.
 - **Tasks**:
-  - [ ] T5.1 — 제외 목록과 두 복사 경로의 실패하는 시험을 작성한다
+  - [x] T5.1 — 제외 목록과 두 복사 경로의 실패하는 시험을 작성한다
     - `src/.harness/scripts/deploy-manifest.test.js`: `list-excludes`의 고정 목록, `list-src`, `read-files`
     - `scripts/verify-deploy-parity.sh`: S3·S4의 입력에 원본 `src/.harness/runtime/.venv`와 대상 `.harness/runtime/.venv`를 더한다. 대상에는 `.harness/runtime/setup.sh`도 두어 Story 7의 소유권 확인을 통과하게 한다.
-  - [ ] T5.2 — 세 제외 목록에 .harness/runtime/.venv를 추가한다
+  - [x] T5.2 — 세 제외 목록에 .harness/runtime/.venv를 추가한다
     - `src/.harness/scripts/deploy-manifest.js`의 `EXCLUDE_PATTERNS`, `scripts/deploy-harness.sh`의 `COMMON_RSYNC_OPTS`와 `apply_excludes`
     - 끝에 `/`를 붙이지 않는다. 붙이면 링크인 `.venv`가 제외되지 않는다.
     - cp 경로는 배포와 백업 모두 `.harness/runtime/.venv`를 뺀 항목만 골라 임시 stage에 복사하고, 완성된 결과만 대상이나 백업 폴더로 옮긴다. 복사한 뒤 지우면 중간에 끊겼을 때 `.venv`가 남는다. `.harness`나 `.harness/runtime`이 링크이면 안을 고르지 않고 링크만 복사한다. 대상에는 `apply_excludes`를 호출하지 않는다.
     - `apply_excludes`는 `.harness`나 `.harness/runtime`이 링크이면 그 링크를 거쳐 지우지 않는다. 기존 `.claude` 링크 처리와 같은 이유다.
 - **Completion Criteria**:
-  - [ ] `node --test "src/.harness/scripts/deploy-manifest.test.js"`가 exit 0이다.
-  - [ ] `bash scripts/deploy-harness.test.sh`가 exit 0이다. (j)가 rsync와 매니페스트의 제외 목록이 같음을 확인한다.
-  - [ ] rsync가 있는 macOS에서 `bash scripts/verify-deploy-parity.sh`가 exit 0이고 모든 parity가 `PASS`다. S3은 rsync와 cp 모두에서 원본 `.venv`를 복사하지 않고, 대상 `.venv`의 내용을 유지하고, 백업과 매니페스트에 `.venv`가 없음을 확인한다.
-  - [ ] `scripts/deploy-harness.test.sh`가 다음도 확인한다.
+  - [x] `node --test "src/.harness/scripts/deploy-manifest.test.js"`가 exit 0이다.
+  - [x] `bash scripts/deploy-harness.test.sh`가 exit 0이다. (j)가 rsync와 매니페스트의 제외 목록이 같음을 확인한다.
+  - [x] rsync가 있는 macOS에서 `bash scripts/verify-deploy-parity.sh`가 exit 0이고 모든 parity가 `PASS`다. S3은 rsync와 cp 모두에서 원본 `.venv`를 복사하지 않고, 대상 `.venv`의 내용을 유지하고, 백업과 매니페스트에 `.venv`가 없음을 확인한다.
+  - [x] `scripts/deploy-harness.test.sh`가 다음도 확인한다.
     - 원본과 대상의 `.venv`가 각각 다른 폴더를 가리키는 링크일 때, rsync와 cp 배포 모두 원본 링크를 복사하지 않고, 대상 링크와 두 링크가 가리키는 폴더가 그대로이며, 백업과 매니페스트에 `.venv`가 없음
     - `apply_excludes`를 스크립트에서 추출해 직접 불렀을 때, `.harness`가 링크인 경우와 `.harness/runtime`이 링크인 경우 모두 링크가 가리키는 폴더의 `.venv` 내용이 그대로임
     - 대상에 `.venv`가 있을 때 cp 배포와 cp 백업의 복사를 각각 중간에 실패시키면, 임시 stage와 백업 폴더에 `.venv`가 없고 대상의 `.venv`가 그대로임. `.venv`가 폴더인 경우와 링크인 경우를 모두 확인
+- **Done**: 1da4da7c53e91f63e46397bef2f302a8307f1c82
 - **Commit**: `feat(harness): 배포 복사와 매니페스트에서 가상환경을 제외한다`
 
 ### [ ] Story 6: 배포 해제가 가상환경을 지움

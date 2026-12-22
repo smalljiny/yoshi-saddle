@@ -21,6 +21,7 @@ Options:
 하네스가 설치한 파일만 정확히 제거한다. 사용자가 추가한 파일은 건드리지 않는다.
 
 제거 대상:
+  .harness/runtime/.venv (하네스가 설치한 Python 환경. 백업하지 않으며, 링크이면 남긴다)
   매니페스트에 기록된 모든 파일
   .harness/.deploy-manifest.json (매니페스트 자체)
   하네스 파일 제거 후 비어 있는 하위 디렉토리
@@ -78,12 +79,99 @@ backup_file() {
   local source="$TARGET_DIR/$rel"
 
   [ "$BACKUP_ENABLED" -eq 1 ] || return 0
-  [ -e "$source" ] || return 0
+  exists "$source" || return 0
 
   local dest_parent
   dest_parent="$BACKUP_DIR/$(dirname "$rel")"
   mkdir -p "$dest_parent"
-  cp -p "$source" "$dest_parent/"
+  if [ -e "$source" ]; then
+    cp -p "$source" "$dest_parent/"
+  else
+    # 끊어진 링크는 링크 자체를 남긴다.
+    cp -pP "$source" "$dest_parent/"
+  fi
+}
+
+LOCK_TIMEOUT=300
+RUNTIME_REL=".harness/runtime"
+VENV_REL="$RUNTIME_REL/.venv"
+SETUP_REL="$RUNTIME_REL/setup.sh"
+
+# 링크를 따라가 다른 프로젝트의 파일을 지우지 않는다. 판정하거나 지울 수 없는 상태도 먼저 거부한다.
+refuse_unsafe_paths() {
+  local rel
+  for rel in .harness "$RUNTIME_REL"; do
+    [ ! -L "$TARGET_DIR/$rel" ] || die "$rel 이 링크입니다. 아무것도 지우지 않았습니다. 링크를 치우고 다시 실행하세요: $TARGET_DIR/$rel"
+  done
+  # 폴더 안을 볼 수 없으면 .venv 와 setup.sh 를 없는 것으로 잘못 판단한다.
+  [ ! -d "$TARGET_DIR/$RUNTIME_REL" ] || [ -x "$TARGET_DIR/$RUNTIME_REL" ] ||
+    die "$RUNTIME_REL 폴더에 접근할 권한이 없습니다. 아무것도 지우지 않았습니다: $TARGET_DIR/$RUNTIME_REL"
+  [ ! -d "$TARGET_DIR/$SETUP_REL" ] ||
+    die "$SETUP_REL 이 파일이 아니라 폴더입니다. 아무것도 지우지 않았습니다. 폴더를 치우고 다시 실행하세요: $TARGET_DIR/$SETUP_REL"
+}
+
+require_manifest() {
+  [ -f "$MANIFEST_PATH" ] || die "매니페스트를 찾을 수 없습니다: $MANIFEST_PATH
+하네스가 설치되지 않았거나 이미 제거되었을 수 있습니다."
+}
+
+exists() { [ -e "$1" ] || [ -L "$1" ]; }
+
+# 매니페스트를 읽어 지울 파일 목록(FILES_LIST)과 가상환경의 소유권(VENV_OWNED)을 정한다.
+# .venv 는 배포된 setup.sh 만 만들므로 setup.sh 가 있거나 매니페스트에 기록돼 있으면 하네스의 것이다.
+load_plan() {
+  node "$HELPER" read-files "$MANIFEST_PATH" > "$FILES_LIST"
+  # read-files 는 매니페스트를 읽지 못해도 빈 목록으로 성공한다. 그대로 진행하면 하네스 파일을 남긴 채
+  # 매니페스트를 지워 다시 해제할 수 없게 된다.
+  [ -s "$FILES_LIST" ] || die "매니페스트의 파일 목록이 비어 있습니다. 아무것도 지우지 않았습니다. 하네스를 다시 배포해 매니페스트를 새로 만든 뒤 실행하세요: $MANIFEST_PATH"
+  VENV_OWNED=0
+  if grep -Fxq "$SETUP_REL" "$FILES_LIST"; then
+    VENV_OWNED=1
+  elif exists "$TARGET_DIR/$SETUP_REL"; then
+    VENV_OWNED=1
+    # 배포가 파일 복사와 매니페스트 기록 사이에 끊긴 상태다. 남겨 두면 해제를 기다리던 설치가
+    # .venv 를 다시 만들므로 함께 지운다.
+    printf '%s\n' "$SETUP_REL" >> "$FILES_LIST"
+  fi
+}
+
+# setup.sh 와 같은 폴더 잠금을 얻는다. 이 셸이 끝날 때까지 유지한다.
+acquire_lock() {
+  local code=0 runtime="$TARGET_DIR/$RUNTIME_REL"
+  if [ ! -x /usr/bin/lockf ]; then
+    [ "$(uname -s)" != Darwin ] || die "/usr/bin/lockf 가 없어 잠글 수 없습니다. 아무것도 지우지 않았습니다."
+    info "warning: lockf 가 없어 잠금 없이 진행합니다. 겹쳐 실행된 환경 설치는 보호하지 못합니다."
+    return 0
+  fi
+  exec 9<"$runtime"
+  /usr/bin/lockf -s -t "$LOCK_TIMEOUT" 9 || code=$?
+  case "$code" in
+    0) ;;
+    75) die "환경 설치가 끝나기를 $LOCK_TIMEOUT 초 기다렸지만 잠금을 얻지 못했습니다. 아무것도 지우지 않았습니다: $runtime" ;;
+    *) die "잠금에 실패했습니다 (lockf exit $code). 아무것도 지우지 않았습니다: $runtime" ;;
+  esac
+  # 기다리는 동안 폴더가 새로 만들어졌으면 이 잠금은 지금의 폴더를 보호하지 않는다.
+  if [ -d "$runtime" ] && [ "$(/usr/bin/stat -f '%d:%i' <&9)" != "$(/usr/bin/stat -f '%d:%i' "$runtime")" ]; then
+    die "잠금을 기다리는 동안 $RUNTIME_REL 폴더가 바뀌었습니다. 아무것도 지우지 않았습니다. 다시 실행하세요."
+  fi
+}
+
+# .venv 를 가장 먼저 지운다. 실패하면 매니페스트가 남아 같은 명령으로 이어 갈 수 있다.
+remove_venv() {
+  local venv="$TARGET_DIR/$VENV_REL"
+  exists "$venv" || return 0
+  if [ "$VENV_OWNED" -eq 0 ]; then
+    info "kept (하네스의 것이 아님): $VENV_REL"
+  elif [ -L "$venv" ]; then
+    info "kept (링크): $VENV_REL"
+  elif [ "$DRY_RUN" -eq 1 ]; then
+    info "would remove: $VENV_REL"
+    printf '%s\n' "$VENV_REL" >> "$COMBINED_LIST"
+  else
+    rm -rf "${TARGET_DIR:?}/$VENV_REL" ||
+      die "$VENV_REL 을 지우지 못했습니다. 다른 파일과 매니페스트는 지우지 않았습니다. 원인을 없앤 뒤 같은 명령을 다시 실행하세요."
+    info "removed: $VENV_REL"
+  fi
 }
 
 DRY_RUN=1
@@ -132,14 +220,23 @@ case "$TARGET_DIR/" in
 esac
 
 MANIFEST_PATH="$TARGET_DIR/.harness/.deploy-manifest.json"
-[ -f "$MANIFEST_PATH" ] || die "매니페스트를 찾을 수 없습니다: $MANIFEST_PATH
-하네스가 설치되지 않았거나 이미 제거되었을 수 있습니다."
+refuse_unsafe_paths
+require_manifest
 
 FILES_LIST="$(mktemp)"
 COMBINED_LIST="$(mktemp)"
 trap 'rm -f "$FILES_LIST" "$COMBINED_LIST"' EXIT
 
-node "$HELPER" read-files "$MANIFEST_PATH" > "$FILES_LIST"
+load_plan
+
+# 첫 설치가 진행 중일 수 있으므로 .venv 가 없어도 잠근다. 잠그기 전에 읽은 내용은 잠금이 필요한지만
+# 정하고, 지울 대상은 잠근 뒤 다시 읽은 내용으로 정한다.
+if [ "$DRY_RUN" -eq 0 ] && [ "$VENV_OWNED" -eq 1 ] && [ -d "$TARGET_DIR/$RUNTIME_REL" ]; then
+  acquire_lock
+  refuse_unsafe_paths
+  require_manifest
+  load_plan
+fi
 
 # dry-run 빈 디렉토리 예측용: FILES_LIST + 매니페스트 경로 합집합
 { cat "$FILES_LIST"; printf '%s\n' ".harness/.deploy-manifest.json"; } | sort -u > "$COMBINED_LIST"
@@ -161,12 +258,14 @@ fi
 removed_count=0
 absent_count=0
 
+remove_venv
+
 # 1. 매니페스트에 기록된 파일 제거
 while IFS= read -r rel; do
   [ -n "$rel" ] || continue
   target_path="$TARGET_DIR/$rel"
 
-  if [ ! -e "$target_path" ]; then
+  if ! exists "$target_path"; then
     info "skip (already absent): $rel"
     absent_count=$((absent_count + 1))
     continue
@@ -210,7 +309,7 @@ if [ -s "$COMBINED_LIST" ]; then
     if [ "$DRY_RUN" -eq 1 ]; then
       would_empty=true
       for entry in "$full"/* "$full"/.[!.]* "$full"/..?*; do
-        [ -e "$entry" ] || continue
+        exists "$entry" || continue
         entry_rel="${entry#"$TARGET_DIR/"}"
         grep -Fxq "$entry_rel" "$COMBINED_LIST" || { would_empty=false; break; }
       done
