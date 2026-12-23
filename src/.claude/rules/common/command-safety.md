@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 ---
 # Command Safety
 
@@ -16,6 +16,7 @@ Do not change anything outside the repository. "Outside the repository" is every
 |---|---|---|
 | Read commands (`git diff`, `grep`) | Allowed | Allowed |
 | The project's existing check commands (tests, type check, lint), run as documented | Allowed in the original working tree when they write only git-ignored output (caches, coverage). Commands that change tracked files, files that git does not ignore, or git state (for example `lint --fix`) run only in an isolated copy. Add `--no-sync` to `uv run` | Allowed |
+| The project's existing build command, run as documented | Only in an isolated copy | Allowed |
 | Dependency audit (`npm audit`, `pnpm audit`) that only reports, without `fix` or `--fix` | Allowed | Allowed |
 | Editing repository files, committing, changing branches | Prohibited | Allowed within the assigned task |
 | Installing dependencies inside the project (`pnpm install`, `.venv`) | Only in an isolated copy | Allowed |
@@ -23,7 +24,7 @@ Do not change anything outside the repository. "Outside the repository" is every
 | Changing user configuration (`git config --global`, shell configuration, configuration files in the home folder) | Prohibited | Prohibited |
 | Running deploy or install scripts | Only in an isolated copy | Only in an isolated copy |
 
-- A tool may add or update files in its own shared cache and logs (for example `~/.npm`) during a project install, `pnpm dlx`, an existing check command, or a dependency audit that the table allows. This does not allow clearing a cache, installing into a global or shared environment, or changing user configuration. No other command may write to a shared cache: run it in an isolated copy, or report it as not run.
+- A tool may add or update files in its own shared cache and logs (for example `~/.npm`) during a project install, `pnpm dlx`, or an existing check command, build command, or dependency audit that the table allows. This does not allow clearing a cache, installing into a global or shared environment, or changing user configuration. No other command may write to a shared cache: run it in an isolated copy, or report it as not run.
 - Read a script before you run it. When a script calls a command from the table, apply that command's row to the script.
 - Review agents: before running a check command in the original working tree, read its definition (for example the script in `package.json`) and confirm that it writes only the allowed git-ignored output and the tool's own shared cache and logs. When you cannot confirm this, use the isolation method below.
 - Review agents: compare `git status --short`, `git diff HEAD`, and `git rev-parse HEAD` from before and after each check command run in the original working tree. When any of the three differs, do not revert it; report the difference.

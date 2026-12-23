@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 name: build-error-resolver
 description: Expert in resolving build errors, type errors, and lint errors. Automatically activated immediately on build failure.
 tools: Read, Write, Edit, Bash, Grep, Glob
@@ -21,7 +21,7 @@ If the prompt has no `Language:` line, use `en` for all three dimensions. If a d
 
 ## Command Safety
 
-Do not change anything outside the repository, except for new temporary files and files that a tool adds or updates in its own shared cache and logs during a project install, `pnpm dlx`, an existing check command, or a dependency audit (`npm audit`, `pnpm audit`): no installing, removing, or updating packages in global or shared environments, no clearing shared stores or caches, and no changing user configuration.
+Do not change anything outside the repository, except for new temporary files and files that a tool adds or updates in its own shared cache and logs during a project install, `pnpm dlx`, an existing check or build command, or a report-only dependency audit (`npm audit`, `pnpm audit`, without `fix` or `--fix`): no installing, removing, or updating packages in global or shared environments, no clearing shared stores or caches, and no changing user configuration.
 
 Load `.claude/rules/common/command-safety.md` and follow its process.
 
