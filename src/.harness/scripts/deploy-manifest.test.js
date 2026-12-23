@@ -3,7 +3,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync, readdirSync, lstatSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
@@ -476,6 +476,47 @@ describe('deploy-manifest.js', () => {
     test('list-excludes: rsync 패턴 형식의 제외 목록을 줄 단위 출력', () => {
       const lines = run('list-excludes').stdout.split('\n').filter(Boolean)
       assert.deepEqual(lines, ['.DS_Store', '.claude/sessions/', '.claude/settings.local.json', '.claude/checkpoints.log', '.harness/runtime/.venv'])
+    })
+  })
+
+  // 대상 폴더의 내용은 믿을 수 없다. 예측할 수 있는 임시 파일 이름에 링크가 놓여 있어도 따라가지 않는다
+  describe('임시 파일', () => {
+    test('write: <대상>.tmp 가 링크여도 바깥 파일을 바꾸지 않는다', () => {
+      const outside = workPath('outside')
+      const target = workPath('out', 'm.json')
+      const filesList = workPath('files.txt')
+      mkdirSync(workPath('out'))
+      writeFileSync(outside, 'mine\n', 'utf8')
+      writeFileSync(filesList, 'a\n', 'utf8')
+      symlinkSync(outside, target + '.tmp')
+      run('write', target, filesList, '--commit=c', '--branch=b')
+      assert.equal(readFileSync(outside, 'utf8'), 'mine\n')
+      assert.equal(lstatSync(target).isSymbolicLink(), false)
+      assert.deepEqual(JSON.parse(readFileSync(target, 'utf8')).files, ['a'])
+      assert.deepEqual(readdirSync(workPath('out')).sort(), ['m.json', 'm.json.tmp'])
+    })
+
+    test('strip-gitignore-block: .gitignore.tmp 가 링크여도 바깥 파일을 바꾸지 않는다', () => {
+      const outside = workPath('outside')
+      const gitignore = workPath('out', '.gitignore')
+      mkdirSync(workPath('out'))
+      writeFileSync(outside, 'mine\n', 'utf8')
+      writeFileSync(gitignore, 'kept\n\n# BEGIN harness local ignores\nx\n# END harness local ignores\n', 'utf8')
+      symlinkSync(outside, gitignore + '.tmp')
+      run('strip-gitignore-block', gitignore)
+      assert.equal(readFileSync(outside, 'utf8'), 'mine\n')
+      assert.equal(lstatSync(gitignore).isSymbolicLink(), false)
+      assert.equal(readFileSync(gitignore, 'utf8'), 'kept\n')
+      assert.deepEqual(readdirSync(workPath('out')).sort(), ['.gitignore', '.gitignore.tmp'])
+    })
+
+    test('write: 대상을 바꾸지 못하면 실패하고 임시 파일을 남기지 않는다', () => {
+      const target = workPath('out', 'm.json')
+      const filesList = workPath('files.txt')
+      mkdirSync(join(target, 'x'), { recursive: true })
+      writeFileSync(filesList, 'a\n', 'utf8')
+      runExpectFail('write', target, filesList, '--commit=c', '--branch=b')
+      assert.deepEqual(readdirSync(workPath('out')), ['m.json'])
     })
   })
 
