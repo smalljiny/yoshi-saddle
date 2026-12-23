@@ -106,7 +106,7 @@ docs/_local/topics/<topic>/         # 로컬 폴더 (localDir, git-ignored)
    - `NOT READY` → 리뷰 반영 절차(`entry=step5`)를 따른 뒤 `spec:drafting`으로 롤백 → Step 4 재요청. 절차가 `stopped`를 돌려주면 전환 없이 정지
    - `READY` / `READY WITH NOTE` → 사실 오류·누락 컨텍스트·누락 Open Questions를 수정하는 Notes만 반영 → Step 6
 6. **스펙 확정** — `spec:confirmed`로 전환
-6.5. **확정 스펙 커밋** — `topic-docs.js commit --topic=<topic> --kind=spec`(커밋 메시지는 stdin)이 `spec.md`·`spec-decisions.md`를 경로를 지정해 기준 브랜치에 커밋하고 push한다. 현재 체크아웃 브랜치가 기준 브랜치와 다르면(`branch-mismatch`)·push가 거절되면(`push-rejected`) 상태 전환을 되돌리거나 rebase하지 않고 정지한다. 다시 실행하면 "확정됐지만 커밋되지 않음"·"커밋됐지만 push되지 않음"을 감지해 남은 단계부터 이어 간다. 성공하면 다음 단계(`/flow-plan`) 안내를 출력하고 정지한다. 확정 뒤에는 분할 질문을 하지 않는다
+6.5. **확정 스펙 커밋** — `topic-docs.js commit --topic=<topic> --kind=spec`(커밋 메시지는 stdin)이 `spec.md`·`spec-decisions.md`를 경로를 지정해 기준 브랜치에 커밋하고 push한다. 커밋 전에 원격 기준 브랜치와 맞추며, 원격만 앞서 있으면 fast-forward하고 그 사실을 알린다([topic-docs.md](../topic-docs.md)의 원격 동기화). 체크아웃 브랜치가 기준 브랜치와 다르거나(`branch-mismatch`), 원격과 맞출 수 없거나(`fetch-failed`·`base-diverged`·`remote-topic-changed`·`fast-forward-failed`), push가 거절되면(`push-rejected`) 문제 코드에 맞는 해결 방법을 안내하고 상태 전환을 되돌리거나 rebase하지 않고 정지한다. 다시 실행하면 "확정됐지만 커밋되지 않음"·"커밋됐지만 push되지 않음"을 감지해 남은 단계부터 이어 간다. 성공하면 다음 단계(`/flow-plan`) 안내를 출력하고 정지한다. 확정 뒤에는 분할 질문을 하지 않는다
 
 ### 리뷰 반영 절차 (NOT READY)
 
@@ -252,12 +252,12 @@ Step 5에서 "참조 파일이 없다"는 지적의 파일이 미병합 PR에 �
 
 ### Retire the parent
 
-`spec:confirmed` 행의 (3)과 Split resume 부모 정리(이력 있음)가 호출하는 독립 절차다. `topic-docs.js retire --topic=<topic>`(커밋 메시지는 stdin)이 부모 추적 폴더의 삭제를 기준 브랜치에 커밋·push하고(이력은 git이 보존), 이어서 `remove-topic`으로 부모를 `dev-context.json`에서 제거해 토픽 탐색·재진입에서 빠지게 한다.
+`spec:confirmed` 행의 (3)과 Split resume 부모 정리(이력 있음)가 호출하는 독립 절차다. `topic-docs.js retire --topic=<topic>`(커밋 메시지는 stdin)이 부모 추적 폴더의 삭제를 기준 브랜치에 커밋·push하고(이력은 git이 보존, 원격 동기화는 Step 6.5와 같다), 이어서 `remove-topic`으로 부모를 `dev-context.json`에서 제거해 토픽 탐색·재진입에서 빠지게 한다.
 
 | 결과 | 동작 |
 |---|---|
 | exit 0이고 `ok:true`, 또는 모든 문제 코드가 `untracked-left` | 폐기 완료를 알리고(`untracked-left` 경로는 항목별 안내) `remove-topic` 실행 후 정지. 서브 토픽은 각자 진행 |
-| exit 0이고 `ok:false`(그 밖의 문제 코드) | 문제를 항목별로 알리고(`branch-mismatch`·`push-rejected`는 추가 안내) 토픽을 제거하지 않고 rebase 없이 정지. 부모는 `spec:confirmed`로 남아 다음 실행이 이 절차부터 이어 간다 |
+| exit 0이고 `ok:false`(그 밖의 문제 코드) | 문제를 항목별로 알리고(`branch-mismatch`·`push-rejected`·`base-diverged`·`fetch-failed`·`fast-forward-failed`·`remote-topic-changed`는 추가 안내) 토픽을 제거하지 않고 rebase 없이 정지. 부모는 `spec:confirmed`로 남아 다음 실행이 이 절차부터 이어 간다 |
 | 비-0 종료 또는 JSON 한 줄이 아닌 출력 | 명령 실패를 알리고 정지 |
 
 Split resume에서 호출되어 정지하면 `splitTopics`가 남아 있으므로 다음 실행은 분할 행을 거쳐 부모 정리로 돌아온다.

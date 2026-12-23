@@ -55,7 +55,7 @@ docs/_local/topics/<topic>/           # 로컬 폴더 (localDir, git-ignored)
 ### `/flow-plan` 실행 흐름
 
 1. **토픽 해석** — 인수 또는 `docs/topics/` 스캔(스펙이 `spec:confirmed`인 토픽)으로 토픽 결정. 활성 토픽 재진입 검사를 먼저 수행한다: 등록된 `plan` 경로가 있거나 `docs/topics/<t>/spec.md`가 있고 상태가 `plan:reviewing`·`plan:confirmed`·`plan:ready` 중 하나이면 게이트·planner(Step 2–7)를 건너뛰고 Step 8로 간다. 토픽 인수가 있으면 그 토픽을, 인수가 없으면 `current_topic`을 먼저 검사한다. 통과하지 못하면 기존 흐름(등록·스펙 파일 확인 또는 목록 선택)을 따른다
-2. **게이트: spec:confirmed 확인** — 해당 상태가 아니면 중단. 통과하면 확정 스펙이 기준 브랜치에 있어야 하므로 `topic-docs.js commit --kind=spec`으로 미커밋 스펙을 먼저 커밋·push한다(`/flow-spec` 커밋 실패나 `migrate-layout`으로 옮긴 토픽 대비)
+2. **게이트: spec:confirmed 확인** — 해당 상태가 아니면 중단. 통과하면 확정 스펙이 기준 브랜치에 있어야 하므로 `topic-docs.js commit --kind=spec`으로 미커밋 스펙을 먼저 커밋·push한다(`/flow-spec` 커밋 실패나 `migrate-layout`으로 옮긴 토픽 대비). 원격 동기화와 문제 안내는 Step 9와 같고, 문제가 있으면 정지한다
 2.5. **의존성 분석 (JS/TS, best-effort)** — `package.json` 존재 시 `adapter-dependency-analysis` 스킬 실행
 3. **로컬 폴더 확인** — `localDir`을 읽어 비어 있으면 `migrate-layout` 안내 후 정지하고, 아니면 `mkdir -p`로 폴더를 만든다(git-ignored라 새 clone·다른 worktree에는 없을 수 있다). 폴더 이동과 경로 필드 변경은 없다
 4. **planner 에이전트 호출** — 스펙 + 의존성 분석 결과를 입력으로 `docs/topics/<topic>/implementation-plan.md` 생성. planner는 `Write` 도구로 파일을 직접 저장하며, 메인 에이전트는 저장을 대행하지 않는다 (general-planning 모드 직접 호출은 Write 경로를 사용하지 않고 plan을 텍스트로 반환). planner는 자체 워크플로우 5단계(P1~P5)를 `TaskCreate`/`TaskUpdate`로 진행 표시한다 — 상세는 [planner-progress-tracking.md](../planner-progress-tracking.md)
@@ -65,7 +65,7 @@ docs/_local/topics/<topic>/           # 로컬 폴더 (localDir, git-ignored)
    - **`false`(기본)**: `adapter-review-cli`의 "Manual Command"가 `config.review.engine`에 맞게 만든 명령을 안내하고 정지한다. 명령이 없는 엔진(`claude`)이면 명령 없는 안내를 출력한다
    - **`true`**: `adapter-review-cli`의 "Run Review"를 실행한다. 최대 3회 루프 — `stopped`면 어댑터가 이유(수동 명령을 포함한 실패 보고, 전환 가능한 외부 엔진 실패면 그 회차만 Claude로 바꿀지 묻는 질문, 발행 상태 미완료 안내)를 이미 출력했으므로 정지한다. `published`면 어댑터의 발행 단계가 이미 `plan:confirmed`(READY·READY WITH NOTE) 또는 `plan:ready`(NOT READY)로 전환했고 `report`·`decision`이 이 회차의 판정 출처다: READY는 Step 8로; READY WITH NOTE는 Notes 반영(사실 오류·누락 컨텍스트·구조적 결함만, 스타일 제외) 후 Step 8로; NOT READY는 Required Fixes 반영(TRUST BOUNDARY 준수) → 새 회차 시작(`reviewBaseline`·`plan:reviewing`) 후 재시도한다. 3회를 넘으면 `notice=skip`으로 "Manual Command"를 실행해 수동 명령을 안내하고 정지한다
 8. **재진입·리뷰 결과 반영** — Step 1의 활성 토픽 재진입 검사와 Step 7 자동 루프가 이 단계로 온다. `review-guard.js select --topic --kind=plan`이 돌려준 보고서 하나만 판정 출처로 쓰고(이름 뒤 `reviewBaseline`, 파일 존재, `planReview` 포인터와 일치), 이름·날짜로 최신 `plan-review-*.md`를 고르지 않는다
-9. **확정 계획 커밋** — `plan:confirmed`에 READY 계열 보고서로 도달하는 모든 경로(Step 7 자동 루프, 모든 재진입)가 이 단계를 거친다. `topic-docs.js commit --topic=<topic> --kind=plan`(커밋 메시지는 stdin)이 `implementation-plan.md`를 기준 브랜치에 커밋하고 push한다. 수동 리뷰로 `plan:confirmed`가 된 뒤에는 `/flow-plan`을 다시 실행해 이 커밋을 만든다. 실패하면 상태를 되돌리거나 rebase하지 않고 정지하며, 재실행이 남은 단계부터 이어 간다
+9. **확정 계획 커밋** — `plan:confirmed`에 READY 계열 보고서로 도달하는 모든 경로(Step 7 자동 루프, 모든 재진입)가 이 단계를 거친다. `topic-docs.js commit --topic=<topic> --kind=plan`(커밋 메시지는 stdin)이 `implementation-plan.md`를 기준 브랜치에 커밋하고 push한다. 커밋 전에 원격 기준 브랜치와 맞추며, 원격만 앞서 있으면 fast-forward하고 그 사실을 알린다([topic-docs.md](../topic-docs.md)의 원격 동기화). 수동 리뷰로 `plan:confirmed`가 된 뒤에는 `/flow-plan`을 다시 실행해 이 커밋을 만든다. 원격과 맞출 수 없거나(`fetch-failed`·`base-diverged`·`remote-topic-changed`·`fast-forward-failed`) 커밋·push가 실패하면 문제 코드에 맞는 해결 방법을 안내하고, 상태를 되돌리거나 rebase하지 않고 정지하며, 재실행이 남은 단계부터 이어 간다
 
 ### 재진입 상태 테이블
 
