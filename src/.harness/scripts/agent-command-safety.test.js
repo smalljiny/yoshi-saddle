@@ -41,8 +41,8 @@ const NOT_TOOL_NAMES = new Set(['', '-', '~', 'null'])
 // tools가 없거나 비었거나 *이면 모든 도구를 쓰므로 Bash도 쓴다.
 function usesBash(text) {
   const names = (toolsValue(text) ?? '')
+    .replace(/\([^)\n]*\)/g, '')
     .replace(/(^|\s)#.*$/gm, '')
-    .replace(/\([^)]*\)/g, '')
     .split(/[\s,[\]"']+/)
     .filter(name => !NOT_TOOL_NAMES.has(name))
   return names.length === 0 || names.includes('Bash') || names.includes('*')
@@ -164,6 +164,8 @@ describe('에이전트의 명령 안전 기준 검사', () => {
     ['주석이 낀 YAML 목록', 'tools:\n  - Read\n# 실행 도구\n  - Bash'],
     ['한 줄 Bash(...)', 'tools: Read, Bash(git diff:*)'],
     ['YAML 목록의 Bash(...)', 'tools:\n  - Read\n  - Bash(git log:*, git diff:*)'],
+    ['괄호 안에 #이 있는 Bash(...)', 'tools: Read, Bash(git commit -m "fix #1")'],
+    ['닫히지 않은 괄호가 있는 주석 뒤의 Bash(...)', 'tools:\n  - Read # 읽기 (전용\n  - Bash(git log:*)'],
     ['모든 도구(*)', 'tools: "*"'],
     ['값이 null', 'tools: null'],
     ['값 없이 주석만 있음', 'tools: # 모두 허용'],

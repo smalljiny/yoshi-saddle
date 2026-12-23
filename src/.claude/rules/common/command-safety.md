@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 ---
 # Command Safety
 
@@ -20,6 +20,7 @@ Do not change anything outside the repository. "Outside the repository" is every
 | Dependency audit (`npm audit`, `pnpm audit`) that only reports, without `fix` or `--fix` | Allowed | Allowed |
 | Editing repository files, committing, changing branches | Prohibited | Allowed within the assigned task |
 | Installing dependencies inside the project (`pnpm install`, `.venv`) | Only in an isolated copy | Allowed |
+| Running a one-off package with `pnpm dlx` | Only in an isolated copy | Allowed |
 | Installing, removing, or updating packages in a global or shared environment; clearing a shared store or cache | Prohibited | Prohibited |
 | Changing user configuration (`git config --global`, shell configuration, configuration files in the home folder) | Prohibited | Prohibited |
 | Running deploy or install scripts | Only in an isolated copy | Only in an isolated copy |
@@ -34,10 +35,10 @@ Do not change anything outside the repository. "Outside the repository" is every
 
 1. Create a temporary folder with `mktemp -d` and stop if the value is empty. Create `project` (the copy), `home`, and `tmp` side by side in it, and print its real path. When finished, delete only this temporary folder, as described after the block.
 2. Copy only the files you need into `project`. Do not copy `.git`, `node_modules`, `.venv`, or links that point outside the copy. When the command needs git, run `git init` in the copy:
-   - First, in the same Bash call, clear inherited variables such as `GIT_DIR` and `GIT_WORK_TREE` with `unset $(git rev-parse --local-env-vars)`.
+   - First, in the same Bash call, clear inherited variables such as `GIT_DIR` and `GIT_WORK_TREE` listed by `git rev-parse --local-env-vars`, and stop when that list is empty.
    - Confirm that the results of `git rev-parse --absolute-git-dir` and `git rev-parse --show-toplevel` are both inside the real path of the temporary folder.
 3. In the same Bash call, point `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, and `XDG_STATE_HOME` into `home`, point `TMPDIR` to `tmp`, and unset `VIRTUAL_ENV`, `PYTHONPATH`, and `PYTHONHOME`. Environment variables do not carry over to the next Bash call.
-4. For uv, first unset every inherited `UV_*` variable, because one such as `UV_PROJECT` moves writes outside the copy without failing the path checks. Then point `UV_PYTHON_INSTALL_DIR` and `UV_CACHE_DIR` into the temporary folder. For every other tool the command uses, find the variables or options that set where it writes, including inherited ones (for example `npm_config_*`, `PIP_*`, `PNPM_HOME`), and point them into the temporary folder the same way.
+4. For uv, first unset every inherited `UV_*` variable, because one such as `UV_PROJECT` moves writes outside the copy without failing the path checks. Then point `UV_PYTHON_INSTALL_DIR` and `UV_CACHE_DIR` into the temporary folder. For every other tool the command uses, find the variables or options that set where it writes, including inherited ones (for example `npm_config_*`, `PIP_*`, `PNPM_HOME`), and point them into the temporary folder the same way. An inherited `PATH` can still contain the original repository's `.venv/bin` or `node_modules/.bin`: confirm that `command -v <tool>` does not point into the original repository. When it does, remove that folder from `PATH` in the block and confirm again; this counts as correcting the isolation setup.
 5. Before running the command, confirm that the paths the tool reports (for example `uv python dir` and `uv cache dir`) are inside the temporary folder. Read the script to check whether it writes to a fixed path instead of `TMPDIR`. `.harness/runtime/setup.sh` uses `/tmp` only when `TMPDIR` is inside the project or cannot be entered, so with this layout its helper copy also stays in `tmp`.
 
 When you cannot confirm that every write location is inside the temporary folder, treat the command as one that cannot be isolated and follow the next section. New temporary files and folders that the command creates with `mktemp` are allowed even outside this folder, because `mktemp` on macOS does not follow `TMPDIR`.
@@ -68,11 +69,12 @@ Run this block from the repository root as one Bash call. Every failed check sto
   tar --exclude='.git' --exclude='node_modules' --exclude='.venv' -cf - "$@" | tar -xf - -C "$root/project" || exit 1
   find "$root/project" -type l -exec sh -c '
     for link do
-      case "$(realpath "$link" 2>/dev/null)" in ("$0"/*) ;; (*) echo "$link" ;; esac
+      case "$(realpath "$link" 2>/dev/null)" in ("$0"|"$0"/*) ;; (*) echo "$link" ;; esac
     done' "$root/project" {} + > "$root/links" || exit 1
   [ ! -s "$root/links" ] || { echo "STOP: links that leave the copy or are broken:" >&2; cat "$root/links" >&2; exit 1; }
 
-  unset $(git rev-parse --local-env-vars) || exit 1
+  git_vars="$(git rev-parse --local-env-vars)" && [ -n "$git_vars" ] || exit 1
+  unset $(echo "$git_vars") || exit 1
   unset GIT_CONFIG_GLOBAL VIRTUAL_ENV PYTHONPATH PYTHONHOME CONDA_PREFIX XDG_BIN_HOME
   for name in $(env | sed -n 's/^\(UV_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name" || exit 1; done
   export HOME="$root/home" TMPDIR="$root/tmp"
