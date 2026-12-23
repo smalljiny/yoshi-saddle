@@ -127,7 +127,7 @@ S1은 토픽 이름이 `^[a-zA-Z0-9_-]+$`에 맞지 않거나, `-`로 시작하�
 
 S2는 토픽의 `phase:status`를 읽어 `plan:confirmed`, `impl:in-progress`, `review:in-progress`, `docs:generated`, `pr:created`이면 S3으로 진행하고, `spec:*`(`spec:confirmed` 포함)·`plan:ready`·`plan:reviewing`이거나 그 밖의 값이면 `PLAN_NOT_CONFIRMED`를 출력하고 중단한다. 스펙·계획·결정 기록은 계획 확정 때 기준 브랜치에 커밋되며, S3의 `provision.sh`가 새 worktree를 만들기 전에 그 커밋을 확인한다.
 
-S3은 `--base` 값이 주어지면 `^[A-Za-z0-9._/-]+$`이고 `-`로 시작하지 않는지 먼저 확인한다. 그다음 `provision.sh`를 한 번 실행한다. 실행, `mktemp` 로그 읽기, 판정 값(`RC`·`WT`·`BASE`·`PROBE`·`STATUS`·`INSTALL_WARN`) 출력, 실패 시 로그 전문 출력, 로그 삭제를 Bash 호출 한 번으로 끝낸다.
+S3은 `--base` 값이 주어지면 `^[A-Za-z0-9._/-]+$`이고 `-`로 시작하지 않는지 먼저 확인한다. 그다음 `provision.sh`를 한 번 실행한다. 실행, `mktemp` 로그 읽기, 판정 값(`RC`·`WT`·`BASE`·`PROBE`·`STATUS`·`INSTALL_WARN`) 출력, 실패 시 로그 전문 출력, 로그 삭제를 Bash 호출 한 번으로 끝낸다. 이 호출의 시간 제한은 600초(`timeout: 600000`)다. 의존성 설치, 하네스 Python 환경의 잠금 대기(최대 300초), 첫 Python 내려받기가 기본 제한을 넘을 수 있다.
 
 | 판정 | 동작 |
 |---|---|
