@@ -64,39 +64,40 @@ done
 
 ## Story List
 
-### [ ] Story 1: 배포 해제의 상위 폴더 링크 검사
+### [x] Story 1: 배포 해제의 상위 폴더 링크 검사
 - **Type**: infra
 - **Goal**: 배포 해제가 하네스 파일의 상위 폴더 중 링크를 모두 알리고, 아무것도 바꾸지 않은 채 종료 코드 1로 끝나게 한다.
 - **Tasks**:
-  - [ ] T1.1 — Add failing linked-parent tests to undeploy-harness.test.sh
+  - [x] T1.1 — Add failing linked-parent tests to undeploy-harness.test.sh
     - 새 절 `t8`을 만들고 `fx_parallel` 목록과 파일 머리말의 절 설명에 넣는다.
     - 대상에는 `.claude/rules/`, `.agents/skills/`, `.harness/rules/`의 파일을 두고 `write_manifest`로 기록한다. 바깥 폴더에도 같은 이름의 파일을 두어, 검사가 없으면 실제로 지워지는 상태를 만든다.
     - 출력의 링크 목록은 공백 두 칸으로 시작하는 줄만 뽑아 기대 목록과 정확히 비교한다.
-  - [ ] T1.2 — Add a lock-wait case where a parent folder becomes a link to t4
+  - [x] T1.2 — Add a lock-wait case where a parent folder becomes a link to t4
     - 기존 `linked`는 `.harness`를 바꿔 기존 검사가 잡는다. 새 경우는 `.harness/rules`를 옮기고 링크로 바꿔 새 검사만 잡게 한다.
     - `hold_until`과 `waits_for_lock`을 그대로 쓴다.
-  - [ ] T1.3 — Run the new tests and confirm they fail for the expected reason
-  - [ ] T1.4 — Add refuse_linked_parents to undeploy-harness.sh after both load_plan calls
+  - [x] T1.3 — Run the new tests and confirm they fail for the expected reason
+  - [x] T1.4 — Add refuse_linked_parents to undeploy-harness.sh after both load_plan calls
     - 최상위의 첫 `load_plan` 바로 뒤와, 잠금 블록 안의 `load_plan` 바로 뒤에서 `refuse_linked_parents "$FILES_LIST"`를 부른다.
     - `refuse_unsafe_paths`, `require_manifest`, `load_plan`의 순서와 메시지는 바꾸지 않는다.
-  - [ ] T1.5 — Run the undeploy and deploy tests in parallel and check each exit code
+  - [x] T1.5 — Run the undeploy and deploy tests in parallel and check each exit code
 - **Completion Criteria**:
   - 아래에서 "두 모드"는 `--apply`와 dry-run이다. 별도 표시가 없으면 `scripts/undeploy-harness.test.sh`의 PASS 줄로 확인한다.
-  - [ ] 구현 전 실행에서 T1.1의 링크 거부 시험과 T1.2의 시험이 FAIL이고, 그 이유가 새 검사의 부재다
-  - [ ] 최상위 폴더(`.claude`), 중간 폴더(`.harness/rules`), 끊어진 링크, 대상 안을 가리키는 링크가 두 모드에서 모두 종료 코드 1이고, 링크 경로를 출력하며, 대상과 바깥 폴더가 그대로다
-  - [ ] `.claude/rules`와 `.agents`가 함께 링크이면 두 경로를 한 번씩만 출력한다
-  - [ ] 매니페스트에 `.claude/rules/a.md`, `.claude//rules/b.md`, `./.claude/rules/c.md`가 함께 있고 `.claude/rules`가 링크이면 그 경로를 한 번만 출력한다
-  - [ ] `.claude/rules`와 `.agents`가 같은 바깥 폴더를 가리키는 서로 다른 링크이면 두 경로를 모두 출력한다
-  - [ ] 매니페스트의 두 항목이 `.claude/rules/a.md`와 `.claude/Rules/b.md`이고 `.claude/rules`가 링크이면 종료 코드 1이고, 처음 찾은 표기로 한 번만 출력하며, 대상과 바깥 폴더가 그대로다. 시험 폴더의 볼륨이 대소문자를 구분하면 이유와 함께 `SKIP`을 출력한다
-  - [ ] `.claude`가 링크이고 그것이 가리키는 폴더 안의 `rules`도 링크이면 `.claude`만 출력한다
-  - [ ] 회귀: `.claude`가 링크이면서 매니페스트가 없거나 목록이 비면 기존 메시지만 출력하고, 종료 코드 1이며, 대상이 그대로다
-  - [ ] 회귀: `.claude`가 링크이면서 `.harness`가 링크, `.harness/runtime`이 링크, `setup.sh`가 폴더, `setup.sh`가 폴더를 가리키는 링크인 네 경우가 두 모드에서 모두 기존 메시지만 출력하고 `.claude`를 언급하지 않으며, 종료 코드 1이고, 대상과 바깥 폴더가 그대로다
-  - [ ] 잠금을 기다리는 동안 `.harness/rules`가 링크로 바뀌면 잠금을 얻은 뒤 그 경로를 출력하고 종료 코드 1이며, 대상과 옮긴 폴더의 파일이 그대로다
-  - [ ] 회귀: 하네스와 관계없는 `.claude/skills/my-skill` 링크가 있으면 종료 코드 0이고 링크와 바깥 폴더가 남는다
-  - [ ] 회귀: 하네스 파일 자체가 링크이면 종료 코드 0이고, 링크만 지워지며, 바깥 파일의 내용이 그대로다
-  - [ ] 같은 대상에서 실제 실행과 dry-run이 낸 새 검사의 메시지를 첫 줄부터 끝까지 비교하면 링크 목록과 순서까지 같다
-  - [ ] 새 검사의 메시지에 링크 목록, 아무것도 바꾸지 않았다는 문장, 링크를 치우고 다시 실행하라는 안내가 한국어로 있다
-  - [ ] `scripts/undeploy-harness.test.sh`와 `scripts/deploy-harness.test.sh`를 동시에 실행해 각각 종료 코드 0이다
+  - [x] 구현 전 실행에서 T1.1의 링크 거부 시험과 T1.2의 시험이 FAIL이고, 그 이유가 새 검사의 부재다
+  - [x] 최상위 폴더(`.claude`), 중간 폴더(`.harness/rules`), 끊어진 링크, 대상 안을 가리키는 링크가 두 모드에서 모두 종료 코드 1이고, 링크 경로를 출력하며, 대상과 바깥 폴더가 그대로다
+  - [x] `.claude/rules`와 `.agents`가 함께 링크이면 두 경로를 한 번씩만 출력한다
+  - [x] 매니페스트에 `.claude/rules/a.md`, `.claude//rules/b.md`, `./.claude/rules/c.md`가 함께 있고 `.claude/rules`가 링크이면 그 경로를 한 번만 출력한다
+  - [x] `.claude/rules`와 `.agents`가 같은 바깥 폴더를 가리키는 서로 다른 링크이면 두 경로를 모두 출력한다
+  - [x] 매니페스트의 두 항목이 `.claude/rules/a.md`와 `.claude/Rules/b.md`이고 `.claude/rules`가 링크이면 종료 코드 1이고, 처음 찾은 표기로 한 번만 출력하며, 대상과 바깥 폴더가 그대로다. 시험 폴더의 볼륨이 대소문자를 구분하면 이유와 함께 `SKIP`을 출력한다
+  - [x] `.claude`가 링크이고 그것이 가리키는 폴더 안의 `rules`도 링크이면 `.claude`만 출력한다
+  - [x] 회귀: `.claude`가 링크이면서 매니페스트가 없거나 목록이 비면 기존 메시지만 출력하고, 종료 코드 1이며, 대상이 그대로다
+  - [x] 회귀: `.claude`가 링크이면서 `.harness`가 링크, `.harness/runtime`이 링크, `setup.sh`가 폴더, `setup.sh`가 폴더를 가리키는 링크인 네 경우가 두 모드에서 모두 기존 메시지만 출력하고 `.claude`를 언급하지 않으며, 종료 코드 1이고, 대상과 바깥 폴더가 그대로다
+  - [x] 잠금을 기다리는 동안 `.harness/rules`가 링크로 바뀌면 잠금을 얻은 뒤 그 경로를 출력하고 종료 코드 1이며, 대상과 옮긴 폴더의 파일이 그대로다
+  - [x] 회귀: 하네스와 관계없는 `.claude/skills/my-skill` 링크가 있으면 종료 코드 0이고 링크와 바깥 폴더가 남는다
+  - [x] 회귀: 하네스 파일 자체가 링크이면 종료 코드 0이고, 링크만 지워지며, 바깥 파일의 내용이 그대로다
+  - [x] 같은 대상에서 실제 실행과 dry-run이 낸 새 검사의 메시지를 첫 줄부터 끝까지 비교하면 링크 목록과 순서까지 같다
+  - [x] 새 검사의 메시지에 링크 목록, 아무것도 바꾸지 않았다는 문장, 링크를 치우고 다시 실행하라는 안내가 한국어로 있다
+  - [x] `scripts/undeploy-harness.test.sh`와 `scripts/deploy-harness.test.sh`를 동시에 실행해 각각 종료 코드 0이다
+- **Done**: 416831d06963074caeab7e8f4e8243ee8be4b294
 - **Commit**: `fix(harness): 배포 해제가 폴더 링크를 거쳐 바깥 파일을 지우지 않게 한다`
   ```
   하네스 파일의 상위 폴더가 링크이면 링크를 모두 알리고 아무것도 바꾸지 않은 채 중단한다.

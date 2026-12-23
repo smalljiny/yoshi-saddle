@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# deploy-harness-runtime.test.sh — 배포의 하네스 Python 환경 소유권 확인과 설치 시험 (가짜 uv, 네트워크 없음)
+# deploy-harness-runtime.test.sh — 배포의 하네스 Python 환경 소유권 확인과 설치, 상위 폴더 링크 검사 시험 (가짜 uv, 네트워크 없음)
 #
 # Usage: bash scripts/deploy-harness-runtime.test.sh
 #
@@ -8,6 +8,7 @@
 #   (3b) 접근할 수 없는 폴더, 폴더인 setup.sh
 #   (4) 매니페스트 기록 뒤 설치         (5) 설치 실패와 uv 없음      (6) 섞이거나 바뀐 정의
 #   (7) 옛 배포본으로 되돌린 뒤 재배포  (8) dry-run                  (9) 끊긴 설치와 git status
+#   (10) 하네스 파일의 상위 폴더인 링크
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -258,6 +259,8 @@ t7() {
   # 런타임이 없던 배포본: 파일과, 배포 스크립트의 두 호출을 뺀다
   rm -rf "${R:?}/src/.harness/runtime"
   sed -e '/^check_runtime_ownership$/d' -e '/^run_runtime_setup$/d' "$REPO/scripts/deploy-harness.sh" > "$R/scripts/deploy-harness.sh"
+  check '(7) older script has neither runtime call' \
+    test "$(grep -cE '^[[:space:]]*(check_runtime_ownership|run_runtime_setup)([[:space:]]|$)' "$R/scripts/deploy-harness.sh")" = 0
   external d7-new "$T"
   deploy d7-old "$R" --skip-gitignore "$T"
   check '(7) older version -> exit 0' ok d7-old
@@ -317,5 +320,155 @@ t9() {
   done
 }
 
-fx_parallel t1 t2 t3 t3b t4 t5 t5b t6 t7 t8 t9
+# ---------- (10) 하네스 파일의 상위 폴더인 링크 ----------
+if command -v rsync > /dev/null 2>&1; then TOOLS10='rsync cp'; else TOOLS10=cp; echo 'SKIP (10) rsync is not installed'; fi
+manifest10() { # <files...>
+  printf '%s\n' "$@" > "$T.files"
+  node "$REPO/src/.harness/scripts/deploy-manifest.js" write "$T/.harness/.deploy-manifest.json" "$T.files" --commit=c --branch=b
+}
+# plain <name> [files...] — 이번 설치 목록에 없는 옛 파일이 있는 대상. T 를 정하고 OUT 에 바깥 폴더를 만든다
+plain() {
+  local rel
+  T="$WORK/$1"; OUT="$T-out"; shift
+  [ "$#" -gt 0 ] || set -- .claude/rules/old.md .agents/skills/old/SKILL.md .harness/rules/old.md
+  mkdir -p "$T/.claude/rules" "$T/.harness" "$OUT"
+  for rel in "$@"; do mkdir -p "$T/$(dirname "$rel")"; echo "$rel" > "$T/$rel"; done
+  manifest10 "$@"
+}
+# move_out <rel> [dest] — 폴더를 옮기고 그 자리에 링크를 둔다. 링크를 거치면 같은 이름의 파일이 있다
+move_out() { local dest="${2:-$OUT/$(basename "$1")}"; mv "$T/$1" "$dest"; ln -s "$dest" "$T/$1"; }
+code() { [ "$(cat "$WORK/$1.rc")" = "$2" ] || { echo "    exit code: $(cat "$WORK/$1.rc")"; show "$1"; }; }
+once() { [ "$(grep -cF -- "$2" "$WORK/$1.out")" = 1 ] || show "$1"; }
+# message <name> — 오류 메시지의 첫 줄부터 끝까지
+message() { sed -n '/^deploy-harness: /,$p' "$WORK/$1.out"; }
+# links <name> <rel...> — 메시지의 링크 목록이 대상 T 아래의 이 경로들과 순서까지 같다
+links() {
+  local name="$1" rel; shift
+  for rel in "$@"; do printf '  %s/%s\n' "$T" "$rel"; done > "$WORK/$name.want"
+  message "$name" | grep '^  ' | cmp -s "$WORK/$name.want" - || show "$name"
+}
+# only <name> <message> — 오류 메시지가 이것뿐이다
+only() { [ "$(message "$1")" = "deploy-harness: $2" ] || show "$1"; }
+# run10 <name> <tool> <mode>
+run10() {
+  local path=''
+  [ "$2" != cp ] || path="${PATH10:+$PATH10:}$NORSYNC"
+  [ "$2" != rsync ] || path="${PATH10:+$PATH10:}$BIN:$PATH"
+  if [ "$3" = dry-run ]; then DEPLOY_PATH="$path" external "$1" "$T" --dry-run; else DEPLOY_PATH="$path" external "$1" "$T"; fi
+}
+# both <label> <확인 함수> [인자...] — 두 복사 도구의 dry-run 과 실제 실행이 모두 종료 코드 1이고 아무것도 바꾸지 않는다
+both() {
+  local label="$1" verify="$2" tool mode name before; shift 2
+  before="$(tree "$T"; tree "$OUT")"
+  for tool in $TOOLS10; do
+    for mode in dry-run real; do
+      name="d10-$label-$tool-$mode"
+      run10 "$name" "$tool" "$mode"
+      check "(10) $label, $tool, $mode -> copy tool" says "$name" "copy tool: $tool"
+      check "(10) $label, $tool, $mode -> exit 1" code "$name" 1
+      check "(10) $label, $tool, $mode -> message" "$verify" "$name" "$@"
+      check "(10) $label, $tool, $mode -> no backup" gone "$T/.harness-backups"
+      check "(10) $label, $tool, $mode -> nothing changed" test "$before" = "$(tree "$T"; tree "$OUT")"
+    done
+    check "(10) $label, $tool -> dry-run gives the same message" \
+      test "$(message "d10-$label-$tool-dry-run")" = "$(message "d10-$label-$tool-real")"
+  done
+}
+t10() {
+  plain p10-top; move_out .claude; both top links .claude
+  plain p10-middle; move_out .harness/rules; both middle links .harness/rules
+  plain p10-dangling; rm -r "${T:?}/.claude/rules"; ln -s "$WORK/nowhere" "$T/.claude/rules"; both dangling links .claude/rules
+  plain p10-inside; move_out .claude/rules "$T/shared"; both inside links .claude/rules
+}
+t10b() {
+  plain p10-two; move_out .claude/rules; move_out .agents; both two-links links .agents .claude/rules
+  check '(10) message says nothing was changed' says d10-two-links-cp-real 'these folders are symbolic links; nothing was changed:'
+  check '(10) message says what to do next' says d10-two-links-cp-real 'Remove the links and deploy again.'
+  plain p10-spelling .claude/rules/a.md .claude//rules/b.md ./.claude/rules/c.md
+  move_out .claude/rules; both spelling links .claude/rules
+  # 서로 다른 링크는 같은 곳을 가리켜도 각각 알린다
+  plain p10-same .claude/rules/old.md .agents/old.md
+  rm -r "${T:?}/.claude/rules" "${T:?}/.agents"; echo a > "$OUT/old.md"
+  ln -s "$OUT" "$T/.claude/rules"; ln -s "$OUT" "$T/.agents"; both same-target links .agents .claude/rules
+  plain p10-nested; move_out .claude/rules "$OUT/deep"; move_out .claude; both nested links .claude
+}
+t10c() {
+  local R="$WORK/self10" mode before
+  : > "$WORK/case-probe10"
+  if [ -e "$WORK/CASE-PROBE10" ]; then
+    # 이번 설치 목록의 표기는 .claude/rules 다
+    plain p10-case .claude/Rules/old.md; move_out .claude/rules; both case links .claude/Rules
+  else
+    echo 'SKIP (10) case: the volume is case-sensitive'
+  fi
+  # 링크의 식별자를 읽지 못해도 빠짐없이 알린다
+  mkdir "$WORK/nostat"; printf '#!/bin/bash\necho "stat: failed" >&2\nexit 1\n' > "$WORK/nostat/stat"; chmod +x "$WORK/nostat/stat"
+  plain p10-nostat; move_out .claude/rules; move_out .agents
+  PATH10="$WORK/nostat" both nostat links .agents .claude/rules
+  # 이번에는 설치하지 않는 파일의 상위 폴더
+  plain p10-codex .codex/skills/old/SKILL.md; move_out .codex; both codex links .codex
+
+  copy_repo "$R"; mkdir -p "$R/.claude" "$WORK/self10-out"; echo mine > "$WORK/self10-out/mine"
+  ln -s "$WORK/self10-out" "$R/.claude/rules"; before="$(tree "$R"; tree "$WORK/self10-out")"; T="$R"
+  for mode in dry-run real; do
+    if [ "$mode" = dry-run ]; then deploy "d10-self-$mode" "$R" --dry-run; else deploy "d10-self-$mode" "$R"; fi
+    check "(10) self-sync, $mode -> mode" says "d10-self-$mode" 'mode: self-sync'
+    check "(10) self-sync, $mode -> exit 1" code "d10-self-$mode" 1
+    check "(10) self-sync, $mode -> link listed" links "d10-self-$mode" .claude/rules
+    check "(10) self-sync, $mode -> nothing changed" test "$before" = "$(tree "$R"; tree "$WORK/self10-out")"
+  done
+}
+# 이전 매니페스트의 상태와 기존 검사의 순서
+t10d() {
+  local case text tool mode name foreign
+  plain p10-nomanifest; rm "${T:?}/.harness/.deploy-manifest.json"; move_out .claude/rules; both no-manifest links .claude/rules
+  plain p10-broken; echo '{broken' > "$T/.harness/.deploy-manifest.json"; move_out .claude/rules; both broken-manifest links .claude/rules
+  plain p10-owned .claude/rules/old.md .harness/runtime/setup.sh
+  rm "${T:?}/.harness/runtime/setup.sh"; mkdir "$T/.harness/runtime/.venv"; move_out .claude; both owned-venv links .claude
+
+  # 기존 검사가 먼저 중단하면 그 메시지만 낸다
+  for case in foreign-venv foreign-venv-broken harness-link runtime-link setup-dir setup-dir-link; do
+    plain "p10-$case"; mkdir "$T/.harness/runtime"; move_out .claude
+    text="$T/.harness/runtime/setup.sh is a directory; nothing was changed. Move it and deploy again."
+    foreign="$T/.harness/runtime/.venv was not created by this harness; nothing was changed.
+Move or delete it, then deploy again.
+If an older harness version was deployed over a newer one, this folder is left over from the newer one.
+It can be rebuilt, so delete it: rm -rf '$T/.harness/runtime/.venv'"
+    case "$case" in
+      foreign-venv) mkdir "$T/.harness/runtime/.venv"; text="$foreign" ;;
+      foreign-venv-broken) mkdir "$T/.harness/runtime/.venv"; echo '{broken' > "$T/.harness/.deploy-manifest.json"; text="$foreign" ;;
+      harness-link) move_out .harness; text="$T/.harness is a symbolic link; nothing was changed. Remove the link and deploy again." ;;
+      runtime-link) move_out .harness/runtime; text="$T/.harness/runtime is a symbolic link; nothing was changed. Remove the link and deploy again." ;;
+      setup-dir) mkdir "$T/.harness/runtime/setup.sh" ;;
+      setup-dir-link) mkdir "$OUT/dir"; ln -s "$OUT/dir" "$T/.harness/runtime/setup.sh" ;;
+    esac
+    both "$case" only "$text"
+  done
+  for tool in $TOOLS10; do
+    for mode in dry-run real; do
+      name="$tool-$mode"
+      check "(10) no manifest, $name -> reported once" once "d10-no-manifest-$name" 'no previous manifest; skipping cleanup'
+      check "(10) broken manifest, $name -> one parse warning" once "d10-broken-manifest-$name" 'failed to parse manifest JSON'
+      check "(10) broken manifest, $name -> reported once" once "d10-broken-manifest-$name" 'previous manifest unreadable or empty; skipping cleanup'
+      check "(10) foreign .venv, broken manifest, $name -> one parse warning" once "d10-foreign-venv-broken-$name" 'failed to parse manifest JSON'
+      for case in foreign-venv harness-link runtime-link setup-dir setup-dir-link; do
+        check "(10) $case, $name -> .claude is not mentioned" silent "d10-$case-$name" .claude
+      done
+    done
+  done
+}
+# 하네스와 관계없는 폴더 링크는 막지 않는다
+t10e() {
+  local tool
+  for tool in $TOOLS10; do
+    plain "p10-unrelated-$tool"; mkdir "$T/.claude/skills"; echo mine > "$OUT/mine"; ln -s "$OUT" "$T/.claude/skills/my-skill"
+    run10 "d10-unrelated-$tool" "$tool" real
+    check "(10) unrelated folder link, $tool -> exit 0" ok "d10-unrelated-$tool"
+    check "(10) unrelated folder link, $tool -> link kept" test "$(readlink "$T/.claude/skills/my-skill")" = "$OUT"
+    check "(10) unrelated folder link, $tool -> outside folder kept" grep -qx mine "$OUT/mine"
+    check "(10) unrelated folder link, $tool -> old file removed" gone "$T/.claude/rules/old.md"
+  done
+}
+
+fx_parallel t1 t2 t3 t3b t4 t5 t5b t6 t7 t8 t9 t10 t10b t10c t10d t10e
 fx_finish

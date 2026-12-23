@@ -202,6 +202,38 @@ If an older harness version was deployed over a newer one, this folder is left o
 It can be rebuilt, so delete it: rm -rf $(shell_quote "$runtime/.venv")"
 }
 
+# 하네스 파일의 상위 폴더가 링크이면 링크를 거쳐 대상 밖의 파일을 지우므로 모두 알리고 중단한다.
+# 파일마다 대상 쪽부터 첫 링크까지만 본다. 파일 자체가 링크인 것은 링크만 지워지므로 막지 않는다.
+# 같은 함수가 undeploy-harness.sh 에도 있다 (메시지만 다르다). 고칠 때 함께 고친다.
+refuse_linked_parents() { # <목록 파일...>
+  local nl=$'\n' list rel rest part prefix id links=''
+  local seen="$nl" ids="$nl"
+  for list in "$@"; do
+    while IFS= read -r rel || [ -n "$rel" ]; do
+      rest="$rel"; prefix=''
+      while [ "$rest" != "${rest#*/}" ]; do
+        part="${rest%%/*}"; rest="${rest#*/}"
+        case "$part" in ''|.) continue ;; esac
+        prefix="${prefix:+$prefix/}$part"
+        [ -L "$TARGET_DIR/$prefix" ] || continue
+        case "$seen" in *"$nl$prefix$nl"*) break ;; esac
+        seen="$seen$prefix$nl"
+        # 대소문자를 구분하지 않는 볼륨에서는 표기가 달라도 같은 링크일 수 있다.
+        # 식별자를 읽지 못하면 다른 링크로 보고 그대로 알린다.
+        id="$(stat -c %d:%i "$TARGET_DIR/$prefix" 2>/dev/null || stat -f %d:%i "$TARGET_DIR/$prefix" 2>/dev/null)" || id=''
+        if [ -n "$id" ]; then
+          case "$ids" in *"$nl$id$nl"*) break ;; esac
+          ids="$ids$id$nl"
+        fi
+        links="$links  $TARGET_DIR/$prefix$nl"
+        break
+      done
+    done < "$list"
+  done
+  [ -z "$links" ] || die "these folders are symbolic links; nothing was changed:
+${links}Remove the links and deploy again."
+}
+
 shell_quote() {
   printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
@@ -550,17 +582,6 @@ info "copy tool: $COPY_TOOL"
 
 check_runtime_ownership
 
-if [ "$DRY_RUN" -eq 1 ]; then
-  info "dry run: no files will be written"
-else
-  mkdir -p "$TARGET_DIR"
-  if [ "$BACKUP_ENABLED" -eq 1 ]; then
-    info "backup: $BACKUP_DIR"
-  else
-    info "backup: disabled"
-  fi
-fi
-
 # OBSOLETE 계산: 이전 매니페스트가 있으면 PREV − CURRENT.
 # read-files 는 비존재/손상 매니페스트에서도 exit 0 + stderr 경고이므로,
 # 첫 deploy 신호는 매니페스트 파일 자체의 존재 여부로 판정한다.
@@ -580,6 +601,20 @@ if [ -f "$PREV_MANIFEST_PATH" ]; then
 else
   info "no previous manifest; skipping cleanup"
   warn_legacy_review_skills
+fi
+
+# 대상을 바꾸지 않는 검사를 모두 마친 뒤, 처음 쓰거나 지우기 전에 확인한다.
+refuse_linked_parents "$PREV_FILES_LIST" "$CURRENT_FILES_LIST"
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  info "dry run: no files will be written"
+else
+  mkdir -p "$TARGET_DIR"
+  if [ "$BACKUP_ENABLED" -eq 1 ]; then
+    info "backup: $BACKUP_DIR"
+  else
+    info "backup: disabled"
+  fi
 fi
 
 if [ -s "$OBSOLETE_LIST" ]; then
