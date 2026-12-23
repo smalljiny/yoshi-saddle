@@ -52,7 +52,8 @@ push 완료
 
 ```text
 원격 커밋을 {base_branch}로 당기지 못해 커밋하지 않았습니다.
-위에 나온 로컬 변경을 옮기거나 따로 보관한 뒤(예: git stash) {rerun_command}을 다시 실행하세요. {base_branch}에 커밋하면 이력이 갈라져 다음 실행도 멈춥니다.
+위 오류가 로컬 파일을 덮어쓴다는 내용이면 오류에 나온 파일만 옮기거나 따로 보관하세요(예: git stash push -- <파일>). 토픽 문서는 함께 치우지 마세요. 그 밖의 오류이면 원인을 해결하세요.
+그다음 {rerun_command}을 다시 실행하세요. 겹친 변경을 {base_branch}에 커밋하면 이력이 갈라져 다음 실행도 멈춥니다.
 ```
 
 ## TOPIC_DOC_REMOTE_TOPIC_CHANGED

@@ -52,7 +52,8 @@ Check the network, the remote URL and your access to it, and that {base_branch} 
 
 ```text
 Could not pull the remote commits into {base_branch}, so nothing was committed.
-Move or set aside the local changes listed above (for example, with git stash), then run {rerun_command} again. Committing them on {base_branch} makes the histories diverge, and the next run stops too.
+If the error above says local files would be overwritten, move or set aside only the files it lists (for example, git stash push -- <file>); do not set aside the topic documents with them. For any other error, fix its cause.
+Then run {rerun_command} again. Committing the overlapping changes on {base_branch} makes the histories diverge, and the next run stops too.
 ```
 
 ## TOPIC_DOC_REMOTE_TOPIC_CHANGED

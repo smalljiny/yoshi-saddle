@@ -68,8 +68,8 @@ function publish(root, topic, { needsCommit, makeCommit, readStdin }) {
     const problems = remoteConflicts(root, topic, remoteSha, { ahead, behind })
     if (problems.length > 0) return stopped(...problems)
     if (message === null) return stopped()
-    const merged = git(root, ['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', remoteSha])
-    if (merged.status !== 0) return stopped(problem('fast-forward-failed', fullFailureText(merged)))
+    const failure = fastForward(root, base, remoteSha)
+    if (failure !== null) return stopped(problem('fast-forward-failed', failure))
   }
   return withFastForwarded(behind, () => {
     const committed = message !== null && needsCommit() ? makeCommit(message) : null
@@ -89,6 +89,17 @@ function remoteConflicts(root, topic, remoteSha, { ahead, behind }) {
   if (ahead > 0) return [problem('base-diverged', `ahead ${ahead}, behind ${behind}`)]
   const args = ['diff-tree', '-r', '-z', '--name-only', '--no-renames', 'HEAD', remoteSha, '--', `${TRACKED_ROOT}${topic}`]
   return splitZ(gitOk(root, args)).map(p => problem('remote-topic-changed', p))
+}
+
+// 기준 브랜치를 remoteSha로 fast-forward한다. 반환: 실패 설명 또는 null(성공)
+// 사용자 설정(branch.<base>.mergeOptions의 --squash·-s ours, pull.twohead=ours)이 있으면 --ff-only여도 HEAD가
+// 그대로이거나 merge 커밋이 생긴다. 두 설정을 덮어쓰고, 끝난 뒤 HEAD가 remoteSha인지 확인한다
+function fastForward(root, base, remoteSha) {
+  const overrides = ['-c', `branch.${base}.mergeOptions=`, '-c', 'pull.twohead=ort']
+  const merged = git(root, [...overrides, 'merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', remoteSha])
+  if (merged.status !== 0) return fullFailureText(merged)
+  const head = headSha(root)
+  return head === remoteSha ? null : `HEAD is ${head}, not ${remoteSha}, after the merge; check git hooks and merge settings`
 }
 
 // fast-forward한 뒤의 단계를 실행한다. 실행 오류가 나도 기준 브랜치를 옮긴 사실을 알리도록 커밋 수를 싣는다

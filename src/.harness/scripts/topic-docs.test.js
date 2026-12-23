@@ -1,4 +1,4 @@
-// topic-docs.js 테스트 — commit(c1–c28), check(k1–k6), retire(x1–x13)
+// topic-docs.js 테스트 — commit(c1–c30), check(k1–k6), retire(x1–x13)
 // 각 테스트는 OS 임시 디렉토리에 bare 원격과 hub를 새로 만들고 끝나면 지운다.
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
@@ -459,6 +459,40 @@ describe('topic-docs commit with a remote that moved', () => {
     assert.equal(again.json.pushed, true)
     assert.equal(headSha(fx.hub, 'HEAD^'), remoteSha)
     assert.equal(remoteMain(fx), headSha(fx.hub))
+  })
+
+  for (const [key, value] of [
+    ['branch.main.mergeOptions', '--squash'],
+    ['branch.main.mergeOptions', '-s ours'],
+    ['pull.twohead', 'ours'],
+  ]) {
+    it(`c29: fast-forwards even when ${key} is "${value}"`, () => {
+      git(fx.hub, 'config', key, value)
+      writeSpecDocs()
+      const remoteSha = pushFromOtherClone(fx)
+      const r = run(fx.hub, commitArgs('spec'), { input: MSG })
+      assert.equal(r.status, 0, r.stderr)
+      assert.deepEqual(r.json, {
+        ok: true, committed: headSha(fx.hub), pushed: true, fastForwarded: 1, problems: [],
+      })
+      assert.equal(headSha(fx.hub, 'HEAD^'), remoteSha)
+      assert.equal(git(fx.hub, 'status', '--porcelain'), '')
+    })
+  }
+
+  it('c30: reports fast-forward-failed and commits no docs when HEAD is not the remote commit after the merge', () => {
+    writeSpecDocs()
+    const remoteSha = pushFromOtherClone(fx)
+    write(fx.hub, '.git/hooks/post-merge', '#!/bin/sh\ngit commit -q --allow-empty -m hook\n')
+    chmodSync(join(fx.hub, '.git/hooks/post-merge'), 0o755)
+    const r = run(fx.hub, commitArgs('spec'), { input: MSG })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.json.committed, null)
+    assert.equal(r.json.pushed, false)
+    assert.deepEqual(codes(r.json), ['fast-forward-failed'])
+    assert.ok(r.json.problems[0].detail.includes(remoteSha))
+    assert.equal(git(fx.hub, 'ls-tree', '-r', '--name-only', 'HEAD', '--', TRACKED_DIR), '')
+    assert.equal(remoteMain(fx), remoteSha)
   })
 })
 
