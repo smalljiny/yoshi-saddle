@@ -1,5 +1,5 @@
 ---
-version: 18
+version: 20
 name: flow-worktree
 description: Manage a topic's isolated worktree lifecycle — provision + launch a worktree-rooted Claude session for a plan-confirmed topic whose docs are committed (start), or remove the worktree once the topic is removed from it (teardown). Delegates provisioning/teardown to wf-worktree-context; owns cmux launch, session close before removal, completion gate, and main dev-context reconciliation.
 origin: harness
@@ -79,17 +79,17 @@ Load `.claude/skills/wf-worktree-context/SKILL.md` and follow its Procedure — 
 
 `provision.sh` 를 한 번만 실행한다. `--base <branch>` 가 주어졌으면 같은 호출 끝에 `--base '<branch>'`(작은따옴표로 감싼 값)를 붙이고, 주어지지 않았으면 붙이지 않는다(그때 base 는 `wf-worktree-context` 의 base 순서로 스크립트가 정한다).
 
-아래 블록을 Bash 호출 한 번으로 실행한다. 셸 변수는 다음 Bash 호출로 이어지지 않으므로 실행·로그 읽기·로그 삭제를 이 호출 안에서 끝낸다. 표준 출력과 표준 오류는 `mktemp` 로 만든 로그 파일 하나에 받고, 종료 코드는 따로 저장한다. 실행이나 검증이 실패하면 블록이 로그 전문을 출력한 뒤 지운다:
+아래 블록을 Bash 호출 한 번으로 실행한다. 셸 변수는 다음 Bash 호출로 이어지지 않으므로 실행·로그 읽기·로그 삭제를 이 호출 안에서 끝낸다. 표준 출력과 표준 오류는 `mktemp` 로 만든 로그 파일 하나에 받고, 종료 코드는 따로 저장한다. 실행이나 검증이 실패하면 블록이 로그 전문을 출력한 뒤 지운다. Call Bash with `timeout: 600000`: package installs, a wait of up to 300 seconds for the harness Python environment lock, and the first Python download can exceed the default limit:
 
 ```bash
 LOG="$(mktemp)"
 if bash .claude/skills/wf-worktree-context/scripts/provision.sh <topic> >"$LOG" 2>&1; then RC=0; else RC=$?; fi
-WT=$(sed -n 's/^\[wf-worktree-context\] provisioned: //p' "$LOG")
-BASE=$(sed -n 's/^\[wf-worktree-context\] base=\([^ ]*\) branch=.*/\1/p' "$LOG")
-PROBE=$(awk '/^=== isolation probe/{getline; print; exit}' "$LOG")
-STATUS=$(awk '/^=== worktree git status/{f=1; next} f && /^$/{exit} f{print}' "$LOG")
+WT=$(LC_ALL=C sed -n 's/^\[wf-worktree-context\] provisioned: //p' "$LOG")
+BASE=$(LC_ALL=C sed -n 's/^\[wf-worktree-context\] base=\([^ ]*\) branch=.*/\1/p' "$LOG")
+PROBE=$(LC_ALL=C awk '/^=== isolation probe/{getline; print; exit}' "$LOG")
+STATUS=$(LC_ALL=C awk '/^=== worktree git status/{f=1; next} f && /^$/{exit} f{print}' "$LOG")
 if grep -qE "^topic documents of '.*' are not committed to |^topic-docs check failed to run " "$LOG"; then DOCS=uncommitted; else DOCS=""; fi
-INSTALL_WARN=$(grep '^\[7\] WARN ' "$LOG" || true)
+INSTALL_WARN=$(grep -E '^(\[7\] WARN |\[deploy-harness\] warning: runtime setup failed)' "$LOG" || true)
 printf 'RC=%s\nWT=%s\nBASE=%s\nPROBE=%s\nDOCS=%s\n' "$RC" "$WT" "$BASE" "$PROBE" "$DOCS"
 printf 'STATUS_BEGIN\n%s\nSTATUS_END\n' "$STATUS"
 printf 'INSTALL_WARN_BEGIN\n%s\nINSTALL_WARN_END\n' "$INSTALL_WARN"
@@ -106,7 +106,7 @@ rm -f "$LOG"
 - `BASE`: `[wf-worktree-context] base=<value> branch=<branch>` 줄의 `<value>`
 - `PROBE`(격리 확인 값): `=== isolation probe` 줄 바로 다음 줄
 - `STATUS`(git status 출력): `=== worktree git status` 줄 다음부터 첫 빈 줄 앞까지
-- `INSTALL_WARN`: `[7] WARN ` 으로 시작하는 줄 전부(설치 건너뜀·실패 안내, `provision.sh` 7단계 출력). 없으면 빈 값
+- `INSTALL_WARN`: every line that starts with `[7] WARN ` (skipped or failed installs, from step 7 of `provision.sh`) or with `[deploy-harness] warning: runtime setup failed` (failed harness Python environment setup during self-sync). Empty when there is none
 - `DOCS`: `uncommitted` when the log has the commit-check stop line of `provision.sh` (`topic documents of '<topic>' are not committed to …` or `topic-docs check failed to run …`), otherwise empty. `provision.sh` exits `3` on these lines before creating a new worktree; it also exits `3` for other base or registration errors, which have neither line
 
 출력된 값으로 판정한다. 첫 일치 행을 적용한다:

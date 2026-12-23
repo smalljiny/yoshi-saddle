@@ -17,6 +17,9 @@
 #   (d)–(f) 이전 매니페스트에 없는 .agents/skills/spec-review → 백업/무백업/dry-run 별 덮어쓰기 경고
 #   (g) 보존되는 AGENTS.md 에 .codex/skills/ 문자열      → 파일 보존 + 경고
 #   (h) .agents/skills 를 기록한 매니페스트 위 재배포            → 예약 이름 경고 없음
+#   (k) 원본·대상의 가상환경이 링크                      → 복사·백업·매니페스트에서 빠지고 링크와 대상 폴더 유지
+#   (l) .harness 나 .harness/runtime 이 링크             → apply_excludes 가 링크를 거쳐 지우지 않음
+#   (m) cp 배포·백업이 중간에 실패                       → 임시 stage 와 백업에 가상환경이 없고 대상 유지
 # FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -32,6 +35,10 @@ REAL_NODE="$(command -v node)" || { printf 'missing tool for test: node\n' >&2; 
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+# 배포가 부르는 환경 설치는 가짜 uv 로 한다 (네트워크와 사용자의 uv 를 쓰지 않는다).
+. "$SCRIPT_DIR/harness-runtime-fixture.sh"
+fx_fake_uv "$WORK/uvbin"
+export PATH="$WORK/uvbin:$PATH" FAKE_UV_LOG="$WORK/uv-log"
 FAILS=0
 
 pass() { printf 'PASS %s\n' "$1"; }
@@ -306,6 +313,118 @@ if [ -s "$WORK/j.rsync" ] && cmp -s "$WORK/j.rsync" "$WORK/j.helper"; then
 else
   fail "(j) rsync excludes match manifest helper excludes"; diff "$WORK/j.rsync" "$WORK/j.helper" | sed 's/^/    /'
 fi
+
+# ---------- 하네스 가상환경(.harness/runtime/.venv) 제외 ----------
+
+# 저장소 사본과, 하네스 소유의 가상환경을 가진 대상을 만든다. kind: folder | link
+# 링크이면 원본은 $WORK/<name>-src-out, 대상은 $WORK/<name>-ext-out 을 가리킨다.
+prep_venv_case() {
+  local name="$1" kind="$2" side base
+  local repo="$WORK/$name-repo" ext="$WORK/$name-ext"
+  mkdir -p "$repo" "$ext/.harness/runtime"
+  cp -R "$REPO_DIR/scripts" "$REPO_DIR/src" "$repo/"
+  rm -rf "${repo:?}/src/.harness/runtime/.venv"
+  printf 'old setup\n' > "$ext/.harness/runtime/setup.sh"
+  for side in src ext; do
+    base="$ext"; [ "$side" = ext ] || base="$repo/src"
+    if [ "$kind" = link ]; then
+      mkdir "$WORK/$name-$side-out"; printf '%s venv\n' "$side" > "$WORK/$name-$side-out/keep"
+      ln -s "$WORK/$name-$side-out" "$base/.harness/runtime/.venv"
+    else
+      mkdir "$base/.harness/runtime/.venv"; printf '%s venv\n' "$side" > "$base/.harness/runtime/.venv/keep"
+    fi
+  done
+}
+# 원본의 가상환경이 섞이지 않고 대상의 것이 그대로인지 본다.
+venv_untouched() {
+  local name="$1" kind="$2" venv="$WORK/$1-ext/.harness/runtime/.venv"
+  grep -qx 'ext venv' "$venv/keep" && [ "$(ls -A "$venv")" = keep ] || return 1
+  [ "$kind" = folder ] && [ ! -L "$venv" ] && return 0
+  [ "$(readlink "$venv")" = "$WORK/$name-ext-out" ] && [ "$(ls -A "$WORK/$name-src-out")" = keep ] \
+    && grep -qx 'src venv' "$WORK/$name-src-out/keep"
+}
+no_venv_under() { [ ! -e "$1" ] || [ -z "$(find "$1" -name .venv)" ]; }
+
+# rsync 를 숨긴 PATH. 도구를 링크로 모으고 rsync 만 뺀다.
+NORSYNC="$WORK/norsync"; mkdir "$NORSYNC"
+for dir in "$WORK/uvbin" /usr/bin /bin; do
+  for tool in "$dir"/*; do
+    [ "${tool##*/}" = rsync ] || [ -e "$NORSYNC/${tool##*/}" ] || ln -s "$tool" "$NORSYNC/${tool##*/}"
+  done
+done
+
+# (k)
+for tool in rsync cp; do
+  if [ "$tool" = rsync ] && ! command -v rsync >/dev/null 2>&1; then echo 'SKIP (k) rsync is not installed'; continue; fi
+  name="k-$tool"; prep_venv_case "$name" link
+  chmod 700 "$WORK/$name-ext/.harness" "$WORK/$name-ext/.harness/runtime"
+  path="$PATH"; [ "$tool" = rsync ] || path="$NORSYNC"
+  PATH="$path" run_deploy "$name" "$WORK" pass -- "$WORK/$name-repo/scripts/deploy-harness.sh" --skip-gitignore "$WORK/$name-ext"
+  if [ "$(rc_of "$name")" = 0 ] && grep -qF "copy tool: $tool" "$WORK/$name.out" && venv_untouched "$name" link \
+    && [ -d "$WORK/$name-ext/.harness-backups" ] && no_venv_under "$WORK/$name-ext/.harness-backups" \
+    && ! grep -qF 'runtime/.venv' "$WORK/$name-ext/.harness/.deploy-manifest.json"; then
+    pass "(k) $tool: linked virtual environments are excluded and kept"
+  else
+    fail "(k) $tool: linked virtual environments (rc=$(rc_of "$name"))"; sed 's/^/    /' "$WORK/$name.out"
+  fi
+  if [ "$(find "$WORK/$name-ext/.harness-backups" -type d \( -name .harness -o -name runtime \) -perm 700 | wc -l | tr -d ' ')" = 2 ]; then
+    pass "(k) $tool: folder permissions are kept in the backup"
+  else
+    fail "(k) $tool: folder permissions are kept in the backup"
+  fi
+done
+
+# (l) 스크립트에서 함수만 추출해 부른다
+sed -n '/^apply_excludes() {/,/^}/p' "$DEPLOY" > "$WORK/apply.sh"
+for link in .harness .harness/runtime; do
+  root="$WORK/l-$(basename "$link")"; out="$root-out"
+  mkdir -p "$root/$(dirname "$link")"
+  if [ "$link" = .harness ]; then mkdir -p "$out/runtime/.venv"; echo keep > "$out/runtime/.venv/keep"
+  else mkdir -p "$out/.venv"; echo keep > "$out/.venv/keep"; fi
+  ln -s "$out" "$root/$link"
+  bash -c 'set -eu; . "$1"; apply_excludes "$2"' _ "$WORK/apply.sh" "$root" > "$WORK/l.out" 2>&1
+  if [ "$?" = 0 ] && grep -qx keep "$root/.harness/runtime/.venv/keep"; then
+    pass "(l) apply_excludes does not delete through a linked $link"
+  else
+    fail "(l) apply_excludes with a linked $link"; sed 's/^/    /' "$WORK/l.out"
+  fi
+done
+mkdir -p "$WORK/l-plain/.harness/runtime/.venv"
+bash -c 'set -eu; . "$1"; apply_excludes "$2"' _ "$WORK/apply.sh" "$WORK/l-plain"
+if [ ! -e "$WORK/l-plain/.harness/runtime/.venv" ]; then pass '(l) apply_excludes removes a plain .venv'; else fail '(l) apply_excludes removes a plain .venv'; fi
+
+# (m) runtime 안의 항목을 복사하는 n 번째 cp 를 실패시키고, 그때까지의 stage 와 백업을 기록한다.
+#     stage 는 종료할 때 지워지므로 실패시키기 직전에 본다.
+CPBIN="$WORK/cpbin"; mkdir "$CPBIN"
+cat > "$CPBIN/cp" <<'EOF_CP'
+#!/bin/bash
+/bin/cp "$@" || exit 1
+find "$M_TMP" "$M_BACKUP" -path '*runtime/.venv*' >> "$M_LOG.venv" 2>/dev/null
+case "$*" in *"$M_MATCH"*)
+  echo x >> "$M_LOG.count"
+  [ "$(grep -c x "$M_LOG.count")" -lt 2 ] || { echo 'cp: forced failure' >&2; exit 1; }
+esac
+EOF_CP
+chmod +x "$CPBIN/cp"
+for kind in folder link; do
+  for stage in deploy backup; do
+    name="m-$kind-$stage"; prep_venv_case "$name" "$kind"
+    # 백업은 대상의, 배포는 원본의 runtime 을 읽는다. 두 번째 항목에서 실패하도록 대상에 파일을 더 둔다.
+    echo extra > "$WORK/$name-ext/.harness/runtime/uv.lock"
+    match="$(cd "$WORK/$name-ext" && pwd -P)/.harness/runtime/"
+    [ "$stage" = backup ] || match="$(cd "$WORK/$name-repo" && pwd -P)/src/.harness/runtime/"
+    mkdir "$WORK/$name-tmp"; : > "$WORK/$name-log.venv"; : > "$WORK/$name-log.count"
+    M_TMP="$WORK/$name-tmp" M_BACKUP="$WORK/$name-ext/.harness-backups" M_LOG="$WORK/$name-log" M_MATCH="$match" \
+      TMPDIR="$WORK/$name-tmp" PATH="$CPBIN:$NORSYNC" \
+      run_deploy "$name" "$WORK" pass -- "$WORK/$name-repo/scripts/deploy-harness.sh" --skip-gitignore "$WORK/$name-ext"
+    if [ "$(rc_of "$name")" != 0 ] && grep -q 'forced failure' "$WORK/$name.out" && [ ! -s "$WORK/$name-log.venv" ] \
+      && venv_untouched "$name" "$kind" && no_venv_under "$WORK/$name-ext/.harness-backups"; then
+      pass "(m) interrupted cp $stage, .venv is a $kind -> never copied, target kept"
+    else
+      fail "(m) interrupted cp $stage, .venv is a $kind (rc=$(rc_of "$name"))"; sort -u "$WORK/$name-log.venv" | head -5; tail -5 "$WORK/$name.out"
+    fi
+  done
+done
 
 if [ "$FAILS" -gt 0 ]; then
   printf '%d scenario(s) failed\n' "$FAILS"

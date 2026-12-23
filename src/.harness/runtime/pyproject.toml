@@ -1,0 +1,13 @@
+[project]
+name = "harness-runtime"
+version = "1.0.0"
+requires-python = ">=3.13"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+
+[tool.ruff]
+exclude = ["**"]

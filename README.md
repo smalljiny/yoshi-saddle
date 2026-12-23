@@ -27,6 +27,8 @@ scripts/deploy-harness.sh /path/to/your-project
 vi /path/to/your-project/.harness/commit-scopes.md
 ```
 
+배포는 하네스 전용 Python 환경(`.harness/runtime/.venv`)도 설치한다. [uv](https://docs.astral.sh/uv/)가 필요하고, 처음에는 Python을 내려받을 수 있다. uv가 없으면 경고와 복구 명령만 알리고 배포는 끝난다.
+
 이후 대상 프로젝트에서 Claude Code를 열고 다음을 실행한다.
 
 ```

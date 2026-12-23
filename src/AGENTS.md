@@ -85,6 +85,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 | `.harness/contracts/` | Claude↔Codex 교환 문서 형식 명세 (spec-review, plan-review, implementation-plan). |
 | `.harness/templates/` | 재사용 가능한 템플릿 (예: `/flow-pr`용 `pr-body.md`). |
 | `.harness/scripts/` | CLI 스크립트 (`dev-context.js` — 토픽 라이프사이클 상태 관리자, `lang.js` — 대화·문서·커밋 언어 결정: `node .harness/scripts/lang.js resolve --kind=conversation\|docs\|commit` → `ko`/`en` 한 줄). |
+| `.harness/runtime/` | **하네스 전용 Python 환경**. `run.sh`(실행: `bash .harness/runtime/run.sh <script> [args...]`)와 `setup.sh`(설치·복구). 배포와 worktree 준비가 `setup.sh`를 자동으로 실행하며, 설치에 [uv](https://docs.astral.sh/uv/)가 필요하다. 설치하지 못하면 원인과 복구 명령을 경고로 알리고 배포는 끝까지 진행한다. 프로젝트의 Python 환경과 분리돼 있고, 지금 이 환경을 쓰는 하네스 기능은 없다. |
 
 ## 플랫폼 지원 범위
 

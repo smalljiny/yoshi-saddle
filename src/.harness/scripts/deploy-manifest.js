@@ -16,7 +16,14 @@ const SUBCOMMANDS = ['list-src', 'read-files', 'write', 'list-excludes', 'strip-
 // 매니페스트는 "설치한 파일"만 담아야 정리·undeploy 가 대상의 사용자 데이터를 지우지 않으므로
 // list-src(새 매니페스트)와 read-files(옛 매니페스트 판독)가 같은 규칙을 쓴다.
 // rsync 패턴 형식으로 두며, deploy-harness.test.sh 가 COMMON_RSYNC_OPTS 와 일치하는지 검사한다.
-const EXCLUDE_PATTERNS = ['.DS_Store', '.claude/sessions/', '.claude/settings.local.json', '.claude/checkpoints.log']
+// '.harness/runtime/.venv' 에는 끝 '/' 를 붙이지 않는다 — 붙이면 링크인 .venv 가 빠지지 않는다.
+const EXCLUDE_PATTERNS = [
+  '.DS_Store',
+  '.claude/sessions/',
+  '.claude/settings.local.json',
+  '.claude/checkpoints.log',
+  '.harness/runtime/.venv',
+]
 
 // rel: '/' 구분 상대 경로. rsync 의 앵커 없는 --exclude 와 같게 모든 패턴이 어느 깊이에서든 맞는다:
 // 끝이 '/'인 패턴은 그 디렉토리 아래 전부, 그 밖의 패턴은 경로 끝 세그먼트들이 패턴과 같은 항목(과 그 아래)이다.

@@ -106,7 +106,7 @@ Replies to the user follow the Claude Code `language` setting.
 | 섹션 | 내용 |
 |------|------|
 | `.claude/ 구조` | 에이전트, 커맨드, 훅, 규칙, 스크립트, 세션, 스킬, settings.json |
-| `.harness/ 디렉토리` | 공유 규칙, commit-scopes.md, contracts/, templates/, scripts/ |
+| `.harness/ 디렉토리` | 공유 규칙, commit-scopes.md, contracts/, templates/, scripts/, runtime/(하네스 전용 Python 환경, [`harness-uv-runtime.md`](harness-uv-runtime.md)) |
 | `개발 워크플로우` | 스킬 목록과 역할 (`/flow-*` 12개 스킬 및 `/flow-init` 포함) |
 | `에이전트` | 에이전트별 모델과 자동 활성화 시점 |
 | `자동화 훅` | SessionStart, PostToolUse, PreToolUse, Stop |

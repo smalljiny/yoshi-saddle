@@ -23,6 +23,7 @@
 #   (E2) --base 가 - 로 시작                         → 종료 코드 2, worktree 디렉토리 없음
 #   (E3) config.git.baseBranch 에 공백·따옴표         → 종료 코드 2, invalid baseBranch in config,
 #                                                    worktree 디렉토리 없음
+# 하네스 Python 환경(.harness/runtime/.venv, 가짜 uv): (V1)–(V11) 배포 대상 형태, (W1)–(W4) 하네스 원본 저장소
 # 토픽 문서(docs/topics/<topic>/ 의 스펙·계획·결정 기록)와 로컬 폴더(docs/_local/topics/<topic>/):
 #   (p1) 세 문서가 base 에 커밋됨  → 종료 코드 0, worktree 에 docs/topics/<topic>/ 체크아웃, 로컬 폴더 복사,
 #                                     docs/_local/{backlog,active,done} 없음
@@ -90,6 +91,62 @@ FAILS=0
 
 pass() { printf 'PASS %s\n' "$1"; }
 fail() { printf 'FAIL %s\n' "$1"; FAILS=$((FAILS + 1)); }
+
+# --- 가짜 uv: 하네스 Python 환경 설치를 네트워크와 사용자의 uv 없이 시험한다 ---
+# 이 파일은 프로젝트에도 배포되므로 저장소 scripts/ 의 도우미를 쓰지 않는다.
+# FAKE_UV_FAIL=1 이면 아무것도 만들지 않고 실패한다.
+# FAKE_UV_ABORT=1 이면 .venv 의 일부만(.gitignore 없이) 만들고 자신을 부른 setup.sh 를 강제 종료한다.
+FAKEBIN="$WORK/fakebin"
+mkdir -p "$FAKEBIN"
+cat > "$FAKEBIN/uv" <<'FAKE_UV'
+#!/bin/bash
+venv="$UV_PROJECT_ENVIRONMENT"
+mkdir -p "$venv/bin"
+if [ "${FAKE_UV_FAIL:-}" = 1 ]; then echo "fake uv: failed" >&2; exit 1; fi
+if [ "${FAKE_UV_ABORT:-}" = 1 ]; then
+  : > "$venv/partial-file"
+  pid=$PPID; targets=''
+  while [ "$pid" -gt 1 ]; do
+    line="$(ps -o ppid=,command= -p "$pid")" || break
+    case "$line" in *runtime/setup.sh*) ;; *) break ;; esac
+    targets="$pid $targets"
+    pid="$(printf '%s\n' "$line" | awk '{ print $1 }')"
+  done
+  [ -z "$targets" ] || kill -9 $targets
+  exit 1
+fi
+printf '#!/bin/bash\ncd "$(dirname "$0")/.." && printf %%s "$(pwd -P)"\n' > "$venv/bin/python"
+chmod +x "$venv/bin/python"
+printf 'home = /fake\n' > "$venv/pyvenv.cfg"
+printf '*\n' > "$venv/.gitignore"
+FAKE_UV
+chmod +x "$FAKEBIN/uv"
+PATH="$FAKEBIN:$PATH"
+# uv 가 없는 PATH
+NOUV="$WORK/nouv"
+mkdir -p "$NOUV"
+ln -s "$(command -v node)" "$NOUV/node"
+NOUV_PATH="$NOUV:/usr/bin:/bin:/usr/sbin:/sbin"
+
+RT=.harness/runtime
+venv_ready() { ( cd "$1/$RT" && cat pyproject.toml uv.lock .python-version definition.sha256 .venv/pyvenv.cfg | cmp -s - .venv/harness-definition ); }
+# tree_of <dir> — 폴더의 경로·링크·내용 요약 (전후 비교용)
+tree_of() { ( cd "$1" && find . | LC_ALL=C sort && find . -type l -exec readlink {} \; && find . -type f -exec shasum -a 256 {} + | LC_ALL=C sort ); }
+# count_setup <setup.sh> — setup.sh 가 불릴 때마다 $SETUP_CALLS 에 한 줄을 남기게 한다
+count_setup() {
+  { head -n 1 "$1"; printf '[ -z "${SETUP_CALLS:-}" ] || echo x >> "$SETUP_CALLS"\n'; tail -n +2 "$1"; } > "$WORK/counted-setup" && cat "$WORK/counted-setup" > "$1"
+}
+setup_calls_are() { [ "$(grep -c x "$1/calls" 2>/dev/null || true)" = "$2" ] || [ "$2" = 0 -a ! -e "$1/calls" ]; }
+# repair_warning <file> <prefix> <cause> <worktree> — 접두로 시작하는 줄이 하나이고 원인과 복구 명령을 담는다
+repair_warning() {
+  [ "$(grep -cF -- "$2" "$1")" = 1 ] && grep -F -- "$2" "$1" | grep -F -- "$3" | grep -qF -- "run: bash '$(cd "$4" && pwd -P)/$RT/setup.sh'"
+}
+# aborted_install_hidden <worktree> — 끊긴 설치의 파일이 있고, .venv/.gitignore 없이도 git status 에 안 보인다
+aborted_install_hidden() {
+  [ -e "$1/$RT/.venv/partial-file" ] && [ ! -e "$1/$RT/.venv/.gitignore" ] && grep -qxF .venv "$1/$RT/.gitignore" &&
+    ! git -C "$1" status --porcelain --untracked-files=all | grep -qF "$RT/.venv"
+}
+absent() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
 
 # check <name> <command...> — 명령이 0으로 끝나면 PASS.
 check() {
@@ -681,6 +738,214 @@ check "E3 exit code 2" rc_is "$WORK/e3/out" 2
 check "E3 stderr has invalid baseBranch in config" stderr_has "$WORK/e3/out" "invalid baseBranch in config"
 check "E3 no worktree directory" test ! -e "$(wt_of "$FIX" "$TOPIC")"
 
+# ===================== 하네스 Python 환경: 배포 대상 형태 =====================
+# make_runtime_fixture <case> — 환경이 설치된 main. FIX·WT·OUT 을 정한다. main 의 .venv 에만 main-only 파일이 있다.
+make_runtime_fixture() {
+  local f
+  FIX="$WORK/$1/repo"; WT="$(wt_of "$FIX" "$TOPIC")"; OUT="$WORK/$1/out"
+  make_deployed_fixture "$FIX" integ other
+  mkdir -p "$FIX/$RT" "$OUT"
+  for f in pyproject.toml uv.lock .python-version definition.sha256 .gitignore setup.sh run.sh; do
+    cp "$HARNESS_ROOT/$RT/$f" "$FIX/$RT/$f"
+  done
+  count_setup "$FIX/$RT/setup.sh"
+  bash "$FIX/$RT/setup.sh" >/dev/null 2>&1 || fail "$1 fixture: runtime install"
+  : > "$FIX/$RT/.venv/main-only"
+  git -C "$FIX" branch integ
+}
+
+# (V1) .venv 를 뺀 복사와 설치
+make_runtime_fixture v1
+ln -s run.sh "$FIX/$RT/link"; chmod 700 "$FIX/.harness"; chmod 750 "$FIX/$RT"
+MAIN_VENV="$(tree_of "$FIX/$RT/.venv")"
+SETUP_CALLS="$OUT/calls" run_prov "$OUT" "$TOPIC" "$FIX"
+check "V1 exit code 0" rc_is "$OUT" 0
+check "V1 .harness copied" test -f "$WT/.harness/scripts/dev-context.js" -a -f "$WT/$RT/run.sh"
+check "V1 link copied as a link" link_to "$WT/$RT/link" run.sh
+check "V1 folder permissions kept" test "$(stat -f %Lp "$WT/.harness" "$WT/$RT" | tr '\n' ' ')" = "700 750 "
+check "V1 main .venv not copied" absent "$WT/$RT/.venv/main-only"
+check "V1 environment installed" venv_ready "$WT"
+check "V1 setup called once" setup_calls_are "$OUT" 1
+check "V1 main .venv unchanged" test "$MAIN_VENV" = "$(tree_of "$FIX/$RT/.venv")"
+check "V1 no temporary copy" absent "$WT/.harness.provision-tmp"
+check "V1 worktree status clean" test -z "$(git -C "$WT" status --porcelain)"
+
+# (V1b) GNU stat 처럼 -f 를 다른 뜻으로 쓰는 stat 에서도 권한을 맞춘다
+make_runtime_fixture v1b
+chmod 750 "$FIX/$RT"
+mkdir "$WORK/gnustat"
+printf '#!/bin/bash\n[ "$1" = -c ] || { echo "  File: x"; exit 1; }\nexec /usr/bin/stat -f %%Lp "$3"\n' > "$WORK/gnustat/stat"
+chmod +x "$WORK/gnustat/stat"
+PATH="$WORK/gnustat:$PATH" run_prov "$OUT" "$TOPIC" "$FIX"
+check "V1b exit code 0" rc_is "$OUT" 0
+check "V1b folder permissions kept" test "$(/usr/bin/stat -f %Lp "$WT/$RT")" = 750
+check "V1b no BSD-only stat call" test "$(grep -c '/usr/bin/stat' "$SCRIPT_DIR/provision.sh")" = 0
+
+# (V2) 이미 복사된 .harness 에서 설치
+rm -rf "${WT:?}/${RT:?}/.venv"
+run_prov "$OUT/again" "$TOPIC" "$FIX"
+check "V2 exit code 0" rc_is "$OUT/again" 0
+check "V2 .harness copy skipped" stdout_has "$OUT/again" "[3] .harness exists — skip"
+check "V2 environment installed" venv_ready "$WT"
+
+# (V3) worktree .harness 가 main 링크 → 설치하지 않음 (설치하면 준비되지 않은 main 의 .venv 가 바뀐다)
+rm -rf "${WT:?}/.harness"; ln -s "$FIX/.harness" "$WT/.harness"
+rm "${FIX:?}/${RT:?}/.venv/harness-definition"
+MAIN_VENV="$(tree_of "$FIX/$RT/.venv")"
+SETUP_CALLS="$OUT/link/calls" run_prov "$OUT/link" "$TOPIC" "$FIX"
+check "V3 exit code 0" rc_is "$OUT/link" 0
+check "V3 setup not called" setup_calls_are "$OUT/link" 0
+check "V3 main .venv unchanged" test "$MAIN_VENV" = "$(tree_of "$FIX/$RT/.venv")"
+
+# (V4) git 이 추적하는 .harness
+make_runtime_fixture v4
+printf '.claude/\ndocs/_local/\n' > "$FIX/.gitignore"
+git -C "$FIX" add .gitignore .harness
+git_q -C "$FIX" commit -q -m tracked
+git -C "$FIX" branch -f integ HEAD
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "V4 exit code 0" rc_is "$OUT" 0
+check "V4 .harness from the checkout" stdout_has "$OUT" "[3] .harness exists — skip"
+check "V4 environment installed" venv_ready "$WT"
+check "V4 worktree status clean" test -z "$(git -C "$WT" status --porcelain)"
+
+# (V5) 복사 중간(cp)과 이름을 바꾸기 직전(mv)에 강제 종료 → 다시 실행하면 완료
+for tool in cp mv; do
+  make_runtime_fixture "v5-$tool"
+  MAIN_VENV="$(tree_of "$FIX/$RT/.venv")"
+  mkdir "$OUT/bin"
+  # cp 는 runtime 안의 두 번째 항목에서, mv 는 .harness 로 바꿀 때 provision.sh 를 종료한다
+  cat > "$OUT/bin/$tool" <<EOF_KILL
+#!/bin/bash
+case "$tool:\$*" in
+  cp:*"$FIX/$RT/"*) echo x >> "$OUT/kill-count"; [ "\$(grep -c x "$OUT/kill-count")" = 2 ] || exec /bin/$tool "\$@" ;;
+  mv:*.harness) echo x >> "$OUT/kill-count" ;;
+  *) exec /bin/$tool "\$@" ;;
+esac
+kill -9 \$PPID
+EOF_KILL
+  chmod +x "$OUT/bin/$tool"
+  PATH="$OUT/bin:$PATH" run_prov "$OUT/killed" "$TOPIC" "$FIX" 2>/dev/null
+  check "V5 $tool killed: stopped at the intended call" test -s "$OUT/kill-count" -a "$(cat "$OUT/killed/rc")" = 137
+  check "V5 $tool killed: no .harness" absent "$WT/.harness"
+  check "V5 $tool killed: temporary copy has no .venv" test -d "$WT/.harness.provision-tmp" -a -z "$(find "$WT/.harness.provision-tmp" -name .venv)"
+  run_prov "$OUT/rerun" "$TOPIC" "$FIX"
+  check "V5 $tool rerun: exit code 0" rc_is "$OUT/rerun" 0
+  check "V5 $tool rerun: complete" test -f "$WT/$RT/run.sh" -a -f "$WT/.harness/scripts/dev-context.js"
+  check "V5 $tool rerun: environment installed" venv_ready "$WT"
+  check "V5 $tool rerun: main .venv not copied" absent "$WT/$RT/.venv/main-only"
+  check "V5 $tool rerun: no temporary copy" absent "$WT/.harness.provision-tmp"
+  check "V5 $tool: main .venv unchanged" test "$MAIN_VENV" = "$(tree_of "$FIX/$RT/.venv")"
+done
+
+# (V6) main 의 .harness/runtime 이 링크
+make_runtime_fixture v6
+mv "$FIX/$RT" "$WORK/v6/shared"; ln -s "$WORK/v6/shared" "$FIX/$RT"
+rm "${WORK:?}/v6/shared/.venv/harness-definition"
+SHARED="$(tree_of "$WORK/v6/shared")"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "V6 exit code 0" rc_is "$OUT" 0
+check "V6 linked folder unchanged" test "$SHARED" = "$(tree_of "$WORK/v6/shared")"
+check "V6 warning" repair_warning "$OUT/stderr" "[7] WARN harness Python environment setup failed" "is a symbolic link" "$WT"
+
+# (V6b) main 의 .harness 자체가 링크 → 링크만 복사하고 설치하지 않음
+make_runtime_fixture v6b
+mv "$FIX/.harness" "$WORK/v6b/shared"; ln -s "$WORK/v6b/shared" "$FIX/.harness"
+rm "${WORK:?}/v6b/shared/runtime/.venv/harness-definition"
+SHARED="$(tree_of "$WORK/v6b/shared")"
+SETUP_CALLS="$OUT/calls" run_prov "$OUT" "$TOPIC" "$FIX"
+check "V6b exit code 0" rc_is "$OUT" 0
+check "V6b link copied as a link" link_to "$WT/.harness" "$WORK/v6b/shared"
+check "V6b linked folder unchanged" test "$SHARED" = "$(tree_of "$WORK/v6b/shared")"
+check "V6b setup not called" setup_calls_are "$OUT" 0
+
+# (V7) worktree 의 .harness 가 끊어진 링크 → 복사도 설치도 하지 않음
+make_runtime_fixture v7
+git_q -C "$FIX" worktree add "$WT" -b "feature/$TOPIC" integ
+ln -s "$WORK/v7/nowhere" "$WT/.harness"
+SETUP_CALLS="$OUT/calls" run_prov "$OUT" "$TOPIC" "$FIX"
+check "V7 copy skipped" stdout_has "$OUT" "[3] .harness exists — skip"
+check "V7 link kept" link_to "$WT/.harness" "$WORK/v7/nowhere"
+check "V7 link target not created" absent "$WORK/v7/nowhere"
+check "V7 setup not attempted" test "$(cat "$OUT/stdout" "$OUT/stderr" | grep -c 'harness Python environment')" = 0
+
+# (V8) setup.sh 가 없는 옛 버전
+make_runtime_fixture v8
+rm "${FIX:?}/${RT:?}/setup.sh"
+MAIN_VENV="$(tree_of "$FIX/$RT/.venv")"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "V8 exit code 0" rc_is "$OUT" 0
+check "V8 no .venv in the worktree" absent "$WT/$RT/.venv"
+check "V8 no warning" test "$(grep -c 'harness Python environment' "$OUT/stderr")" = 0
+check "V8 main .venv unchanged" test "$MAIN_VENV" = "$(tree_of "$FIX/$RT/.venv")"
+
+# (V9) uv 없음
+make_runtime_fixture v9
+PATH="$NOUV_PATH" run_prov "$OUT" "$TOPIC" "$FIX"
+check "V9 exit code 0" rc_is "$OUT" 0
+check "V9 warning with cause and command" repair_warning "$OUT/stderr" "[7] WARN harness Python environment setup failed" "uv is not installed" "$WT"
+
+# (V9b) 설치 출력에 깨진 글자가 있어도 원인을 알리고 계속한다
+make_runtime_fixture v9b
+printf '#!/bin/bash\nprintf "uv: \\377\\376 bad\\n" >&2\necho "harness-runtime setup: error: broken text" >&2\nexit 1\n' > "$FIX/$RT/setup.sh"
+LC_ALL=en_US.UTF-8 run_prov "$OUT" "$TOPIC" "$FIX"
+check "V9b exit code 0" rc_is "$OUT" 0
+check "V9b warning with cause and command" repair_warning "$OUT/stderr" "[7] WARN harness Python environment setup failed" "broken text" "$WT"
+
+# (V9c) 원인 줄 없이 실패한 설치
+make_runtime_fixture v9c
+printf '#!/bin/bash\nexit 7\n' > "$FIX/$RT/setup.sh"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "V9c exit code 0" rc_is "$OUT" 0
+check "V9c warning with the exit code" repair_warning "$OUT/stderr" "[7] WARN harness Python environment setup failed" "exit code 7" "$WT"
+
+# (V9e) uv 가 실패하면 경고만 보고도 uv 의 출력을 볼 방법을 알 수 있다
+make_runtime_fixture v9e
+FAKE_UV_FAIL=1 run_prov "$OUT" "$TOPIC" "$FIX"
+check "V9e exit code 0" rc_is "$OUT" 0
+check "V9e warning tells how to see the uv output" repair_warning "$OUT/stderr" "[7] WARN harness Python environment setup failed" "run setup.sh again to see it" "$WT"
+
+# (V9d) 공백과 작은따옴표가 든 경로: 경고의 명령을 그대로 실행하면 복구된다
+make_runtime_fixture "v9d it's"
+PATH="$NOUV_PATH" run_prov "$OUT" "$TOPIC" "$FIX"
+check "V9d exit code 0" rc_is "$OUT" 0
+check "V9d the repair command works" bash -c "$(sed -n 's/.*to repair it, run: //p' "$OUT/stderr")"
+check "V9d environment installed" venv_ready "$WT"
+
+# (V10) .venv/.gitignore 가 생기기 전에 끊긴 설치
+make_runtime_fixture v10
+FAKE_UV_ABORT=1 run_prov "$OUT" "$TOPIC" "$FIX"
+check "V10 exit code 0" rc_is "$OUT" 0
+check "V10 partial .venv hidden from git status" aborted_install_hidden "$WT"
+
+# (V11) 시작 안내의 경고 추출: flow-worktree SKILL.md 의 INSTALL_WARN 줄을 그대로 실행한다.
+# 하네스 원본 저장소에서는 파일이나 줄이 없으면 실패이고, 배포된 프로젝트에 파일이 없을 때만 건너뛴다.
+FLOW_SKILL="$SCRIPT_DIR/../../flow-worktree/SKILL.md"
+extract_warnings() {
+  local LOG="$1" INSTALL_WARN='' line
+  line="$(grep '^INSTALL_WARN=\$(grep ' "$FLOW_SKILL")" || return 1
+  [ "$(printf '%s\n' "$line" | wc -l | tr -d ' ')" = 1 ] || return 1
+  eval "$line"
+  printf '%s\n' "$INSTALL_WARN"
+}
+# read_log_values <log> — 로그에서 값을 읽는 줄(WT= 부터 STATUS= 까지)을 그대로 실행한다
+read_log_values() {
+  local LOG="$1" WT='' BASE='' PROBE='' STATUS=''
+  eval "$(sed -n '/^WT=\$(/,/^STATUS=\$(/p' "$FLOW_SKILL")" 2>/dev/null
+  printf '%s|%s|%s|%s' "$WT" "$BASE" "$PROBE" "$STATUS"
+}
+if [ ! -f "$FLOW_SKILL" ] && [ ! -d "$HARNESS_ROOT/../src/.claude" ] && [ ! -d "$HARNESS_ROOT/src/.claude" ]; then
+  printf 'SKIP V11 (flow-worktree skill not installed)\n'
+else
+  printf '%s\n' '[7] npm ci done' '[7] WARN npm not found' '[deploy-harness] warning: other' \
+    '[deploy-harness] warning: runtime setup failed: x' 'text [7] WARN y' > "$WORK/v11.log"
+  check "V11 both warning prefixes are extracted" test "$(extract_warnings "$WORK/v11.log")" = '[7] WARN npm not found
+[deploy-harness] warning: runtime setup failed: x'
+  { printf 'uv: \377\376 bad\n'; printf '%s\n' '[wf-worktree-context] base=develop branch=feature/t' \
+    '=== isolation probe (x) ===' t '=== worktree git status (x) ===' '?? 한글' '' '[wf-worktree-context] provisioned: /w'; } > "$WORK/v11b.log"
+  check "V11 values are read from a log with invalid bytes" test "$(LC_ALL=en_US.UTF-8 read_log_values "$WORK/v11b.log")" = '/w|develop|t|?? 한글'
+fi
+
 # ===================== 하네스 원본 저장소 형태 =====================
 REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
 if [ -z "$REPO_ROOT" ] || [ ! -f "$REPO_ROOT/scripts/deploy-harness.sh" ] || [ ! -d "$REPO_ROOT/src/.claude" ]; then
@@ -907,6 +1172,50 @@ check "M exit code 0" rc_is "$WORK/m/out" 0
 check "M CLAUDE.md is a real file" not_link_exists "$WT/CLAUDE.md"
 check "M CLAUDE.md equals src/CLAUDE.md" same_file "$WT/src/CLAUDE.md" "$WT/CLAUDE.md"
 check "M worktree status clean" wt_clean "$WT"
+
+# --- (W1) 하네스 Python 환경: 첫 실행에서 자기 동기화가 한 번만 설치 ---
+new_source_fixture w1
+count_setup "$FIX/src/$RT/setup.sh"
+git -C "$FIX" add src
+git_q -C "$FIX" commit -q -m w1
+git -C "$FIX" branch -f integ HEAD
+: > "$FIX/$RT/.venv/main-only"
+SETUP_CALLS="$WORK/w1/out/calls" run_prov "$WORK/w1/out" "$TOPIC" "$FIX"
+check "W1 exit code 0" rc_is "$WORK/w1/out" 0
+check "W1 setup called once" setup_calls_are "$WORK/w1/out" 1
+check "W1 environment installed" venv_ready "$WT"
+check "W1 main .venv not copied" absent "$WT/$RT/.venv/main-only"
+check "W1 worktree status clean" wt_clean "$WT"
+
+# --- (W2) 하네스의 것이 아닌 .venv → 중단, 치운 뒤 재실행으로 완료 ---
+new_source_fixture w2
+git_q -C "$FIX" worktree add "$WT" -b "feature/$TOPIC" integ
+mkdir -p "$WT/$RT/.venv"
+printf 'mine\n' > "$WT/$RT/.venv/mine"
+run_prov "$WORK/w2/out" "$TOPIC" "$FIX"
+check "W2 exit code non-zero" test "$(cat "$WORK/w2/out/rc")" != 0
+check "W2 reason" stderr_has "$WORK/w2/out" "was not created by this harness"
+check "W2 marker not created" test ! -f "$(marker_of "$WT")"
+check "W2 .venv kept" grep -qx mine "$WT/$RT/.venv/mine"
+mv "$WT/$RT/.venv" "$WORK/w2/moved"
+run_prov "$WORK/w2/out2" "$TOPIC" "$FIX"
+check "W2 rerun exit code 0" rc_is "$WORK/w2/out2" 0
+check "W2 rerun marker exists" test -f "$(marker_of "$WT")"
+check "W2 rerun environment installed" venv_ready "$WT"
+
+# --- (W3) uv 없음 ---
+new_source_fixture w3
+PATH="$NOUV_PATH" run_prov "$WORK/w3/out" "$TOPIC" "$FIX"
+check "W3 exit code 0" rc_is "$WORK/w3/out" 0
+check "W3 warning with cause and command" repair_warning "$WORK/w3/out/stdout" "[deploy-harness] warning: runtime setup failed" "uv is not installed" "$WT"
+check "W3 warning reaches the start notice" test "$(extract_warnings "$WORK/w3/out/stdout")" = "$(grep -F 'runtime setup failed' "$WORK/w3/out/stdout")"
+check "W3 marker exists" test -f "$(marker_of "$WT")"
+
+# --- (W4) .venv/.gitignore 가 생기기 전에 끊긴 설치 ---
+new_source_fixture w4
+FAKE_UV_ABORT=1 run_prov "$WORK/w4/out" "$TOPIC" "$FIX"
+check "W4 exit code 0" rc_is "$WORK/w4/out" 0
+check "W4 partial .venv hidden from git status" aborted_install_hidden "$WT"
 
 fi
 fi

@@ -30,9 +30,13 @@ Deploys the harness files needed by Claude Code and Codex:
   .agents/
   .harness/
 
+After copying, it runs .harness/runtime/setup.sh in the target to install the harness
+Python environment. A failed setup is reported as a warning and does not fail the deploy.
+
 The script intentionally does not deploy local/session data such as:
   .claude/sessions/
   .claude/settings.local.json
+  .harness/runtime/.venv
   docs/_local/
   node_modules/
   references/
@@ -76,7 +80,7 @@ detect_copy_tool() {
 # cp 경로 전용: rsync 의 COMMON_RSYNC_OPTS 제외 규칙을 <transfer-root> 아래에서 재현한다.
 # <transfer-root> 는 rsync 전송 루트(복사 대상 항목의 부모 디렉토리)에 해당한다.
 # extra basename 은 rsync 의 앵커 없는 --exclude 처럼 깊이와 무관하게 지운다.
-# 이 함수는 임시 stage 디렉토리와 새로 만든 백업 디렉토리 안에서만 호출한다 —
+# 이 함수는 임시 stage 디렉토리 안에서만 호출한다 —
 # 대상 디렉토리에 호출하면 사용자 데이터(sessions 등)가 지워진다.
 apply_excludes() {
   local root="$1"
@@ -88,10 +92,51 @@ apply_excludes() {
   if [ ! -L "$root/.claude" ]; then
     rm -rf "$root/.claude/sessions" "$root/.claude/settings.local.json" "$root/.claude/checkpoints.log"
   fi
+  # 같은 이유로 .harness 나 .harness/runtime 이 링크이면 그 링크를 거쳐 지우지 않는다.
+  if [ ! -L "$root/.harness" ] && [ ! -L "$root/.harness/runtime" ]; then
+    rm -rf "${root:?}/.harness/runtime/.venv"
+  fi
   find "$root" -name '.DS_Store' -prune -exec rm -rf {} +
   for name in "$@"; do
     find "$root" -name "$name" -prune -exec rm -rf {} +
   done
+}
+
+# <dir> 에서 이름이 <skip> 인 항목만 빼고 <dest-parent>/<dir 이름>/ 에 복사한다.
+copy_dir_except() {
+  local dir="$1" dest="$2/$(basename "$1")" skip="$3"
+  local entry
+  mkdir -p "$dest"
+  for entry in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    [ "${entry##*/}" != "$skip" ] || continue
+    cp -a "$entry" "$dest/"
+  done
+}
+
+# <from> 폴더의 권한과 시각을 <to> 에 옮긴다. 안의 항목을 모두 복사한 뒤에 부른다.
+copy_dir_metadata() {
+  local mode
+  mode="$(stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1")"
+  chmod "$mode" "$2"
+  touch -r "$1" "$2"
+}
+
+# cp 경로 전용: <source> 를 임시 stage 에 복사한다. 하네스 가상환경은 복사한 뒤 지우지 않고 처음부터
+# 고르지 않는다 — 중간에 끊겨도 사본이 남지 않는다. .harness 나 .harness/runtime 이 링크이면 링크만 복사한다.
+copy_to_stage() {
+  local source="$1"
+  local venv="$source/runtime/.venv"
+  if [ "$(basename "$source")" = .harness ] && [ ! -L "$source" ] && [ ! -L "$source/runtime" ] \
+    && { [ -e "$venv" ] || [ -L "$venv" ]; }; then
+    copy_dir_except "$source" "$STAGE_DIR" runtime
+    copy_dir_except "$source/runtime" "$STAGE_DIR/.harness" .venv
+    copy_dir_metadata "$source/runtime" "$STAGE_DIR/.harness/runtime"
+    copy_dir_metadata "$source" "$STAGE_DIR/.harness"
+    return 0
+  fi
+  # source 끝에 '/' 를 붙이지 않는다 (BSD cp 는 끝 '/' 가 있으면 내용만 복사한다).
+  cp -a "$source" "$STAGE_DIR/"
 }
 
 # cp 경로 copy_item: 원본을 임시 stage 에 복사해 그 안에서만 제외 대상을 지운 뒤
@@ -115,8 +160,7 @@ copy_item_cp() {
   done
 
   STAGE_DIR="$(mktemp -d)"
-  # source 끝에 '/' 를 붙이지 않는다 (BSD cp 는 끝 '/' 가 있으면 내용만 복사한다).
-  cp -a "$source" "$STAGE_DIR/"
+  copy_to_stage "$source"
   apply_excludes "$STAGE_DIR" ${excludes[@]+"${excludes[@]}"}
 
   if [ "$DRY_RUN" -eq 1 ]; then
@@ -129,6 +173,55 @@ copy_item_cp() {
 
   rm -rf "$STAGE_DIR"
   STAGE_DIR=""
+}
+
+# 대상을 바꾸기 전에 하네스 Python 환경의 위치를 확인한다. 링크를 거쳐 다른 폴더에 쓰지 않고,
+# 하네스의 것이 아닌 .venv 를 설치가 지우지 않게 한다.
+# .venv 는 배포된 setup.sh 만 만들므로 setup.sh 가 있거나 매니페스트에 기록돼 있으면 하네스의 것이다.
+check_runtime_ownership() {
+  local rel runtime="$TARGET_DIR/.harness/runtime" manifest="$TARGET_DIR/.harness/.deploy-manifest.json"
+  for rel in .harness .harness/runtime; do
+    [ ! -L "$TARGET_DIR/$rel" ] ||
+      die "$TARGET_DIR/$rel is a symbolic link; nothing was changed. Remove the link and deploy again."
+    # 폴더 안을 볼 수 없으면 .venv 와 setup.sh 를 없는 것으로 잘못 판단한다.
+    [ ! -d "$TARGET_DIR/$rel" ] || [ -x "$TARGET_DIR/$rel" ] ||
+      die "$TARGET_DIR/$rel is not accessible; nothing was changed. Fix its permissions and deploy again."
+  done
+  # 폴더인 setup.sh 를 하네스의 것으로 보면, 복사가 빈 폴더를 파일로 바꾼 뒤 설치가 남의 .venv 를 지운다.
+  [ ! -d "$runtime/setup.sh" ] ||
+    die "$runtime/setup.sh is a directory; nothing was changed. Move it and deploy again."
+  [ -e "$runtime/.venv" ] || [ -L "$runtime/.venv" ] || return 0
+  [ ! -e "$runtime/setup.sh" ] || return 0
+  if [ -f "$manifest" ]; then
+    node "$HELPER" read-files "$manifest" > "$PREV_FILES_LIST" || true
+    ! grep -Fxq '.harness/runtime/setup.sh' "$PREV_FILES_LIST" || return 0
+  fi
+  die "$runtime/.venv was not created by this harness; nothing was changed.
+Move or delete it, then deploy again.
+If an older harness version was deployed over a newer one, this folder is left over from the newer one.
+It can be rebuilt, so delete it: rm -rf $(shell_quote "$runtime/.venv")"
+}
+
+shell_quote() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+# 대상의 setup.sh 를 실행한다. 실패는 경고로만 알리고 배포의 종료 코드를 바꾸지 않는다.
+# 경고의 접두는 worktree 시작 안내가 찾으므로 바꾸지 않는다.
+run_runtime_setup() {
+  local setup="$TARGET_DIR/.harness/runtime/setup.sh" command reason code=0
+  command="bash $(shell_quote "$setup")"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    info "dry run: would run: $command"
+    return 0
+  fi
+  info "setting up the harness Python environment"
+  # 터미널의 신호는 tee 에도 간다. tee 가 먼저 죽으면 setup.sh 가 원인을 쓰거나 정리하지 못한다.
+  bash "$setup" 2>&1 | (trap '' HUP INT TERM; exec tee "$SETUP_LOG") || code=$?
+  [ "$code" -ne 0 ] || return 0
+  # LC_ALL=C: 출력에 깨진 글자가 있으면 sed 가 실패한다.
+  reason="$(LC_ALL=C sed -n 's/^harness-runtime setup: error: //p' "$SETUP_LOG" | tail -n 1)" || reason=''
+  info "warning: runtime setup failed: ${reason:-setup.sh ended with exit code $code}; to repair it, run: $command"
 }
 
 make_absolute_path() {
@@ -169,9 +262,13 @@ backup_existing() {
   local dest_parent="$BACKUP_DIR/$(dirname "$rel")"
   mkdir -p "$dest_parent"
   if [ "$COPY_TOOL" = "cp" ]; then
-    # 백업은 이번 실행이 새로 만든 디렉토리라 임시 stage 없이 백업 안에서 제외 대상을 지운다.
-    cp -af "$source" "$dest_parent/"
-    apply_excludes "$dest_parent"
+    # 제외 대상을 뺀 완성본만 백업에 들어가도록 stage 를 거친다.
+    STAGE_DIR="$(mktemp -d)"
+    copy_to_stage "$source"
+    apply_excludes "$STAGE_DIR"
+    cp -af "$STAGE_DIR/$(basename "$source")" "$dest_parent/"
+    rm -rf "$STAGE_DIR"
+    STAGE_DIR=""
     return 0
   fi
   rsync "${COMMON_RSYNC_OPTS[@]}" "$source" "$dest_parent/"
@@ -362,6 +459,7 @@ MANIFEST_FILES_LIST="$(mktemp)"
 # OBSOLETE_LIST   = PREV − CURRENT (이번 deploy 가 더 이상 설치하지 않는 파일)
 PREV_FILES_LIST="$(mktemp)"
 OBSOLETE_LIST="$(mktemp)"
+SETUP_LOG="$(mktemp)"
 # self-sync 모드에서 helper 자체 (.harness/scripts/deploy-manifest.js) 가 src/ 에서
 # 제거된 경우 cleanup 이 그것을 OBSOLETE 로 분류해 삭제할 수 있다. 그러면 cleanup 후의
 # manifest write 호출이 missing helper 로 실패한다. 마지막 write 호출에 사용할
@@ -371,7 +469,7 @@ TEMP_HELPER_DIR="$(mktemp -d)"
 TEMP_WRITE_HELPER="$TEMP_HELPER_DIR/deploy-manifest.js"
 # cp 경로의 stage 디렉토리 (copy_item_cp 가 사용 직후 지우며, 중간 실패 시 EXIT trap 이 정리).
 STAGE_DIR=""
-trap 'rm -f "$CURRENT_FILES_LIST" "$THIS_DEPLOY_SKIPPED_LIST" "$MANIFEST_FILES_LIST" "$PREV_FILES_LIST" "$OBSOLETE_LIST"; rm -rf "$TEMP_HELPER_DIR"; [ -z "$STAGE_DIR" ] || rm -rf "$STAGE_DIR"' EXIT
+trap 'rm -f "$CURRENT_FILES_LIST" "$THIS_DEPLOY_SKIPPED_LIST" "$MANIFEST_FILES_LIST" "$PREV_FILES_LIST" "$OBSOLETE_LIST" "$SETUP_LOG"; rm -rf "$TEMP_HELPER_DIR"; [ -z "$STAGE_DIR" ] || rm -rf "$STAGE_DIR"' EXIT
 
 [ -f "$HELPER" ] \
   || die "deploy-manifest.js helper missing at $HELPER"
@@ -429,6 +527,7 @@ COMMON_RSYNC_OPTS=(
   --exclude='.claude/sessions/'
   --exclude='.claude/settings.local.json'
   --exclude='.claude/checkpoints.log'
+  --exclude='.harness/runtime/.venv'
 )
 
 # rsync options for src→target sync (copy_item only — not used by backup_existing).
@@ -448,6 +547,8 @@ info "mode: $MODE"
 info "source: $SOURCE_DIR"
 info "target: $TARGET_DIR"
 info "copy tool: $COPY_TOOL"
+
+check_runtime_ownership
 
 if [ "$DRY_RUN" -eq 1 ]; then
   info "dry run: no files will be written"
@@ -586,6 +687,8 @@ else
     --commit="$SOURCE_COMMIT" --branch="$SOURCE_BRANCH" --dirty="$SOURCE_DIRTY"
   info "wrote manifest: $TARGET_DIR/.harness/.deploy-manifest.json"
 fi
+
+run_runtime_setup
 
 # 언어 블록 부재 업그레이드 안내: 대상 배포를 실제로 쓴 경우에만, 대상에 복사된 lang.js 로 판정한다.
 # explain 실패·예상 밖 출력은 무출력으로 넘기고 배포 종료 코드를 바꾸지 않는다.
