@@ -185,6 +185,11 @@ P="$WORK/P4tmp"; fx_runtime "$P"; mkdir "$P/tmp"
 setup s4t "$P" TMPDIR="$WORK/p4TMP/tmp"
 check '(4) TMPDIR inside the project -> installed' ok s4t
 check '(4) TMPDIR inside the project -> copy is outside' grep -q '^/\(private/\)\{0,1\}tmp/harness-runtime\.' "$WORK/s4t.log/call-1/cwd"
+# CDPATH 에서 찾은 상대 경로는 cd 가 경로를 한 번 더 출력한다
+fx_runtime "$WORK/p4cd"; mkdir "$WORK/cdtmp"
+setup s4cd "$WORK/p4cd" CDPATH="$WORK" TMPDIR=cdtmp
+check '(4) relative TMPDIR with CDPATH -> installed' ok s4cd
+check '(4) relative TMPDIR with CDPATH -> copy is in TMPDIR' grep -q '/cdtmp/harness-runtime\.' "$WORK/s4cd.log/call-1/cwd"
 fx_runtime "$WORK/p4c"
 setup s4c "$WORK/p4c" FAKE_UV_ABORT=1
 check '(4) killed install -> non-zero' test "$(rc s4c)" != 0

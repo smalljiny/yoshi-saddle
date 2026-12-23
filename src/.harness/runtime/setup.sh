@@ -71,7 +71,7 @@ acquire_lock() {
 # 환경 정의의 사본을 프로젝트 밖에 만든다. 이후에는 사본만 쓴다.
 copy_definition() {
   local base file parent
-  base="$(cd -P -- "${TMPDIR:-/tmp}" 2>/dev/null && pwd -P)" || base=/tmp
+  base="$(CDPATH='' cd -P -- "${TMPDIR:-/tmp}" 2>/dev/null && pwd -P)" || base=/tmp
   # 임시 폴더가 프로젝트 안이면 uv 가 프로젝트의 uv.toml 을 읽게 된다. 대소문자만 다른 경로도 잡도록
   # 문자열이 아니라 같은 폴더인지로 비교한다.
   parent="$base"
