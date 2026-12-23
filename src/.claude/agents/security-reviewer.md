@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 name: security-reviewer
 description: Expert in detecting security vulnerabilities. Automatically invoked in parallel with code-reviewer before commits, when making sensitive code changes, and in /flow-review.
 tools: Read, Grep, Glob, Bash
@@ -21,9 +21,9 @@ If the prompt has no `Language:` line, use `en` for all three dimensions. If a d
 
 ## Command Safety
 
-Do not change anything outside the repository, except for new temporary files and files that a package manager adds to its shared cache during a project install or `pnpm dlx`: no installing, removing, or updating packages in global or shared environments, no clearing shared stores or caches, and no changing user configuration.
+Do not change anything outside the repository, except for new temporary files and files that a tool adds or updates in its own shared cache and logs during a project install, `pnpm dlx`, an existing check command, or a dependency audit (`npm audit`, `pnpm audit`): no installing, removing, or updating packages in global or shared environments, no clearing shared stores or caches, and no changing user configuration.
 
-Do not change the files or git state of the original working tree either, except for git-ignored output written by the project's existing check commands (tests, type check, lint); run any other command that writes files only in an isolated copy.
+Do not change the files or git state of the original working tree either, except for git-ignored output written by the project's existing check commands (tests, type check, lint); run any other command that writes files, apart from a dependency audit, only in an isolated copy.
 
 Load `.claude/rules/common/command-safety.md` and follow its process.
 

@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 ---
 # Command Safety
 
@@ -8,7 +8,7 @@ This rule applies to every agent in `.claude/agents/` that uses Bash. It does no
 - **Review agents**: `code-reviewer` and `security-reviewer` only.
 - **Other agents**: every other agent that uses Bash, including `database-reviewer`.
 
-Do not change anything outside the repository. "Outside the repository" is everything except the current working tree and the temporary files and folders that you, or a program you ran, newly created. A temporary file that already existed is outside the repository. The only exception is the package manager cache described under the table.
+Do not change anything outside the repository. "Outside the repository" is everything except the current working tree and the temporary files and folders that you, or a program you ran, newly created. A temporary file that already existed is outside the repository. The only exception is a tool's own shared cache and logs, as described under the table.
 
 ## Allowed Commands
 
@@ -16,15 +16,16 @@ Do not change anything outside the repository. "Outside the repository" is every
 |---|---|---|
 | Read commands (`git diff`, `grep`) | Allowed | Allowed |
 | The project's existing check commands (tests, type check, lint), run as documented | Allowed in the original working tree when they write only git-ignored output (caches, coverage). Commands that change tracked files, files that git does not ignore, or git state (for example `lint --fix`) run only in an isolated copy. Add `--no-sync` to `uv run` | Allowed |
+| Dependency audit (`npm audit`, `pnpm audit`) that only reports, without `fix` or `--fix` | Allowed | Allowed |
 | Editing repository files, committing, changing branches | Prohibited | Allowed within the assigned task |
 | Installing dependencies inside the project (`pnpm install`, `.venv`) | Only in an isolated copy | Allowed |
 | Installing, removing, or updating packages in a global or shared environment; clearing a shared store or cache | Prohibited | Prohibited |
 | Changing user configuration (`git config --global`, shell configuration, configuration files in the home folder) | Prohibited | Prohibited |
 | Running deploy or install scripts | Only in an isolated copy | Only in an isolated copy |
 
-- A package manager may add files to its shared cache while it installs inside the project or runs `pnpm dlx`. No other command may write to a shared cache: run it in an isolated copy, or report it as not run.
+- A tool may add or update files in its own shared cache and logs (for example `~/.npm`) during a project install, `pnpm dlx`, an existing check command, or a dependency audit that the table allows. This does not allow clearing a cache, installing into a global or shared environment, or changing user configuration. No other command may write to a shared cache: run it in an isolated copy, or report it as not run.
 - Read a script before you run it. When a script calls a command from the table, apply that command's row to the script.
-- Review agents: before running a check command in the original working tree, read its definition (for example the script in `package.json`) and confirm that it writes only the allowed git-ignored output. When you cannot confirm this, use the isolation method below.
+- Review agents: before running a check command in the original working tree, read its definition (for example the script in `package.json`) and confirm that it writes only the allowed git-ignored output and the tool's own shared cache and logs. When you cannot confirm this, use the isolation method below.
 - Review agents: compare `git status --short`, `git diff HEAD`, and `git rev-parse HEAD` from before and after each check command run in the original working tree. When any of the three differs, do not revert it; report the difference.
 - A project test that creates its own temporary folder and calls a deploy or install script or uses git there counts as an existing check command.
 
@@ -35,7 +36,7 @@ Do not change anything outside the repository. "Outside the repository" is every
    - First, in the same Bash call, clear inherited variables such as `GIT_DIR` and `GIT_WORK_TREE` with `unset $(git rev-parse --local-env-vars)`.
    - Confirm that the results of `git rev-parse --absolute-git-dir` and `git rev-parse --show-toplevel` are both inside the real path of the temporary folder.
 3. In the same Bash call, point `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, and `XDG_STATE_HOME` into `home`, point `TMPDIR` to `tmp`, and unset `VIRTUAL_ENV`, `PYTHONPATH`, and `PYTHONHOME`. Environment variables do not carry over to the next Bash call.
-4. For uv, also point `UV_PYTHON_INSTALL_DIR` and `UV_CACHE_DIR` into the temporary folder. For every other tool the command uses, find the variables or options that set where it writes and point them into the temporary folder the same way.
+4. For uv, first unset every inherited `UV_*` variable, because one such as `UV_PROJECT` moves writes outside the copy without failing the path checks. Then point `UV_PYTHON_INSTALL_DIR` and `UV_CACHE_DIR` into the temporary folder. For every other tool the command uses, find the variables or options that set where it writes, including inherited ones (for example `npm_config_*`, `PIP_*`, `PNPM_HOME`), and point them into the temporary folder the same way.
 5. Before running the command, confirm that the paths the tool reports (for example `uv python dir` and `uv cache dir`) are inside the temporary folder. Read the script to check whether it writes to a fixed path instead of `TMPDIR`. `.harness/runtime/setup.sh` uses `/tmp` only when `TMPDIR` is inside the project or cannot be entered, so with this layout its helper copy also stays in `tmp`.
 
 When you cannot confirm that every write location is inside the temporary folder, treat the command as one that cannot be isolated and follow the next section. New temporary files and folders that the command creates with `mktemp` are allowed even outside this folder, because `mktemp` on macOS does not follow `TMPDIR`.
@@ -72,7 +73,7 @@ Run this block from the repository root as one Bash call. Every failed check sto
 
   unset $(git rev-parse --local-env-vars) || exit 1
   unset GIT_CONFIG_GLOBAL VIRTUAL_ENV PYTHONPATH PYTHONHOME CONDA_PREFIX XDG_BIN_HOME
-  unset UV_PROJECT_ENVIRONMENT UV_SYSTEM_PYTHON UV_TOOL_DIR UV_TOOL_BIN_DIR UV_PYTHON_BIN_DIR
+  for name in $(env | sed -n 's/^\(UV_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name" || exit 1; done
   export HOME="$root/home" TMPDIR="$root/tmp"
   export XDG_CONFIG_HOME="$root/home/.config" XDG_CACHE_HOME="$root/home/.cache"
   export XDG_DATA_HOME="$root/home/.local/share" XDG_STATE_HOME="$root/home/.local/state"

@@ -11,10 +11,10 @@ const AGENTS_DIR = '.claude/agents'
 const RULE_FILE = '.claude/rules/common/command-safety.md'
 const SECTION = '## Command Safety'
 const CORE_BAN =
-  'Do not change anything outside the repository, except for new temporary files and files that a package manager adds to its shared cache during a project install or `pnpm dlx`: no installing, removing, or updating packages in global or shared environments, no clearing shared stores or caches, and no changing user configuration.'
+  'Do not change anything outside the repository, except for new temporary files and files that a tool adds or updates in its own shared cache and logs during a project install, `pnpm dlx`, an existing check command, or a dependency audit (`npm audit`, `pnpm audit`): no installing, removing, or updating packages in global or shared environments, no clearing shared stores or caches, and no changing user configuration.'
 const RULE_LOAD = 'Load `.claude/rules/common/command-safety.md` and follow its process.'
 const REVIEWER_BAN =
-  "Do not change the files or git state of the original working tree either, except for git-ignored output written by the project's existing check commands (tests, type check, lint); run any other command that writes files only in an isolated copy."
+  "Do not change the files or git state of the original working tree either, except for git-ignored output written by the project's existing check commands (tests, type check, lint); run any other command that writes files, apart from a dependency audit, only in an isolated copy."
 const REVIEWERS = new Set(['code-reviewer.md', 'security-reviewer.md'])
 
 const MISSING = {
