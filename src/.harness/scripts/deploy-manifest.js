@@ -7,7 +7,8 @@
 //   node .harness/scripts/deploy-manifest.js list-excludes
 //   node .harness/scripts/deploy-manifest.js strip-gitignore-block <gitignore-path>
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync, statSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync, statSync, rmSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import { join, relative, dirname, sep } from 'node:path'
 
 const SUBCOMMANDS = ['list-src', 'read-files', 'write', 'list-excludes', 'strip-gitignore-block']
@@ -43,6 +44,23 @@ function die(msg) {
 
 function warn(msg) {
   process.stderr.write(msg + '\n')
+}
+
+// 원자적 쓰기: 같은 폴더의 임시 파일에 쓴 뒤 rename 한다. 대상 폴더의 내용은 믿을 수 없으므로 임시 이름을
+// 예측할 수 없게 하고 새로 만들 때만 쓴다('wx') — 미리 놓인 링크를 거쳐 바깥 파일을 덮어쓰지 않는다.
+function writeAtomic(path, content) {
+  const tmp = `${path}.${randomBytes(8).toString('hex')}.tmp`
+  try {
+    writeFileSync(tmp, content, { encoding: 'utf8', flag: 'wx' })
+    renameSync(tmp, path)
+  } catch (error) {
+    try {
+      rmSync(tmp, { force: true })
+    } catch {
+      // 정리 실패가 원래 오류를 가리지 않게 한다
+    }
+    throw error
+  }
 }
 
 // --key=value 옵션 + positional 인자 분리
@@ -196,10 +214,7 @@ function cmdWrite(positional, opts) {
   const dir = dirname(target)
   mkdirSync(dir, { recursive: true })
 
-  // 원자적 쓰기: 임시 파일에 쓴 뒤 rename
-  const tmp = target + '.tmp'
-  writeFileSync(tmp, JSON.stringify(manifest, null, 2) + '\n', 'utf8')
-  renameSync(tmp, target)
+  writeAtomic(target, JSON.stringify(manifest, null, 2) + '\n')
 }
 
 function cmdStripGitignoreBlock(positional) {
@@ -240,9 +255,7 @@ function cmdStripGitignoreBlock(positional) {
   let content = out.join('\n').trimEnd()
   if (content.length > 0) content += '\n'
 
-  const tmp = gitignorePath + '.tmp'
-  writeFileSync(tmp, content, 'utf8')
-  renameSync(tmp, gitignorePath)
+  writeAtomic(gitignorePath, content)
 }
 
 const [,, subcommand, ...rest] = process.argv

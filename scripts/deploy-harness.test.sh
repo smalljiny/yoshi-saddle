@@ -23,6 +23,8 @@
 # FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
+# CDPATH 가 있으면 상대 경로의 cd 가 다른 폴더로 가고 경로를 출력한다.
+unset CDPATH
 
 # lang.js 테스트 전용 환경 변수가 셸에 남아 있으면 판정 루트가 바뀌므로 지운다.
 unset LANG_JS_ROOT LANG_JS_HOME

@@ -23,6 +23,8 @@ find_python() {
 }
 
 # Resolve project root from this script's location (cwd-independent)
+# With CDPATH set, cd on a relative path may enter another folder and print it.
+unset CDPATH
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 

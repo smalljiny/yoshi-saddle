@@ -75,6 +75,8 @@
 # FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
+# CDPATH 가 있으면 상대 경로의 cd 가 다른 폴더로 가고 경로를 출력한다.
+unset CDPATH
 
 # 상위 환경의 상태 파일 지정이 픽스처 판정을 바꾸지 않게 지운다.
 unset DEV_CONTEXT_PATH

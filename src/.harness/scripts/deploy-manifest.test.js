@@ -3,7 +3,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync, readdirSync, lstatSync, chmodSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
@@ -44,6 +44,19 @@ function runExpectFail(...args) {
     )
   }
   return result
+}
+
+// 링크를 만들지 못해 시험을 건너뛰었으면 false. Windows는 개발자 모드가 꺼져 있으면 심링크 생성이 EPERM이다.
+// 이 경우만 skip하고 이유를 남긴다 (Windows 미검증 — POSIX 실행으로 판정). POSIX에서는 명확히 실패한다.
+function symlinkOrSkip(t, target, path) {
+  try {
+    symlinkSync(target, path)
+    return true
+  } catch (e) {
+    if (process.platform !== 'win32' || e.code !== 'EPERM') throw e
+    t.skip('Windows symlink EPERM (개발자 모드 꺼짐) — POSIX에서 검증')
+    return false
+  }
 }
 
 describe('deploy-manifest.js', () => {
@@ -127,18 +140,8 @@ describe('deploy-manifest.js', () => {
       writeFileSync(join(srcDir, 'real.md'), 'r\n', 'utf8')
       writeFileSync(join(outsideDir, 'should-not-appear.md'), 'x\n', 'utf8')
       // src/ 안에 외부 디렉토리/파일을 가리키는 심링크를 만든다.
-      try {
-        symlinkSync(outsideDir, join(srcDir, 'link-to-outside'))
-        symlinkSync(join(outsideDir, 'should-not-appear.md'), join(srcDir, 'link-to-file.md'))
-      } catch (e) {
-        // Windows는 개발자 모드가 꺼져 있으면 심링크 생성이 EPERM이다. 이 경우만 skip하고
-        // 이유를 남긴다 (Windows 미검증 — POSIX 실행으로 판정). POSIX에서는 명확히 실패한다.
-        if (process.platform === 'win32' && e.code === 'EPERM') {
-          t.skip('Windows symlink EPERM (개발자 모드 꺼짐) — POSIX에서 검증')
-          return
-        }
-        throw e
-      }
+      if (!symlinkOrSkip(t, outsideDir, join(srcDir, 'link-to-outside'))) return
+      if (!symlinkOrSkip(t, join(outsideDir, 'should-not-appear.md'), join(srcDir, 'link-to-file.md'))) return
 
       const result = run('list-src', srcDir)
       const lines = result.stdout.split('\n').filter(Boolean)
@@ -476,6 +479,61 @@ describe('deploy-manifest.js', () => {
     test('list-excludes: rsync 패턴 형식의 제외 목록을 줄 단위 출력', () => {
       const lines = run('list-excludes').stdout.split('\n').filter(Boolean)
       assert.deepEqual(lines, ['.DS_Store', '.claude/sessions/', '.claude/settings.local.json', '.claude/checkpoints.log', '.harness/runtime/.venv'])
+    })
+  })
+
+  // 대상 폴더의 내용은 믿을 수 없다. 예측할 수 있는 임시 파일 이름에 링크가 놓여 있어도 따라가지 않는다
+  describe('임시 파일', () => {
+    test('write: <대상>.tmp 가 링크여도 바깥 파일을 바꾸지 않는다', (t) => {
+      const outside = workPath('outside')
+      const target = workPath('out', 'm.json')
+      const filesList = workPath('files.txt')
+      mkdirSync(workPath('out'))
+      writeFileSync(outside, 'mine\n', 'utf8')
+      writeFileSync(filesList, 'a\n', 'utf8')
+      if (!symlinkOrSkip(t, outside, target + '.tmp')) return
+      run('write', target, filesList, '--commit=c', '--branch=b')
+      assert.equal(readFileSync(outside, 'utf8'), 'mine\n')
+      assert.equal(lstatSync(target).isSymbolicLink(), false)
+      assert.deepEqual(JSON.parse(readFileSync(target, 'utf8')).files, ['a'])
+      assert.deepEqual(readdirSync(workPath('out')).sort(), ['m.json', 'm.json.tmp'])
+    })
+
+    test('strip-gitignore-block: .gitignore.tmp 가 링크여도 바깥 파일을 바꾸지 않는다', (t) => {
+      const outside = workPath('outside')
+      const gitignore = workPath('out', '.gitignore')
+      mkdirSync(workPath('out'))
+      writeFileSync(outside, 'mine\n', 'utf8')
+      writeFileSync(gitignore, 'kept\n\n# BEGIN harness local ignores\nx\n# END harness local ignores\n', 'utf8')
+      if (!symlinkOrSkip(t, outside, gitignore + '.tmp')) return
+      run('strip-gitignore-block', gitignore)
+      assert.equal(readFileSync(outside, 'utf8'), 'mine\n')
+      assert.equal(lstatSync(gitignore).isSymbolicLink(), false)
+      assert.equal(readFileSync(gitignore, 'utf8'), 'kept\n')
+      assert.deepEqual(readdirSync(workPath('out')).sort(), ['.gitignore', '.gitignore.tmp'])
+    })
+
+    test('write: 대상을 바꾸지 못하면 실패하고 임시 파일을 남기지 않는다', () => {
+      const target = workPath('out', 'm.json')
+      const filesList = workPath('files.txt')
+      mkdirSync(join(target, 'x'), { recursive: true })
+      writeFileSync(filesList, 'a\n', 'utf8')
+      runExpectFail('write', target, filesList, '--commit=c', '--branch=b')
+      assert.deepEqual(readdirSync(workPath('out')), ['m.json'])
+    })
+
+    const ignoresMode = process.platform === 'win32' || process.getuid() === 0
+    test('write: 임시 파일을 정리하지 못해도 원래 오류를 알린다', { skip: ignoresMode && '폴더 권한이 적용되지 않는 환경' }, () => {
+      const filesList = workPath('files.txt')
+      mkdirSync(workPath('out'))
+      writeFileSync(filesList, 'a\n', 'utf8')
+      chmodSync(workPath('out'), 0o000)
+      try {
+        const result = runExpectFail('write', workPath('out', 'm.json'), filesList, '--commit=c', '--branch=b')
+        assert.match(result.stderr, /EACCES: permission denied, open /)
+      } finally {
+        chmodSync(workPath('out'), 0o700)
+      }
     })
   })
 

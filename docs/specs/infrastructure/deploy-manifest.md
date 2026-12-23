@@ -54,7 +54,7 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
 |------------|------|------|
 | `list-src <src-dir>` | positional 1 | src-dir 하위 모든 파일을 src-dir 기준 상대 경로로 정렬(`localeCompare`)해 줄 단위 stdout. **경로 구분자는 항상 `/`** — Windows 의 `path.relative` 가 돌려주는 `\` 를 `/` 로 바꿔, 매니페스트를 플랫폼 간에 공유하고 OBSOLETE 정리의 `/` 기준 경로 분해가 동작하게 한다. **심볼릭 링크는 따라가지 않음** (`Dirent.isSymbolicLink()` skip). 디렉토리 순회는 직접 재귀로 구현해 `readdirSync({recursive:true})` 의 심링크 descent 가 외부 파일을 결과에 포함시키는 회귀를 차단. 복사 제외 대상은 출력하지 않는다. |
 | `read-files <manifest-path>` | positional 1 | 매니페스트의 `files` 배열을 줄 단위 stdout. 각 항목의 `\` 를 `/` 로 정규화한 뒤 출력한다 (이전에 Windows 에서 `\` 구분자로 기록된 매니페스트 호환 — 정규화하지 않으면 PREV − CURRENT 에서 모든 항목이 OBSOLETE 가 된다). 비존재/손상 JSON/`files` 키 부재/배열 아님 → 빈 출력 + stderr 경고 + exit 0 (silent failure 의도, 첫 deploy 시나리오 안전). 정규화 **후** emit 단계에서 path traversal 항목(`..` 세그먼트, 절대경로, `\0`/`\n`/`\r` 포함)은 무시 + stderr 경고 (defense-in-depth — `..\` 형태도 차단). 복사 제외 대상 경로(제외 규칙 도입 전 매니페스트에 들어간 세션 로그 등)도 무시 + stderr 경고 — 정리·undeploy 가 대상의 로컬 데이터를 지우지 않는다. |
-| `write <target-manifest> <files-list-path> --commit=<sha> --branch=<name> [--dirty=true\|false]` | positional 2 + 옵션 3 | files-list 의 줄을 정렬·중복제거해 매니페스트 JSON 작성. `--commit=`/`--branch=` 빈 값 → `null` 기록. `--dirty` 는 `true`/`false` 외 값·생략이면 `null`. 부모 디렉토리 자동 생성. 원자적 쓰기(`tmp + rename`). JSON 들여쓰기 2칸 + 끝 개행. |
+| `write <target-manifest> <files-list-path> --commit=<sha> --branch=<name> [--dirty=true\|false]` | positional 2 + 옵션 3 | files-list 의 줄을 정렬·중복제거해 매니페스트 JSON 작성. `--commit=`/`--branch=` 빈 값 → `null` 기록. `--dirty` 는 `true`/`false` 외 값·생략이면 `null`. 부모 디렉토리 자동 생성. 원자적 쓰기: 같은 폴더에 난수 이름의 임시 파일을 새로 만들어(`wx`) 쓴 뒤 `rename` 하고, 실패하면 임시 파일을 지운다. 예측할 수 있는 이름에 미리 놓인 링크를 거쳐 대상 밖의 파일을 덮어쓰지 않으며, `.gitignore` 블록 제거도 같은 방식이다. JSON 들여쓰기 2칸 + 끝 개행. |
 | `list-excludes` | 없음 | 복사 제외 패턴(rsync 형식: `.DS_Store`, `.claude/sessions/`, `.claude/settings.local.json`, `.claude/checkpoints.log`, `.harness/runtime/.venv`)을 줄 단위 stdout. `list-src`·`read-files` 가 쓰는 규칙과 같으며, `scripts/deploy-harness.test.sh` (j) 가 `COMMON_RSYNC_OPTS` 와의 일치를 검사한다. |
 | `strip-gitignore-block <gitignore-path>` | positional 1 | 대상 `.gitignore` 에서 내용이 달라진 기존 harness ignore 블록을 제거한다 (`update_gitignore` 가 최신 블록을 다시 추가하기 전에 호출). |
 
@@ -76,7 +76,7 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
 ### Deploy 흐름 (한 번의 실행)
 
 ```
-1. 인자 파싱, 복사 도구 결정 (rsync 우선, 없으면 cp)
+1. unset CDPATH, 인자 파싱, 복사 도구 결정 (rsync 우선, 없으면 cp)
 2. 모드 결정 (self-sync vs external), src/ 존재 확인, HELPER = src/.harness/scripts/deploy-manifest.js
 3. 임시 파일 6종 + 임시 helper 디렉토리 mktemp + trap EXIT 정리 (cp stage 포함)
 4. HELPER 존재 확인 후 임시 사본을 mktemp -d 안에 .js 확장자로 복사 (TEMP_WRITE_HELPER)
@@ -85,12 +85,14 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
 7. mode 분기 + TARGET_DIR 결정 + path traversal 안전 검사, info 출력 (mode/source/target/copy tool)
 7a. check_runtime_ownership: `.harness`·`.harness/runtime` 이 링크이거나 접근할 수 없거나, `setup.sh` 가 폴더이거나, 하네스의 것이 아닌 `.harness/runtime/.venv` 가 있으면
     아무것도 바꾸지 않고 0이 아닌 코드로 중단 (dry-run 도 같음)
-8. 대상 디렉토리 생성, info 출력 (backup)
-9. OBSOLETE 계산:
+8. OBSOLETE 계산:
    - 매니페스트 파일 존재 → HELPER read-files (stderr 보존, '\' → '/' 정규화) → PREV_FILES_LIST
    - PREV 가 비어 있으면 "previous manifest unreadable or empty; skipping cleanup" info + warn_legacy_review_skills
    - 매니페스트 부재 → "no previous manifest; skipping cleanup" info + warn_legacy_review_skills
    - OBSOLETE_LIST = comm -23 PREV CURRENT
+8a. refuse_linked_parents: PREV·CURRENT 파일의 상위 폴더가 하나라도 링크이면 링크를 모두 알리고
+    아무것도 바꾸지 않고 종료 코드 1 로 중단 (dry-run 도 같음). 아래 "상위 폴더 링크 검사"
+9. 대상 디렉토리 생성, info 출력 (backup). dry-run 은 만들지 않음
 10. OBSOLETE 파일 삭제 루프 (dry-run 은 "would delete obsolete" preview):
     - backup_existing → BACKUP_DIR/$(dirname "$rel")/ 안에 nested path 보존하여 복사
     - rm -f
@@ -110,6 +112,22 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
     - 정상: TEMP_WRITE_HELPER 로 write 호출
 15. 대상의 `.harness/runtime/setup.sh` 실행 (dry-run 은 실행할 명령만 출력). 실패는 경고 한 줄로 알리고 종료 코드는 바꾸지 않음
 ```
+
+### 상위 폴더 링크 검사 (`refuse_linked_parents`)
+
+배포와 배포 해제는 `<대상>/<상대 경로>` 를 그대로 지우므로, 경로 중간의 폴더가 링크이면 대상 밖의 파일이 지워진다. 두 스크립트는 처음 쓰거나 지우기 전에 하네스 파일의 상위 폴더를 검사하고, 링크가 있으면 전체를 중단한다.
+
+| | 배포 | 배포 해제 |
+|---|---|---|
+| 검사할 파일 | 이전 매니페스트의 파일과 이번에 설치할 파일. 이전 매니페스트가 없거나 읽을 수 없으면 이번에 설치할 파일만 | 매니페스트의 파일과, 매니페스트에 없이 남은 `setup.sh` |
+| 시점 | `check_runtime_ownership` 뒤, 대상 디렉토리를 만들기 전 | 목록을 읽은 직후. 잠금을 얻었으면 목록을 다시 읽고 한 번 더 |
+| 적용 | external, self-sync, dry-run | `--apply`, dry-run |
+
+- 링크가 대상 안을 가리키거나 끊어져 있어도 중단한다.
+- 파일마다 대상 쪽부터 첫 링크까지만 보고, 같은 링크는 한 번만 알린다. 링크 아래는 대상 밖일 수 있어 보지 않는다. 대상 폴더 자신은 검사하지 않는다.
+- 하네스 파일의 상위 폴더가 아닌 링크(예: 사용자가 만든 `.claude/skills/my-skill`)는 막지 않는다. 파일 자체가 링크인 경우도 막지 않는다. 삭제는 링크만 지운다.
+- 대상을 바꾸지 않는 다른 검사(소유권, 매니페스트)가 먼저 중단하면 그 메시지만 낸다. 다른 링크는 그 문제를 고치고 다시 실행할 때 알린다.
+- 같은 함수가 두 스크립트에 있고 메시지만 다르다. 고칠 때 함께 고친다.
 
 ### 리뷰 스킬 경고
 
@@ -139,6 +157,8 @@ external 모드에서 덮어쓰거나 지우기 전의 대상 항목을 `.harnes
 | 대상 로컬 데이터 보존 | `sessions/`·`settings.local.json`·`checkpoints.log`·`.DS_Store`·`.harness/runtime/.venv` 는 rsync 는 `--exclude`, cp 는 stage 안 삭제(`.venv` 는 stage 에도 복사하지 않음)로 복사에서 빠진다 — 대상의 기존 파일은 그대로. 같은 규칙으로 매니페스트에도 기록하지 않고, 옛 매니페스트에 있어도 `read-files` 가 걸러 정리·undeploy 대상에서 빠진다. |
 | 같은 basename OBSOLETE 두 개 | `backup_existing` 이 `BACKUP_DIR/$(dirname "$rel")/` 로 nested path 보존. 두 백업이 서로 덮어쓰지 않음. |
 | 매니페스트 손상 (사용자 편집·외부 도구) | 헬퍼 silent failure (exit 0 + stderr) + deploy 의 info ("previous manifest unreadable or empty"). Cleanup 은 비활성화되지만 사용자가 신호를 인지. |
+| 하네스 파일의 상위 폴더가 링크 | `refuse_linked_parents` 가 아무것도 바꾸지 않고 중단한다. |
+| 사용자 셸에 `CDPATH` 가 있음 | 배포, 배포 해제, `verify-deploy-parity.sh` 와 셸 시험은 첫 `cd` 전에 `unset CDPATH` 한다 — 자기 저장소와, 상대 경로로 준 대상을 바르게 찾는다. |
 | 매니페스트 path traversal (`..` / 절대경로) | `cmdReadFiles` 가 `\`→`/` 정규화 후 emit 단계에서 차단 — `rm -f`/백업/`rmdir` 의 인자가 TARGET_DIR 밖을 가리키지 못함. |
 | 플랫폼 간 매니페스트 (`\` vs `/`) | `list-src` 는 항상 `/` 출력, `read-files` 는 `\` 를 `/` 로 정규화 — Windows 에서 기록된 매니페스트로도 OBSOLETE 가 잘못 계산되지 않음. |
 | clone 직후 첫 실행 | HELPER 를 원본 `src/.harness/scripts/` 에서 읽음 — 루트 `.harness/` 가 없어도 시작. |
@@ -162,15 +182,32 @@ S1 self-sync / S2 첫 외부 배포 / S3 보존 대상이 있는 재배포 / S4 
   - `.claude/sessions/` 제외는 전송 루트에서만 적용된다 (중첩 `.claude` 디렉토리는 해당 없음).
   - 대상에 원본과 파일↔디렉토리 타입이 다른 항목이 있거나 디렉토리 symlink 가 있으면 cp 는 실패하거나 링크 대상에 병합한다 (rsync 는 교체).
   - dry-run 출력은 변경분이 아니라 복사될 전체 파일 목록이다.
+- **링크로 폴더를 공유하는 대상은 지원하지 않음**. 링크로 연결된 `.claude` 를 쓰는 worktree 도 배포가 중단된다.
+- **링크 검사가 막지 못하는 경우**:
+  - 마지막 검사 뒤에 다른 프로세스가 폴더를 링크로 바꾸는 경쟁.
+  - `.harness-backups` 가 링크이면 링크가 가리키는 곳에 백업을 만든다. 백업 폴더 이름은 초 단위 시각이라 예측할 수 있어, 같은 이름의 링크가 `.harness-backups/` 안에 미리 있으면 백업이 바깥 파일을 덮어쓸 수 있다. 출처를 믿을 수 없는 대상은 배포하거나 해제하기 전에 `.harness-backups` 를 확인한다.
+  - `.gitignore` 가 링크이고 하네스 블록이 없으면 배포가 링크를 따라 블록을 덧붙인다.
+- **배포 해제의 헬퍼는 루트 사본**. 배포 해제는 git 이 추적하지 않는 루트 `.harness/scripts/deploy-manifest.js` 를 쓴다. `src/` 의 헬퍼를 바꾼 커밋을 받은 뒤에는 인자 없이 `bash scripts/deploy-harness.sh` 를 실행해야 배포 해제에도 적용된다.
 - **external 대상 경로 형식**: Windows Git Bash 에서 대상 경로는 `/c/...` 형식으로 넘긴다 (`make_absolute_path` 는 `C:/...` 를 상대 경로로 취급한다).
-- **테스트 커버리지**: 헬퍼는 `node:test` 36 단위 테스트(복사 제외 규칙·`--dirty` 포함, list-src/read-files/write 정상·엣지 + `/` 구분자 + 레거시 `\` 정규화·`..\` 차단 + 심볼릭 링크 회귀 + path traversal 가드 + non-string entry skip). 심볼릭 링크 회귀 테스트는 Windows 에서 symlink 생성이 EPERM(개발자 모드 꺼짐)이면 skip 한다. deploy-harness.sh 는 `scripts/verify-deploy-parity.sh` 의 S1~S5 시나리오로 검증한다.
+- **테스트 커버리지**: 헬퍼는 `node:test` 43 단위 테스트(임시 파일 링크 회귀, 복사 제외 규칙·`--dirty` 포함, list-src/read-files/write 정상·엣지 + `/` 구분자 + 레거시 `\` 정규화·`..\` 차단 + 심볼릭 링크 회귀 + path traversal 가드 + non-string entry skip). 심볼릭 링크 회귀 테스트는 Windows 에서 symlink 생성이 EPERM(개발자 모드 꺼짐)이면 skip 한다. deploy-harness.sh 는 `scripts/verify-deploy-parity.sh` 의 S1~S5 시나리오로 검증한다. 상위 폴더 링크 검사와 `CDPATH` 는 `scripts/deploy-harness-runtime.test.sh` 와 `scripts/undeploy-harness.test.sh` 가 검증한다.
 
 ## 관련 파일
 
 - `scripts/deploy-harness.sh` — deploy 진입점, 복사 도구 선택, OBSOLETE 계산·삭제·매니페스트 작성 흐름.
+- `scripts/undeploy-harness.sh` — 매니페스트로 하네스 파일을 지우는 배포 해제.
 - [`harness-uv-runtime.md`](harness-uv-runtime.md) — 배포가 설치하는 하네스 Python 환경과 소유권 규칙.
 - `scripts/verify-deploy-parity.sh` — 복사 경로별 S1~S5 검증과 rsync·cp 결과 비교.
 - `src/.harness/scripts/deploy-manifest.js` — JSON I/O + 파일 열거 헬퍼.
 - `src/.harness/scripts/deploy-manifest.test.js` — 헬퍼 단위 테스트.
 - [`src-layout.md`](src-layout.md) — `src/` 레이아웃과 deploy-harness.sh 모드 요약.
 - [`../cross-platform-support.md`](../cross-platform-support.md) — 플랫폼별 지원 범위와 검증 방법.
+
+## Decisions
+
+| Decision | Rationale |
+|---|---|
+| 링크를 만났을 때: 전체 중단 | 일부만 남기면 배포 해제는 매니페스트가 지워져 남은 파일을 다시 해제할 수 없고, 배포는 버전이 섞인다 |
+| 대상 안을 가리키는 링크: 똑같이 중단 | 규칙이 하나로 단순하고 `.harness` 의 소유권 검사와 같다 |
+| 검사 위치: 각 셸 스크립트 안 | 배포 해제는 루트의 `deploy-manifest.js` 사본을 쓴다. 검사를 헬퍼의 하위 명령으로 두면 사본이 옛 버전일 때 실패한다 |
+| `CDPATH` 방어: 첫머리에서 `unset CDPATH` | 한 줄이 그 스크립트의 모든 `cd` 와 자식 프로세스를 보호한다. git 의 `git-sh-setup` 도 같은 방법을 쓴다 |
+| 링크로 연결된 worktree 에 배포: 중단 | 배포된 프로젝트의 worktree 는 `.claude` 가 본 저장소를 가리키는 링크일 수 있어, 배포하면 본 저장소의 파일을 지울 수 있다 |

@@ -10,6 +10,8 @@
 # FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
+# CDPATH 가 있으면 상대 경로의 cd 가 다른 폴더로 가고 경로를 출력한다.
+unset CDPATH
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/harness-runtime-fixture.sh"
 fx_init
 

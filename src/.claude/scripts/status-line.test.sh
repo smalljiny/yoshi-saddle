@@ -9,9 +9,12 @@
 #   (b) jq 없음 + 정상 python3  → PyModel | 📌<topic>
 #   (c) jq 없음 + 실패 python3 + 정상 python → PyModel | 📌<topic>
 #   (d) Python 없음            → grep 경로로 TestModel | 📌<topic>
+#   (e) CDPATH 에 같은 이름의 폴더가 있고 상대 경로로 실행 → 자기 프로젝트의 토픽
 # 모든 케이스에서 stderr 가 비어 있어야 한다. FAIL 이 있으면 exit 1.
 
 set -uo pipefail
+# CDPATH 가 있으면 상대 경로의 cd 가 다른 폴더로 가고 경로를 출력한다.
+unset CDPATH
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET="$SCRIPT_DIR/status-line.sh"
@@ -97,6 +100,19 @@ run_case c "$bin_c" "^PyModel \| 📌${topic_re}$"
 # (d) Python 없음 → grep/sed 경로
 bin_d="$(new_bin d)" || exit 2
 run_case d "$bin_d" "^TestModel \| 📌${topic_re}$"
+
+# (e) CDPATH 와 상대 경로. 임시 프로젝트와 미끼 폴더의 dev-context.js 는 서로 다른 토픽을 출력한다
+for root in own decoy; do
+  mkdir -p "$WORK/$root/.claude/scripts" "$WORK/$root/.harness/scripts"
+  cp "$TARGET" "$WORK/$root/.claude/scripts/"
+  printf 'console.log("%s-topic")\n' "$root" > "$WORK/$root/.harness/scripts/dev-context.js"
+done
+cd "$WORK/own" || exit 2
+export CDPATH="$WORK/decoy"
+TARGET=.claude/scripts/status-line.sh
+run_case e "$bin_d" '^TestModel \| 📌own-topic$'
+unset CDPATH
+cd "$SCRIPT_DIR" || exit 2
 
 if [ "$FAILS" -gt 0 ]; then
   printf '%d case(s) failed\n' "$FAILS"

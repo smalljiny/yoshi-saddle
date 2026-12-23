@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 
 set -euo pipefail
+# CDPATH 가 있으면 상대 경로의 cd 가 다른 폴더로 가고 경로를 출력한다.
+unset CDPATH
 
 usage() {
   cat <<'EOF'
@@ -135,6 +137,38 @@ load_plan() {
   fi
 }
 
+# 하네스 파일의 상위 폴더가 링크이면 링크를 거쳐 대상 밖의 파일을 지우므로 모두 알리고 중단한다.
+# 파일마다 대상 쪽부터 첫 링크까지만 본다. 파일 자체가 링크인 것은 링크만 지워지므로 막지 않는다.
+# 같은 함수가 deploy-harness.sh 에도 있다 (메시지만 다르다). 고칠 때 함께 고친다.
+refuse_linked_parents() { # <목록 파일...>
+  local nl=$'\n' list rel rest part prefix id links=''
+  local seen="$nl" ids="$nl"
+  for list in "$@"; do
+    while IFS= read -r rel || [ -n "$rel" ]; do
+      rest="$rel"; prefix=''
+      while [ "$rest" != "${rest#*/}" ]; do
+        part="${rest%%/*}"; rest="${rest#*/}"
+        case "$part" in ''|.) continue ;; esac
+        prefix="${prefix:+$prefix/}$part"
+        [ -L "$TARGET_DIR/$prefix" ] || continue
+        case "$seen" in *"$nl$prefix$nl"*) break ;; esac
+        seen="$seen$prefix$nl"
+        # 대소문자를 구분하지 않는 볼륨에서는 표기가 달라도 같은 링크일 수 있다.
+        # 식별자를 읽지 못하면 다른 링크로 보고 그대로 알린다.
+        id="$(stat -c %d:%i "$TARGET_DIR/$prefix" 2>/dev/null || stat -f %d:%i "$TARGET_DIR/$prefix" 2>/dev/null)" || id=''
+        if [ -n "$id" ]; then
+          case "$ids" in *"$nl$id$nl"*) break ;; esac
+          ids="$ids$id$nl"
+        fi
+        links="$links  $TARGET_DIR/$prefix$nl"
+        break
+      done
+    done < "$list"
+  done
+  [ -z "$links" ] || die "다음 폴더가 링크입니다. 아무것도 바꾸지 않았습니다:
+${links}링크를 치우고 다시 실행하세요."
+}
+
 # setup.sh 와 같은 폴더 잠금을 얻는다. 이 셸이 끝날 때까지 유지한다.
 acquire_lock() {
   local code=0 runtime="$TARGET_DIR/$RUNTIME_REL"
@@ -228,6 +262,7 @@ COMBINED_LIST="$(mktemp)"
 trap 'rm -f "$FILES_LIST" "$COMBINED_LIST"' EXIT
 
 load_plan
+refuse_linked_parents "$FILES_LIST"
 
 # 첫 설치가 진행 중일 수 있으므로 .venv 가 없어도 잠근다. 잠그기 전에 읽은 내용은 잠금이 필요한지만
 # 정하고, 지울 대상은 잠근 뒤 다시 읽은 내용으로 정한다.
@@ -236,6 +271,7 @@ if [ "$DRY_RUN" -eq 0 ] && [ "$VENV_OWNED" -eq 1 ] && [ -d "$TARGET_DIR/$RUNTIME
   refuse_unsafe_paths
   require_manifest
   load_plan
+  refuse_linked_parents "$FILES_LIST"
 fi
 
 # dry-run 빈 디렉토리 예측용: FILES_LIST + 매니페스트 경로 합집합

@@ -49,7 +49,7 @@ Claude Code가 상태바를 업데이트할 때 스크립트를 실행하며 JSO
 
 ### 현재 토픽
 
-`node $PROJECT_ROOT/.harness/scripts/dev-context.js read --field=current_topic`으로 읽는다. 스크립트 위치(`BASH_SOURCE[0]`)에서 프로젝트 루트를 자동 산출하므로 cwd 독립적이다. 토픽이 없으면 `(no topic)` 표시.
+`node $PROJECT_ROOT/.harness/scripts/dev-context.js read --field=current_topic`으로 읽는다. 스크립트 위치(`BASH_SOURCE[0]`)에서 프로젝트 루트를 자동 산출하므로 cwd 독립적이다. 첫 `cd` 전에 `unset CDPATH`를 실행해 사용자의 `CDPATH`에도 영향을 받지 않는다. 토픽이 없으면 `(no topic)` 표시.
 
 ### 컨텍스트 사용량 바
 

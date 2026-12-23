@@ -89,9 +89,9 @@ uv 관리 Python 3.13이 없으면 처음 설치할 때 내려받는다. 프로�
 | 링크 | 환경 실패 | 링크를 두고 실패 | 복사하고 설치 실패를 경고 | 링크를 남기고 나머지를 해제 |
 | 하네스의 것이 아님 | 없음 | 없음 | 아무것도 바꾸지 않고 중단 | 남기고 나머지를 해제 |
 
-- **배포**: 파일을 바꾸기 전에 `.harness`와 `.harness/runtime`이 링크가 아니고 접근할 수 있는지, `setup.sh`가 폴더가 아닌지, `.venv`가 하네스의 것인지 확인하고, 매니페스트를 기록한 뒤 `setup.sh`를 실행한다. 설치 실패는 배포의 종료 코드를 바꾸지 않고 `[deploy-harness] warning: runtime setup failed: <원인>; to repair it, run: <복구 명령>` 한 줄로 알린다.
+- **배포**: 파일을 바꾸기 전에 `.harness`와 `.harness/runtime`이 링크가 아니고 접근할 수 있는지, `setup.sh`가 폴더가 아닌지, `.venv`가 하네스의 것인지 확인한다. 이어서 하네스 파일의 다른 상위 폴더도 링크이면 중단한다([`deploy-manifest.md`](deploy-manifest.md)의 "상위 폴더 링크 검사"). 매니페스트를 기록한 뒤 `setup.sh`를 실행한다. 설치 실패는 배포의 종료 코드를 바꾸지 않고 `[deploy-harness] warning: runtime setup failed: <원인>; to repair it, run: <복구 명령>` 한 줄로 알린다.
 - **신뢰할 수 없는 대상**: 대상에 이미 `setup.sh`와 `.venv`가 있으면 설치가 준비 상태를 확인하려고 그 `.venv/bin/python`을 실행한다. 출처를 믿을 수 없는 저장소에는 `.harness/runtime/.venv`를 지우고 배포한다.
-- **배포 해제**: `setup.sh`와 같은 잠금을 얻고 `.venv`를 가장 먼저 지운다. 지우지 못하면 매니페스트를 남기고 멈추므로 같은 명령으로 이어 간다. `.harness`나 `.harness/runtime`이 링크이거나, `.harness/runtime`에 접근할 수 없거나, `setup.sh`가 파일이 아니라 폴더이거나, 매니페스트의 파일 목록이 비었거나 읽을 수 없으면 아무것도 지우지 않는다. 배포가 끊겨 매니페스트에 없는 `setup.sh`가 남아 있으면 함께 지운다. `.venv`만 링크이면 표대로 링크를 남기고 진행한다.
+- **배포 해제**: `setup.sh`와 같은 잠금을 얻고 `.venv`를 가장 먼저 지운다. 지우지 못하면 매니페스트를 남기고 멈추므로 같은 명령으로 이어 간다. `.harness`나 `.harness/runtime`이 링크이거나, `.harness/runtime`에 접근할 수 없거나, `setup.sh`가 파일이 아니라 폴더이거나, 매니페스트의 파일 목록이 비었거나 읽을 수 없으면 아무것도 지우지 않는다. 하네스 파일의 다른 상위 폴더가 링크일 때도 같다. 이 검사들은 잠금을 얻은 뒤 다시 한다. 배포가 끊겨 매니페스트에 없는 `setup.sh`가 남아 있으면 함께 지운다. `.venv`만 링크이면 표대로 링크를 남기고 진행한다.
 - **worktree**: [`../worktree-provisioning.md`](../worktree-provisioning.md)의 1b·3·7단계.
 
 ### 복구
