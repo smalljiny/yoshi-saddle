@@ -1,5 +1,5 @@
 ---
-version: 20
+version: 21
 name: flow-spec
 description: Write a spec for a new topic. Registers the topic in dev-context.json, writes a spec draft using the brainstorming skill, runs the review loop with the engine selected by config.review.engine, and confirms the spec before planning.
 origin: harness
@@ -443,7 +443,7 @@ Go to Step 6.5.
 
 ### 6.5. Commit the confirmed spec
 
-Commit `spec.md` and `spec-decisions.md` to the base branch and push them. This step runs after the `spec:confirmed` transition and on every re-entry at `spec:confirmed`; `topic-docs.js` detects "confirmed but not committed" and "committed but not pushed" and resumes from the step left undone.
+Commit `spec.md` and `spec-decisions.md` to the base branch and push them. This step runs after the `spec:confirmed` transition and on every re-entry at `spec:confirmed`; `topic-docs.js` detects "confirmed but not committed" and "committed but not pushed" and resumes from the step left undone. Before it commits, the script fetches the remote base branch and compares it: when only the remote is ahead and this topic's folder is the same there, it fast-forwards the local base branch first; when the two cannot be lined up, it stops before making a commit.
 
 1. Run `node .harness/scripts/lang.js resolve --kind=commit` (use `en` when it exits non-zero or prints anything other than `ko` or `en`). Write the commit message from the English template `docs: confirm <topic> spec` in that language, keeping the `docs:` type and the topic name.
 2. Pass the message on stdin with a quoted HEREDOC. Choose a delimiter that equals no line of the message (`COMMIT_MSG`, else `COMMIT_MSG_1`, …). In the command you run, the message lines and the closing delimiter line start at column 0, without the indentation of the block below:
@@ -456,13 +456,15 @@ Commit `spec.md` and `spec-decisions.md` to the base branch and push them. This 
 
 3. Parse the one-line JSON stdout and apply the matching row:
 
+   Before the output of the matching row, whatever the exit code and the `ok` value: when the JSON has `fastForwarded` of 1 or more, output {{msg:common:TOPIC_DOC_FAST_FORWARDED}} first. This includes a `push-rejected` result. On a non-zero exit, output it before {{msg:common:COMMAND_FAILED}}, then stop. When `fastForwarded` is 0 or absent, do not output it.
+
    | Result | Action |
    |---|---|
    | exit 0 and `"ok":true` | Output {{msg:SPEC_CONFIRMED}}, then {{msg:NEXT_PLAN}}, and stop. Do not ask about splitting and do not run **Retire the parent** |
-   | exit 0 and `"ok":false` | Output {{msg:SPEC_COMMIT_FAILED}}, then one {{msg:common:TOPIC_DOC_COMMIT_PROBLEM}} line per item in `problems`. When a problem code is `branch-mismatch`, also output {{msg:SPEC_COMMIT_BRANCH_MISMATCH}}; when a problem code is `push-rejected`, also output {{msg:SPEC_COMMIT_PUSH_REJECTED}}. Stop |
+   | exit 0 and `"ok":false` | Output {{msg:SPEC_COMMIT_FAILED}}, then one {{msg:common:TOPIC_DOC_COMMIT_PROBLEM}} line per item in `problems`. When a problem code is `branch-mismatch`, also output {{msg:SPEC_COMMIT_BRANCH_MISMATCH}}; when a problem code is `push-rejected` or `base-diverged`, also output {{msg:SPEC_COMMIT_PUSH_REJECTED}}; when a problem code is `fetch-failed`, also output {{msg:common:TOPIC_DOC_FETCH_FAILED}}; when a problem code is `fast-forward-failed`, also output {{msg:common:TOPIC_DOC_FAST_FORWARD_FAILED}}; when one or more problem codes are `remote-topic-changed`, output every problem line and then {{msg:common:TOPIC_DOC_REMOTE_TOPIC_CHANGED}} once. Stop |
    | non-zero exit or stdout that is not one JSON line | Output {{msg:common:COMMAND_FAILED}} (`{command}` is the command line, `{error}` is the JSON `error` or stderr). Stop |
 
-   Placeholders: `{topic}` is the topic name. `{timestamp}` is the 12-digit timestamp in the file name of the `report` Step 5 used; on re-entry (no Step 5 in this run) it is the timestamp in the file name of the topic's `specReview` value (`node .harness/scripts/dev-context.js read --topic=<topic> --field=specReview`), or `-` when that value is empty or has no 12-digit timestamp. `{sha}` is `committed`, or {{msg:common:TOPIC_DOC_COMMIT_NONE}} when `committed` is `null`. `{push_state}` is {{msg:common:TOPIC_DOC_PUSH_DONE}} when `pushed` is `true`, otherwise {{msg:common:TOPIC_DOC_PUSH_UP_TO_DATE}}. `{code}` and `{detail}` are the fields of one problem. `{base_branch}` is the output of `node .harness/scripts/dev-context.js resolve-base --topic=<topic>` (the `branch-mismatch` detail has the form `<current branch> != <base branch>`).
+   Placeholders: `{topic}` is the topic name. `{timestamp}` is the 12-digit timestamp in the file name of the `report` Step 5 used; on re-entry (no Step 5 in this run) it is the timestamp in the file name of the topic's `specReview` value (`node .harness/scripts/dev-context.js read --topic=<topic> --field=specReview`), or `-` when that value is empty or has no 12-digit timestamp. `{sha}` is `committed`, or {{msg:common:TOPIC_DOC_COMMIT_NONE}} when `committed` is `null`. `{push_state}` is {{msg:common:TOPIC_DOC_PUSH_DONE}} when `pushed` is `true`, otherwise {{msg:common:TOPIC_DOC_PUSH_UP_TO_DATE}}. `{code}` and `{detail}` are the fields of one problem. `{base_branch}` is the output of `node .harness/scripts/dev-context.js resolve-base --topic=<topic>` (the `branch-mismatch` detail has the form `<current branch> != <base branch>`). `{count}` is `fastForwarded`. `{rerun_command}` is `/flow-spec <topic>`.
 
    On every stop in this step, do not undo the `spec:confirmed` transition, do not rebase, merge, or pull, and do not retry the push. The user fixes the cause and runs `/flow-spec` again; the Step 1 re-entry table runs Step 6.5 again.
 
@@ -557,15 +559,17 @@ Callers: case (3) of the Step 1 `spec:confirmed` row (the parent's `spec.md` is 
    COMMIT_MSG
    ```
 
-2. Parse the one-line JSON stdout and apply the matching row:
+2. Parse the one-line JSON stdout and apply the matching row. The script lines the base branch up with the remote before the commit, as in Step 6.5.
+
+   Before the output of the matching row, whatever the exit code and the `ok` value: when the JSON has `fastForwarded` of 1 or more, output {{msg:common:TOPIC_DOC_FAST_FORWARDED}} first. This includes a success whose only problem codes are `untracked-left`, and a `push-rejected` result. On a non-zero exit, output it before {{msg:common:COMMAND_FAILED}}, then stop. When `fastForwarded` is 0 or absent, do not output it.
 
    | Result | Action |
    |---|---|
    | exit 0, and `"ok":true` or every problem code is `untracked-left` (the commit and push finished; the code only reports files git does not track) | Output {{msg:SPLIT_PARENT_RETIRED}}, then {{msg:SPLIT_PARENT_UNTRACKED_LEFT}} once per `untracked-left` problem. Run `node .harness/scripts/dev-context.js remove-topic --topic=<topic>`; when it exits non-zero, output {{msg:common:COMMAND_FAILED}} and stop. Then stop: each sub-topic continues on its own |
-   | exit 0 and `"ok":false` with any other problem code | Output {{msg:SPLIT_RETIRE_FAILED}}, then one {{msg:common:TOPIC_DOC_COMMIT_PROBLEM}} line per problem other than `untracked-left`, then {{msg:SPEC_COMMIT_BRANCH_MISMATCH}} when a code is `branch-mismatch` and {{msg:SPEC_COMMIT_PUSH_REJECTED}} when a code is `push-rejected`. Stop without removing the topic and without rebasing; the parent stays `spec:confirmed`, so the next `/flow-spec <topic>` resumes here through the Step 1 re-entry row |
+   | exit 0 and `"ok":false` with any other problem code | Output {{msg:SPLIT_RETIRE_FAILED}}, then one {{msg:common:TOPIC_DOC_COMMIT_PROBLEM}} line per problem other than `untracked-left`, then {{msg:SPEC_COMMIT_BRANCH_MISMATCH}} when a code is `branch-mismatch` and {{msg:SPEC_COMMIT_PUSH_REJECTED}} when a code is `push-rejected` or `base-diverged`, {{msg:common:TOPIC_DOC_FETCH_FAILED}} when a code is `fetch-failed`, {{msg:common:TOPIC_DOC_FAST_FORWARD_FAILED}} when a code is `fast-forward-failed`, and {{msg:common:TOPIC_DOC_REMOTE_TOPIC_CHANGED}} once after all problem lines when one or more codes are `remote-topic-changed`. Stop without removing the topic and without rebasing; the parent stays `spec:confirmed`, so the next `/flow-spec <topic>` resumes here through the Step 1 re-entry row |
    | non-zero exit or stdout that is not one JSON line | Output {{msg:common:COMMAND_FAILED}} and stop |
 
-   Placeholders: `{topic}` is the parent topic. `{sha}` is `committed`, or {{msg:common:TOPIC_DOC_COMMIT_NONE}} when `committed` is `null`. `{path}` is the `detail` of one `untracked-left` problem. `{code}`, `{detail}`, `{base_branch}`, `{command}`, and `{error}` follow the Step 6.5 rules.
+   Placeholders: `{topic}` is the parent topic. `{sha}` is `committed`, or {{msg:common:TOPIC_DOC_COMMIT_NONE}} when `committed` is `null`. `{path}` is the `detail` of one `untracked-left` problem. `{code}`, `{detail}`, `{base_branch}`, `{command}`, and `{error}` follow the Step 6.5 rules. `{count}` is `fastForwarded`. `{rerun_command}` is `/flow-spec <topic>` with the parent topic.
 
    When the caller is Split resume, a stop in this table also leaves the parent's `splitTopics`, so the next `/flow-spec <topic>` comes back through the Step 1 split row (which is judged before the `spec:confirmed` row) and reaches this procedure again from Split resume stage 3.
 
@@ -575,7 +579,7 @@ Callers: case (3) of the Step 1 `spec:confirmed` row (the parent's `spec.md` is 
 - **Every registered topic has one re-entry row** — the Step 1 table is read top-down and its first matching row is used; states outside the spec phase point to that phase's command and stop
 - **Save through `.tmp`, old record first** — Step 3 writes `spec.md` and `spec-decisions.md` to `.tmp` names and moves them, and deletes the previous `spec-decisions.md` before the new `spec.md` is published; Step 1 deletes leftover `.tmp` files and restores only a missing header for a registered `spec:drafting` topic
 - **Tracked spec, local reports** — `spec.md` and `spec-decisions.md` live in `docs/topics/<topic>/` (git-tracked) from the first draft; review reports live in `localDir` (`docs/_local/topics/<topic>/`, git-ignored). No folder is moved between phases
-- **Commit on confirmation only** — the draft and review rounds are not committed; Step 6.5 commits the two documents to the base branch and pushes them after `spec:confirmed`. A failed commit or push stops without undoing the transition and without rebasing; a rerun resumes from the step left undone
+- **Commit on confirmation only** — the draft and review rounds are not committed; Step 6.5 commits the two documents to the base branch and pushes them after `spec:confirmed`. A failed commit or push stops without undoing the transition and without rebasing; a rerun resumes from the step left undone. The script lines the base branch up with the remote before the commit (fast-forward only) and stops before committing when it cannot; the skill itself never rebases, merges, or pulls
 - **Brainstorming owns content, /flow-spec owns persistence** — the brainstorming skill presents the spec inline and announces completion; `/flow-spec` is responsible for saving to file and registering the topic.
 - **Review loop runs until READY** — do not confirm the spec on a NOT READY result
 - **One report per round** — the re-entry table and Step 5 use the single report returned by `node .harness/scripts/review-guard.js select --topic=<topic> --kind=spec`; the Step 4 auto-review loop uses the `report` that the adapter's Run Review returns (the same file `select` picks); Step 6 and `references/review-reflection.md` use the report the calling step passed. No step picks the newest `spec-review-*.md` on its own

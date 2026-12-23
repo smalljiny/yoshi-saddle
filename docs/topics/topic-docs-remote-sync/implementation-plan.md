@@ -25,21 +25,21 @@
 
 ## Story List
 
-### [ ] Story 1: 커밋 전에 원격 기준 브랜치와 맞추기
+### [x] Story 1: 커밋 전에 원격 기준 브랜치와 맞추기
 - **Type**: infra
 - **Goal**: `commit`과 `retire`가 스펙 3.1의 순서와 표대로 커밋 전에 fast-forward하거나 멈추고, 결과 JSON에 `fastForwarded`를 넣는다. 시험(T1.1–T1.4)을 먼저 쓰고 실패를 확인한 뒤 구현(T1.5–T1.6)한다.
 - **Tasks**:
-  - [ ] T1.1 — 다른 클론에서 파일을 삭제해 push하는 시험 도구를 추가한다
+  - [x] T1.1 — 다른 클론에서 파일을 삭제해 push하는 시험 도구를 추가한다
     - 파일: `src/.harness/scripts/topic-docs-fixture.js`
     - `pushFromOtherClone(fx, relPath)`은 파일 추가와 수정을 이미 만들 수 있다. 삭제도 만들 수 있게 선택 인자를 더하고, 기존 호출의 동작은 그대로 둔다. 지금은 늘 같은 폴더에 클론해 한 시험에서 두 번 부르면 실패하므로, 여러 번 부를 수 있게 한다(x8이 원격 커밋 2개를 만든다).
-  - [ ] T1.2 — 기존 시험을 새 동작에 맞게 고친다
+  - [x] T1.2 — 기존 시험을 새 동작에 맞게 고친다
     - k1: `check` 출력에 `fastForwarded`가 없다는 단언을 더한다.
     - c5, c8, c10, c13, x4: 조기 반환 결과에 `fastForwarded: 0` 단언을 더한다.
     - 파일: `src/.harness/scripts/topic-docs.test.js`
     - c3, c4: 결과 전체를 비교하는 단언에 `fastForwarded: 0`을 더한다. c4의 "앞선 문서 커밋을 재실행으로 push" 흐름은 유지한다.
     - c6: `rejectPushes(fx, true)`로 `push-rejected`를 만들고 커밋이 남는지 확인한다. 거절을 풀고 `pushFromOtherClone`으로 원격을 바꾼 뒤 재실행하면 `base-diverged`이고 HEAD는 남은 커밋 그대로인지 확인한다.
     - c7은 바꾸지 않는다.
-  - [ ] T1.3 — commit의 원격 동기화 시험 c18–c28을 추가한다
+  - [x] T1.3 — commit의 원격 동기화 시험 c18–c28을 추가한다
     - "상태 그대로"는 실행 전후의 HEAD, 인덱스(`git ls-files --stage`), 작업 트리(`git status --porcelain --untracked-files=all`과 관련 파일의 내용)가 모두 같다는 뜻이다. 이를 비교하는 시험 도우미를 만들어 c19–c25, x10, x11에서 함께 쓴다.
     - c18: 무관한 수정과 스테이징이 있는 hub에서 원격만 앞섬. `ok:true`, `pushed:true`, `fastForwarded:1`, `HEAD^`가 원격 커밋과 같고, `git diff`와 `git diff --cached` 출력이 실행 전과 같다.
     - c19: `merge.autostash=true`를 켜고 `README.md`를 양쪽에서 바꾼다. `fast-forward-failed`, `committed:null`, `detail`에 `README.md`가 있고 줄바꿈이 없으며, 상태와 `git stash list`가 그대로다.
@@ -53,14 +53,14 @@
     - c27: 원격이 앞서 있고 push가 거절됨(`rejectPushes`). `push-rejected`이고 `committed`에 SHA가 있으며 `fastForwarded:1`이다.
     - c28: 원격만 앞서 있고 hub의 pre-commit 훅이 실패함(c16의 훅 사용). 종료 코드 1이고 `ok:false`, `error`, `fastForwarded:1`을 출력한다. HEAD는 원격 커밋과 같고 새 커밋이 없으며, 문서 내용은 그대로다. 훅을 지우고 재실행하면 커밋과 push가 끝난다.
     - git 오류 문구는 로캘에 따라 달라지므로 문제 코드, 파일 이름, 저장소 상태로만 단언한다.
-  - [ ] T1.4 — retire의 원격 동기화 시험 x8–x13을 추가하고 새 시험의 실패를 확인한다
+  - [x] T1.4 — retire의 원격 동기화 시험 x8–x13을 추가하고 새 시험의 실패를 확인한다
     - x8: 무관한 수정과 스테이징이 있고 원격만 두 커밋 앞섬. `fastForwarded:2`이고 한 번에 삭제 커밋과 push가 끝난다. 새 커밋의 부모와 보존 항목은 c18처럼 확인한다.
     - x9: x5처럼 삭제만 스테이징된 상태에서 원격만 앞섬. fast-forward 뒤 삭제 커밋과 push가 끝난다.
     - x10: 원격의 추가·수정·삭제별 3개 시험. `remote-topic-changed`, 상태 그대로다.
     - x11: HEAD에 토픽 폴더가 없고 원격만 앞섬. 미추적 파일이 없으면 `ok:true`, 폴더에 미추적 파일이 있으면 `ok:false`에 `untracked-left`만 보고한다. 둘 다 `fastForwarded:0`이고, 미추적 파일의 내용까지 상태 그대로다.
     - x12: 폴더에 미추적 파일이 있고 원격만 앞섬. 삭제 커밋과 push가 끝나고 `ok:false`에 `untracked-left`만 보고하며 `fastForwarded:1`이다.
     - x13: c28과 같은 조건의 `retire`. 종료 코드 1이고 `ok:false`, `error`, `fastForwarded:1`을 출력하며, HEAD는 원격 커밋과 같다. 훅을 지우고 재실행하면 삭제 커밋과 push가 끝난다.
-  - [ ] T1.5 — publish()에서 변경 감지와 커밋을 분리하고 원격 비교를 커밋 앞에 넣는다
+  - [x] T1.5 — publish()에서 변경 감지와 커밋을 분리하고 원격 비교를 커밋 앞에 넣는다
     - 파일: `src/.harness/scripts/topic-docs.js`
     - `publish()`는 `stage()` 하나 대신 변경 감지 함수와 커밋 함수를 받는다. `commit`의 변경 감지는 `hasChanges(root, paths)`, `retire`는 HEAD 트리에 토픽 폴더의 파일이 있는지다.
     - 순서: 기준 브랜치 확인 → 변경 감지와 메시지 읽기 → fetch → 스펙 3.1 표 → fast-forward → 변경 재확인과 커밋 → `unrelated-local-commits` 검사와 push. fetch는 한 번만 한다.
@@ -72,29 +72,30 @@
     - `base-diverged`의 `detail`은 `ahead <n>, behind <m>` 형식이다.
     - `commit`과 `retire`의 모든 종료 코드 0 결과에 `fastForwarded`를 넣고, 당기지 않았으면 0으로 한다. fast-forward한 뒤 커밋이나 다른 git 명령이 실패하면 지금처럼 종료 코드 1과 `{ok:false,error}`를 내되, 당긴 커밋 수를 `fastForwarded`로 함께 싣는다. 당기기 전에 난 오류의 출력은 바꾸지 않는다. `check`의 출력은 바꾸지 않는다.
     - 기존 문서 확인(`doc-missing`, `outside-topic-dir`)과 `retire`의 `uncommitted-changes` 확인은 지금처럼 `publish()` 앞에 둔다. `untracked-left` 확인은 그 뒤에 둔다.
-  - [ ] T1.6 — git 오류 전체를 한 줄로 만드는 헬퍼를 추가한다
+  - [x] T1.6 — git 오류 전체를 한 줄로 만드는 헬퍼를 추가한다
     - 파일: `src/.harness/scripts/topic-docs-lib.js`
     - `failureText()`는 첫 줄만 써서 겹친 파일 이름이 빠진다. `fast-forward-failed`에만 새 헬퍼를 쓰고 `failureText()`는 그대로 둔다.
-  - [ ] T1.7 — 스크립트와 시험 파일의 머리 주석을 새 동작에 맞춘다
+  - [x] T1.7 — 스크립트와 시험 파일의 머리 주석을 새 동작에 맞춘다
     - `topic-docs.js` 9행의 push 거절 설명, `publish()` 위 주석, `topic-docs.test.js` 1행의 시험 번호 범위
 - **Completion Criteria**:
-  - [ ] T1.5 구현 전에 실행한 `node --test src/.harness/scripts/topic-docs.test.js`에서 c25를 뺀 새 시험(c18–c24, c26–c28, x8–x13)이 실패한 결과가 Story 보고에 있다
-  - [ ] 구현 뒤 `node --test src/.harness/scripts/topic-docs.test.js`가 종료 코드 0이고, 출력에 c1–c28, k1–k6, x1–x13이 모두 있으며 건너뛴 시험이 없다
-  - [ ] `LC_ALL=C node --test src/.harness/scripts/topic-docs.test.js`도 종료 코드 0이다
-  - [ ] `node --test src/.harness/scripts/topic-lifecycle.e2e.test.js`가 종료 코드 0이다(`check` 출력이 그대로임을 함께 확인한다)
-  - [ ] `grep -n -e '--ff-only' src/.harness/scripts/topic-docs.js`가 찾은 실행 코드 줄에 `--no-autostash`와 `--no-overwrite-ignore`가 함께 있다
-  - [ ] c19–c25, x10, x11이 HEAD·인덱스·작업 트리를 실행 전후로 비교하는 도우미를 쓴다
-  - [ ] `fastForwarded` 계약을 시험이 확인한다: 커밋 전에 끝난 결과는 0(c5·c8·c10·c13·x4에 단언 추가, c19–c24, x10, x11), fast-forward 뒤의 결과는 당긴 커밋 수(c18, c26, x8, x9), push가 거절돼도 그 수를 유지(c27), push에 성공하고 `untracked-left`를 보고해도 그 수를 유지(x12). fast-forward 뒤 커밋이 실패한 종료 코드 1 결과도 그 수를 싣는다(c28, x13). x8은 원격이 두 커밋 앞서게 하여 `fastForwarded:2`를 단언한다
-  - [ ] 선택 인자 없는 `pushFromOtherClone(fx)`의 추가 동작은 c18이, 같은 경로를 바꾸는 `pushFromOtherClone(fx, relPath)`의 수정 동작은 c19가 확인한다
-  - [ ] `failureText()`의 본문은 `git diff`에 나타나지 않고, 종료 코드 형식을 확인하는 c16이 그대로 통과한다. c22는 `fetch-failed`의 `detail`이 한 줄이고 `(exit code <n>)`으로 끝나는지 확인한다
-  - [ ] `topic-docs.js`에서 추적 ref를 읽는 곳은 fetch 직후의 `rev-parse` 한 곳뿐이고, `rev-list`, `diff-tree`, `merge` 호출은 모두 고정한 SHA를 받는다(코드 확인)
-  - [ ] `topic-docs.js`의 `fetch` 호출은 한 곳뿐이고 반복문이나 두 번 불리는 함수 안에 있지 않다. 따라서 `commit`과 `retire`는 한 실행에 한 번만 가져온다(코드 확인)
-  - [ ] fetch와 push는 모두 기존 `resolveRemote(root)`가 돌려준 원격을 쓰고, `origin`을 직접 적은 곳이 없다(코드 확인)
-  - [ ] 처음 변경 감지에서 변경이 없었으면 재확인 단계가 커밋 함수를 부르지 않는다(코드 확인)
-  - [ ] 새 git 오류 헬퍼는 `fast-forward-failed`에만 쓰인다. `check`의 출력에는 `fastForwarded`가 없다(k1에 단언 추가)
-  - [ ] T1.7의 머리 주석 세 곳이 새 처리 순서와 시험 번호 범위(c1–c28, k1–k6, x1–x13)에 맞는다
-  - [ ] c4의 재실행 push 흐름이 유지되고, c7의 시험 본문은 `git diff`에 나타나지 않는다
-  - [ ] `git status --porcelain -- src scripts`에 나온 파일이 `src/.harness/scripts/`의 `topic-docs.js`, `topic-docs-lib.js`, `topic-docs-fixture.js`, `topic-docs.test.js`뿐이다
+  - [x] T1.5 구현 전에 실행한 `node --test src/.harness/scripts/topic-docs.test.js`에서 c25를 뺀 새 시험(c18–c24, c26–c28, x8–x13)이 실패한 결과가 Story 보고에 있다
+  - [x] 구현 뒤 `node --test src/.harness/scripts/topic-docs.test.js`가 종료 코드 0이고, 출력에 c1–c28, k1–k6, x1–x13이 모두 있으며 건너뛴 시험이 없다
+  - [x] `LC_ALL=C node --test src/.harness/scripts/topic-docs.test.js`도 종료 코드 0이다
+  - [x] `node --test src/.harness/scripts/topic-lifecycle.e2e.test.js`가 종료 코드 0이다(`check` 출력이 그대로임을 함께 확인한다)
+  - [x] `grep -n -e '--ff-only' src/.harness/scripts/topic-docs.js`가 찾은 실행 코드 줄에 `--no-autostash`와 `--no-overwrite-ignore`가 함께 있다
+  - [x] c19–c25, x10, x11이 HEAD·인덱스·작업 트리를 실행 전후로 비교하는 도우미를 쓴다
+  - [x] `fastForwarded` 계약을 시험이 확인한다: 커밋 전에 끝난 결과는 0(c5·c8·c10·c13·x4에 단언 추가, c19–c24, x10, x11), fast-forward 뒤의 결과는 당긴 커밋 수(c18, c26, x8, x9), push가 거절돼도 그 수를 유지(c27), push에 성공하고 `untracked-left`를 보고해도 그 수를 유지(x12). fast-forward 뒤 커밋이 실패한 종료 코드 1 결과도 그 수를 싣는다(c28, x13). x8은 원격이 두 커밋 앞서게 하여 `fastForwarded:2`를 단언한다
+  - [x] 선택 인자 없는 `pushFromOtherClone(fx)`의 추가 동작은 c18이, 같은 경로를 바꾸는 `pushFromOtherClone(fx, relPath)`의 수정 동작은 c19가 확인한다
+  - [x] `failureText()`의 본문은 `git diff`에 나타나지 않고, 종료 코드 형식을 확인하는 c16이 그대로 통과한다. c22는 `fetch-failed`의 `detail`이 한 줄이고 `(exit code <n>)`으로 끝나는지 확인한다
+  - [x] `topic-docs.js`에서 추적 ref를 읽는 곳은 fetch 직후의 `rev-parse` 한 곳뿐이고, `rev-list`, `diff-tree`, `merge` 호출은 모두 고정한 SHA를 받는다(코드 확인)
+  - [x] `topic-docs.js`의 `fetch` 호출은 한 곳뿐이고 반복문이나 두 번 불리는 함수 안에 있지 않다. 따라서 `commit`과 `retire`는 한 실행에 한 번만 가져온다(코드 확인)
+  - [x] fetch와 push는 모두 기존 `resolveRemote(root)`가 돌려준 원격을 쓰고, `origin`을 직접 적은 곳이 없다(코드 확인)
+  - [x] 처음 변경 감지에서 변경이 없었으면 재확인 단계가 커밋 함수를 부르지 않는다(코드 확인)
+  - [x] 새 git 오류 헬퍼는 `fast-forward-failed`에만 쓰인다. `check`의 출력에는 `fastForwarded`가 없다(k1에 단언 추가)
+  - [x] T1.7의 머리 주석 세 곳이 새 처리 순서와 시험 번호 범위(c1–c28, k1–k6, x1–x13)에 맞는다
+  - [x] c4의 재실행 push 흐름이 유지되고, c7의 시험 본문은 `git diff`에 나타나지 않는다
+  - [x] `git status --porcelain -- src scripts`에 나온 파일이 `src/.harness/scripts/`의 `topic-docs.js`, `topic-docs-lib.js`, `topic-docs-fixture.js`, `topic-docs.test.js`뿐이다
+- **Done**: 290b721276a97aeedbe486a38e5d2d1197836025
 - **Commit**: `fix(script): 토픽 문서를 커밋하기 전에 원격 기준 브랜치와 맞춘다`
   ```
   원격이 앞서 있으면 커밋만 남고 push가 거절돼 이력을 손으로 정리해야 했다.

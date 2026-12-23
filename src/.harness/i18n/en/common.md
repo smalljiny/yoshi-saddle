@@ -34,3 +34,30 @@ pushed
 ```text
 already on the remote
 ```
+
+## TOPIC_DOC_FAST_FORWARDED
+
+```text
+Pulled {count} remote commit(s) and moved the local {base_branch} branch forward (fast-forward).
+```
+
+## TOPIC_DOC_FETCH_FAILED
+
+```text
+Could not fetch {base_branch} from the remote, so nothing was committed.
+Check the network, the remote URL and your access to it, and that {base_branch} exists on the remote, then run {rerun_command} again.
+```
+
+## TOPIC_DOC_FAST_FORWARD_FAILED
+
+```text
+Could not pull the remote commits into {base_branch}, so nothing was committed.
+Move or set aside the local changes listed above (for example, with git stash), then run {rerun_command} again. Committing them on {base_branch} makes the histories diverge, and the next run stops too.
+```
+
+## TOPIC_DOC_REMOTE_TOPIC_CHANGED
+
+```text
+The folder of topic {topic} changed on the remote {base_branch}, so nothing was committed.
+Review the remote changes, bring the remote commits into your local {base_branch} yourself (for example, with a pull) while reconciling the topic documents, then run {rerun_command} again. Editing the files alone does not clear this stop.
+```
