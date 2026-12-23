@@ -54,7 +54,11 @@ function writeAtomic(path, content) {
     writeFileSync(tmp, content, { encoding: 'utf8', flag: 'wx' })
     renameSync(tmp, path)
   } catch (error) {
-    rmSync(tmp, { force: true })
+    try {
+      rmSync(tmp, { force: true })
+    } catch {
+      // 정리 실패가 원래 오류를 가리지 않게 한다
+    }
     throw error
   }
 }
