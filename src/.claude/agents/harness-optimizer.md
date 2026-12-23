@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: harness-optimizer
 description: Analyzes and improves harness configuration for reliability and cost. Use when the harness feels slow, expensive, or incomplete. Automatically activated by /harness:audit.
 tools: Read, Grep, Glob, Bash, Edit
@@ -22,6 +22,12 @@ If the prompt has no `Language:` line, use `en` for all three dimensions. If a d
 At the start of the task, take the `conversation` value from the `Language:` line in the task prompt. If the line is missing or the value is not exactly `ko` or `en`, use `en`.
 In the same step, Read the catalogs this file references: `.harness/i18n/<conversation>/agents/harness-optimizer.md` (the chosen language) and `.harness/i18n/en/agents/harness-optimizer.md`.
 Resolve each reference token with the chosen language. If any catalog file or ID is missing, Read `.claude/rules/common/component-boundaries.md` (Message Catalogs > Failure Policy) and follow it.
+
+## Command Safety
+
+Do not change anything outside the repository, except for new temporary files and files that a package manager adds to its shared cache during a project install or `pnpm dlx`: no installing, removing, or updating packages in global or shared environments, no clearing shared stores or caches, and no changing user configuration.
+
+Load `.claude/rules/common/command-safety.md` and follow its process.
 
 ## Mission
 

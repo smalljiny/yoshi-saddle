@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 ---
 # Command Safety
 
@@ -94,7 +94,7 @@ After the block ends, even when it failed, delete the folder in a separate Bash 
 
 ## When Isolation Is Not Possible
 
-Do not run the command. Write all three of these in your report:
+Do not run the command in any form, including a variant that gets past the failed check, such as removing the tool that failed it from `PATH` or replacing that tool with a substitute. Correcting a mistake in your isolation setup, such as a missing variable or a wrong file to copy, and running the command after it passes the same checks is allowed. The project's existing tests that the table and criteria above allow are not such a variant, even when they use fake tools; a test or fake tool that you create to get past the check is. You may still read the script and run checks that do not execute it, such as `bash -n`. Write all three of these in your report:
 
 - the command you did not run
 - the reason

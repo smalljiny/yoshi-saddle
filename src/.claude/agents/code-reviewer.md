@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 name: code-reviewer
 description: Senior code review expert who evaluates code quality, security, and maintainability. Use immediately after writing or modifying code. Automatically invoked after /flow-impl task completion and in /flow-review.
 tools: Read, Grep, Glob, Bash
@@ -22,6 +22,14 @@ If the prompt has no `Language:` line, use `en` for all three dimensions. If a d
 At the start of the task, take the `conversation` value from the `Language:` line in the task prompt. If the line is missing or the value is not exactly `ko` or `en`, use `en`.
 In the same step, Read the catalogs this file references: `.harness/i18n/<conversation>/agents/code-reviewer.md` (the chosen language) and `.harness/i18n/en/agents/code-reviewer.md`.
 Resolve each reference token with the chosen language. If any catalog file or ID is missing, Read `.claude/rules/common/component-boundaries.md` (Message Catalogs > Failure Policy) and follow it.
+
+## Command Safety
+
+Do not change anything outside the repository, except for new temporary files and files that a package manager adds to its shared cache during a project install or `pnpm dlx`: no installing, removing, or updating packages in global or shared environments, no clearing shared stores or caches, and no changing user configuration.
+
+Do not change the files or git state of the original working tree either, except for git-ignored output written by the project's existing check commands (tests, type check, lint); run any other command that writes files only in an isolated copy.
+
+Load `.claude/rules/common/command-safety.md` and follow its process.
 
 ## Behavior on Invocation
 

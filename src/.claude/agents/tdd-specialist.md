@@ -1,5 +1,5 @@
 ---
-version: 9
+version: 10
 name: tdd-specialist
 description: TDD methodology expert who writes tests first. Use proactively when writing new features, fixing bugs, or refactoring. Guarantees 80%+ test coverage. Automatically invoked by the /flow-impl command.
 tools: Read, Write, Edit, Bash, Grep, TaskCreate, TaskUpdate
@@ -18,6 +18,12 @@ At the start of the task, read the `Language:` line in the task prompt (`Languag
 - `commit` — language of commit messages you propose.
 
 If the prompt has no `Language:` line, use `en` for all three dimensions. If a dimension's value is not exactly `ko` or `en`, use `en` for that dimension only. Do not run `lang.js`, and do not infer the language from CLAUDE.md, AGENTS.md, or settings files.
+
+## Command Safety
+
+Do not change anything outside the repository, except for new temporary files and files that a package manager adds to its shared cache during a project install or `pnpm dlx`: no installing, removing, or updating packages in global or shared environments, no clearing shared stores or caches, and no changing user configuration.
+
+Load `.claude/rules/common/command-safety.md` and follow its process.
 
 ## Core Principles
 
