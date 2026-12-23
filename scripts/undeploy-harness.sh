@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 
 set -euo pipefail
+# CDPATH 가 있으면 상대 경로의 cd 가 다른 폴더로 가고 경로를 출력한다.
+unset CDPATH
 
 usage() {
   cat <<'EOF'
@@ -137,6 +139,7 @@ load_plan() {
 
 # 하네스 파일의 상위 폴더가 링크이면 링크를 거쳐 대상 밖의 파일을 지우므로 모두 알리고 중단한다.
 # 파일마다 대상 쪽부터 첫 링크까지만 본다. 파일 자체가 링크인 것은 링크만 지워지므로 막지 않는다.
+# 같은 함수가 deploy-harness.sh 에도 있다 (메시지만 다르다). 고칠 때 함께 고친다.
 refuse_linked_parents() { # <목록 파일...>
   local nl=$'\n' list rel rest part prefix id links=''
   local seen="$nl" ids="$nl"

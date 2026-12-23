@@ -26,6 +26,8 @@
 # 종료 코드: FAIL 이 하나라도 있으면 1, 아니면 0.
 
 set -euo pipefail
+# CDPATH 가 있으면 상대 경로의 cd 가 다른 폴더로 가고 경로를 출력한다.
+unset CDPATH
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd -P)"

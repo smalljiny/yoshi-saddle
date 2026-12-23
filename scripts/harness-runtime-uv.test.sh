@@ -13,6 +13,8 @@
 # uv 가 없으면 uv 가 필요한 검사를 건너뛰고 SKIP 을 출력한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
+# CDPATH 가 있으면 상대 경로의 cd 가 다른 폴더로 가고 경로를 출력한다.
+unset CDPATH
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/harness-runtime-fixture.sh"
 fx_init
 # 호출자의 uv 설정이 남아 있으면 이 파일이 직접 부르는 uv 가 다른 프로젝트를 볼 수 있다

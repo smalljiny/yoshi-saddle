@@ -7,9 +7,12 @@
 #   (1) 상태 표의 배포 해제 열         (2) 링크와 매니페스트 없음    (3) .venv 삭제 실패와 재실행
 #   (4) 잠금: 필요한 경우와 다시 읽기  (5) 설치와 겹침               (6) 잠금 시간 초과, lockf 없음
 #   (7) dry-run                       (8) 하네스 파일의 상위 폴더인 링크
+#   (9) CDPATH 와 상대 경로
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
+# CDPATH 가 있으면 상대 경로의 cd 가 다른 폴더로 가고 경로를 출력한다.
+unset CDPATH
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/harness-runtime-fixture.sh"
 fx_init
 
@@ -408,5 +411,23 @@ t8() {
   check '(8) harness file is a link -> outside file kept' grep -qx outside "$OUT/a.md"
 }
 
-fx_parallel t1 t2 t3 t4 t5 t6 t7 t8
+# ---------- (9) CDPATH 와 상대 경로 ----------
+t9() {
+  local W="$WORK/cd9" decoy="$WORK/decoy9" root before
+  mkdir -p "$W/repo" "$decoy/repo/scripts"
+  cp -R "$REPO/scripts" "$REPO/.harness" "$W/repo/"
+  for root in "$W" "$decoy"; do
+    mkdir -p "$root/proj/.claude/rules"; echo a > "$root/proj/.claude/rules/a.md"
+    write_manifest "$root/proj" .claude/rules/a.md
+  done
+  before="$(fx_tree "$decoy")"
+  (cd "$W" && CDPATH="$decoy" /bin/bash repo/scripts/undeploy-harness.sh --apply --skip-gitignore proj > "$WORK/u9.out" 2>&1; echo $? > "$WORK/u9.rc")
+  check '(9) CDPATH -> exit 0' ok u9
+  check '(9) CDPATH -> target in the current folder' says u9 "target: $W/proj"
+  check '(9) CDPATH -> harness files removed' gone "$W/proj/.claude"
+  check '(9) CDPATH -> manifest removed' gone "$W/proj/.harness"
+  check '(9) CDPATH -> CDPATH folder unchanged' test "$before" = "$(fx_tree "$decoy")"
+}
+
+fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9
 fx_finish

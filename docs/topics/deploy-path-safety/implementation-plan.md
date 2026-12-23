@@ -104,49 +104,50 @@ done
   잠금을 기다리는 동안 링크로 바뀐 폴더도 찾도록 목록을 다시 읽은 뒤 한 번 더 검사한다.
   ```
 
-### [ ] Story 2: 배포의 상위 폴더 링크 검사
+### [x] Story 2: 배포의 상위 폴더 링크 검사
 - **Type**: infra
 - **Goal**: 외부 배포와 자기 동기화가 이전 매니페스트와 이번 설치 목록의 상위 폴더 링크를 모두 알리고, 대상을 바꾸기 전에 종료 코드 1로 끝나게 한다.
 - **Tasks**:
-  - [ ] T2.1 — Add failing linked-parent tests to deploy-harness-runtime.test.sh
+  - [x] T2.1 — Add failing linked-parent tests to deploy-harness-runtime.test.sh
     - 새 절을 만들고 `fx_parallel` 목록과 파일 머리말의 제목·절 설명에 넣는다. 기존 `external`, `deploy`, `NORSYNC`, `tree`, `copy_repo`를 쓴다.
     - 외부 배포의 링크 모양 네 가지는 rsync와 cp, 실제 실행과 dry-run의 모든 조합으로 돌린다. rsync가 없으면 기존 절처럼 SKIP을 출력한다.
     - 매니페스트는 `$REPO/src/.harness/scripts/deploy-manifest.js write`로 만든다. 이번 설치 목록에 없는 옛 파일을 기록하고 바깥 폴더에도 두어, 검사가 없으면 지워지는 상태를 만든다.
-  - [ ] T2.2 — Run the new tests and confirm they fail for the expected reason
-  - [ ] T2.3 — Add refuse_linked_parents to deploy-harness.sh before the first target write
+  - [x] T2.2 — Run the new tests and confirm they fail for the expected reason
+  - [x] T2.3 — Add refuse_linked_parents to deploy-harness.sh before the first target write
     - 최상위 실행 순서를 `check_runtime_ownership` → 이전 매니페스트 읽기와 `OBSOLETE_LIST` 계산 → `refuse_linked_parents "$PREV_FILES_LIST" "$CURRENT_FILES_LIST"` → dry-run 안내 또는 `mkdir -p "$TARGET_DIR"` → 옛 파일 삭제로 바꾼다.
     - 이전 매니페스트를 읽는 블록은 옮기기만 하고, 새 검사는 그 블록이 채운 `PREV_FILES_LIST`를 다시 쓴다. 새 검사를 위해 매니페스트를 더 읽지 않는다.
     - `check_runtime_ownership`이 `.venv`만 있고 `setup.sh`가 없을 때 매니페스트를 읽는 동작은 그대로 둔다. 이 확인을 통과하면 옮긴 블록이 지금처럼 다시 읽어 `PREV_FILES_LIST`를 덮어쓴다. 매니페스트가 손상됐으면 소유권 확인에서 중단하므로 손상 경고는 어느 경우에도 한 번이다.
     - `check_runtime_ownership`은 한 줄 호출 형태를 유지한다. 기존 시험 `t7`이 `sed`로 그 줄을 찾는다. `t7`에는 두 호출이 실제로 지워졌는지 확인하는 `check`를 더한다.
-  - [ ] T2.4 — Run the deploy, parity, and worktree tests in parallel and check each exit code
+  - [x] T2.4 — Run the deploy, parity, and worktree tests in parallel and check each exit code
     - 공통 규칙의 임시 저장소를 만들고 그 안에서 실행한다.
 - **Completion Criteria**:
   - 별도 표시가 없으면 `scripts/deploy-harness-runtime.test.sh`의 PASS 줄로 확인한다.
-  - [ ] 구현 전 실행에서 T2.1의 링크 거부 시험이 FAIL이고, 그 이유가 새 검사의 부재다
-  - [ ] rsync와 cp에서 최상위 폴더(`.claude`), 중간 폴더(`.harness/rules`), 끊어진 링크, 대상 안을 가리키는 링크가 실제 실행과 dry-run 모두 종료 코드 1이고, 링크 경로를 출력하며, 대상과 바깥 폴더가 그대로다(`.harness-backups`도 생기지 않는다)
-  - [ ] `.claude/rules`와 `.agents`가 함께 링크이면 두 경로를 한 번씩만 출력한다
-  - [ ] 매니페스트에 `.claude/rules/a.md`, `.claude//rules/b.md`, `./.claude/rules/c.md`가 함께 있고 `.claude/rules`가 링크이면 그 경로를 한 번만 출력한다
-  - [ ] `.claude/rules`와 `.agents`가 같은 바깥 폴더를 가리키는 서로 다른 링크이면 두 경로를 모두 출력한다
-  - [ ] 이전 매니페스트에는 `.claude/Rules/old.md`, 이번 설치 목록에는 `.claude/rules/` 아래 파일이 있고 `.claude/rules`가 링크이면 종료 코드 1이고, 처음 찾은 표기로 한 번만 출력하며, 대상과 바깥 폴더가 그대로다. 시험 폴더의 볼륨이 대소문자를 구분하면 이유와 함께 `SKIP`을 출력한다
-  - [ ] `.claude`가 링크이고 그것이 가리키는 폴더 안의 `rules`도 링크이면 `.claude`만 출력한다
-  - [ ] 회귀: `.claude`가 링크이면서 하네스의 것이 아닌 `.venv`가 있으면 기존 메시지만 출력하고, 종료 코드 1이며, 대상이 그대로다
-  - [ ] 회귀: `.claude`가 링크이면서 `.harness`가 링크, `.harness/runtime`이 링크, `setup.sh`가 폴더, `setup.sh`가 폴더를 가리키는 링크인 네 경우가 실제 실행과 dry-run 모두 기존 메시지만 출력하고 `.claude`를 언급하지 않으며, 종료 코드 1이고, 대상과 바깥 폴더가 그대로다
-  - [ ] 자기 동기화에서 중간 폴더 `.claude/rules`가 링크이면 실제 실행과 dry-run 모두 종료 코드 1이고, 저장소 사본과 바깥 폴더가 그대로다
-  - [ ] 이전 매니페스트에만 있는 `.codex/skills/old/SKILL.md`의 상위 폴더 `.codex`가 링크이면 종료 코드 1이고 바깥 파일이 남는다
-  - [ ] 이전 매니페스트가 없거나 JSON이 손상된 두 경우에도 `.claude/rules` 링크를 찾아 종료 코드 1로 끝난다. JSON이 손상된 경우 `failed to parse manifest JSON` 경고는 정확히 한 번 나온다
-  - [ ] 이전 매니페스트가 없으면 `no previous manifest; skipping cleanup`이, JSON이 손상됐으면 `previous manifest unreadable or empty; skipping cleanup`이 정확히 한 번 나온다
-  - [ ] `.venv`만 있고 `setup.sh`가 없으며 매니페스트에 `setup.sh`가 있는 대상(소유권 확인을 통과하는 상태)에서 `.claude`가 링크이면 새 검사의 메시지로 종료 코드 1이다
-  - [ ] 회귀: 같은 `.venv` 상태에서 매니페스트의 JSON이 손상되고 `.claude`가 링크이면 기존 소유권 메시지만 출력하고 종료 코드 1이며, 손상 경고는 정확히 한 번이다
-  - [ ] 매니페스트를 읽는 곳이 지금처럼 두 곳이고, `t7`이 지우는 호출 줄이 하나다. 아래 명령의 출력은 차례로 `2`와 `1`이다. 두 곳은 `check_runtime_ownership` 안(`.venv`만 있을 때 실행)과 최상위의 옮긴 블록(배포마다 한 번 실행)이며, 어느 쪽도 반복문 안에 있지 않다
+  - [x] 구현 전 실행에서 T2.1의 링크 거부 시험이 FAIL이고, 그 이유가 새 검사의 부재다
+  - [x] rsync와 cp에서 최상위 폴더(`.claude`), 중간 폴더(`.harness/rules`), 끊어진 링크, 대상 안을 가리키는 링크가 실제 실행과 dry-run 모두 종료 코드 1이고, 링크 경로를 출력하며, 대상과 바깥 폴더가 그대로다(`.harness-backups`도 생기지 않는다)
+  - [x] `.claude/rules`와 `.agents`가 함께 링크이면 두 경로를 한 번씩만 출력한다
+  - [x] 매니페스트에 `.claude/rules/a.md`, `.claude//rules/b.md`, `./.claude/rules/c.md`가 함께 있고 `.claude/rules`가 링크이면 그 경로를 한 번만 출력한다
+  - [x] `.claude/rules`와 `.agents`가 같은 바깥 폴더를 가리키는 서로 다른 링크이면 두 경로를 모두 출력한다
+  - [x] 이전 매니페스트에는 `.claude/Rules/old.md`, 이번 설치 목록에는 `.claude/rules/` 아래 파일이 있고 `.claude/rules`가 링크이면 종료 코드 1이고, 처음 찾은 표기로 한 번만 출력하며, 대상과 바깥 폴더가 그대로다. 시험 폴더의 볼륨이 대소문자를 구분하면 이유와 함께 `SKIP`을 출력한다
+  - [x] `.claude`가 링크이고 그것이 가리키는 폴더 안의 `rules`도 링크이면 `.claude`만 출력한다
+  - [x] 회귀: `.claude`가 링크이면서 하네스의 것이 아닌 `.venv`가 있으면 기존 메시지만 출력하고, 종료 코드 1이며, 대상이 그대로다
+  - [x] 회귀: `.claude`가 링크이면서 `.harness`가 링크, `.harness/runtime`이 링크, `setup.sh`가 폴더, `setup.sh`가 폴더를 가리키는 링크인 네 경우가 실제 실행과 dry-run 모두 기존 메시지만 출력하고 `.claude`를 언급하지 않으며, 종료 코드 1이고, 대상과 바깥 폴더가 그대로다
+  - [x] 자기 동기화에서 중간 폴더 `.claude/rules`가 링크이면 실제 실행과 dry-run 모두 종료 코드 1이고, 저장소 사본과 바깥 폴더가 그대로다
+  - [x] 이전 매니페스트에만 있는 `.codex/skills/old/SKILL.md`의 상위 폴더 `.codex`가 링크이면 종료 코드 1이고 바깥 파일이 남는다
+  - [x] 이전 매니페스트가 없거나 JSON이 손상된 두 경우에도 `.claude/rules` 링크를 찾아 종료 코드 1로 끝난다. JSON이 손상된 경우 `failed to parse manifest JSON` 경고는 정확히 한 번 나온다
+  - [x] 이전 매니페스트가 없으면 `no previous manifest; skipping cleanup`이, JSON이 손상됐으면 `previous manifest unreadable or empty; skipping cleanup`이 정확히 한 번 나온다
+  - [x] `.venv`만 있고 `setup.sh`가 없으며 매니페스트에 `setup.sh`가 있는 대상(소유권 확인을 통과하는 상태)에서 `.claude`가 링크이면 새 검사의 메시지로 종료 코드 1이다
+  - [x] 회귀: 같은 `.venv` 상태에서 매니페스트의 JSON이 손상되고 `.claude`가 링크이면 기존 소유권 메시지만 출력하고 종료 코드 1이며, 손상 경고는 정확히 한 번이다
+  - [x] 매니페스트를 읽는 곳이 지금처럼 두 곳이고, `t7`이 지우는 호출 줄이 하나다. 아래 명령의 출력은 차례로 `2`와 `1`이다. 두 곳은 `check_runtime_ownership` 안(`.venv`만 있을 때 실행)과 최상위의 옮긴 블록(배포마다 한 번 실행)이며, 어느 쪽도 반복문 안에 있지 않다
     ```bash
     grep -c 'read-files "' scripts/deploy-harness.sh
     grep -cx 'check_runtime_ownership' scripts/deploy-harness.sh
     ```
-  - [ ] `t7`에 대역 스크립트를 만든 직후 `check_runtime_ownership`과 `run_runtime_setup` 호출 줄이 남아 있지 않은지 확인하는 `check`를 넣고, 그 줄이 PASS다
-  - [ ] 회귀: 하네스와 관계없는 `.claude/skills/my-skill` 링크가 있으면 rsync와 cp 모두 종료 코드 0이고 링크와 바깥 폴더가 남는다
-  - [ ] 같은 대상에서 실제 실행과 dry-run이 낸 새 검사의 메시지를 첫 줄부터 끝까지 비교하면 링크 목록과 순서까지 같다
-  - [ ] 새 검사의 메시지에 링크 목록, `nothing was changed`, 링크를 치우고 다시 배포하라는 안내가 영어로 있다
-  - [ ] `scripts/deploy-harness-runtime.test.sh`, `scripts/deploy-harness.test.sh`, `scripts/verify-deploy-parity.sh`, `src/.claude/skills/wf-worktree-context/scripts/provision.test.sh`를 이 Story의 변경을 담은 임시 저장소에서 동시에 실행해 각각 종료 코드 0이다. 임시 저장소를 만들 때 `STALE` 줄이 없다. rsync가 설치된 macOS에서 실행하고, `verify-deploy-parity.sh`의 요약 표에서 S1~S5의 cp, rsync, parity가 모두 `PASS`다
+  - [x] `t7`에 대역 스크립트를 만든 직후 `check_runtime_ownership`과 `run_runtime_setup` 호출 줄이 남아 있지 않은지 확인하는 `check`를 넣고, 그 줄이 PASS다
+  - [x] 회귀: 하네스와 관계없는 `.claude/skills/my-skill` 링크가 있으면 rsync와 cp 모두 종료 코드 0이고 링크와 바깥 폴더가 남는다
+  - [x] 같은 대상에서 실제 실행과 dry-run이 낸 새 검사의 메시지를 첫 줄부터 끝까지 비교하면 링크 목록과 순서까지 같다
+  - [x] 새 검사의 메시지에 링크 목록, `nothing was changed`, 링크를 치우고 다시 배포하라는 안내가 영어로 있다
+  - [x] `scripts/deploy-harness-runtime.test.sh`, `scripts/deploy-harness.test.sh`, `scripts/verify-deploy-parity.sh`, `src/.claude/skills/wf-worktree-context/scripts/provision.test.sh`를 이 Story의 변경을 담은 임시 저장소에서 동시에 실행해 각각 종료 코드 0이다. 임시 저장소를 만들 때 `STALE` 줄이 없다. rsync가 설치된 macOS에서 실행하고, `verify-deploy-parity.sh`의 요약 표에서 S1~S5의 cp, rsync, parity가 모두 `PASS`다
+- **Done**: bb7cace44cb1f1f335d438dbc2eb23ce19c4af4f
 - **Commit**: `fix(harness): 배포가 폴더 링크를 거쳐 바깥 파일을 지우지 않게 한다`
   ```
   이전에 설치한 파일과 이번에 설치할 파일의 상위 폴더가 링크이면 대상을 바꾸기 전에 중단한다.

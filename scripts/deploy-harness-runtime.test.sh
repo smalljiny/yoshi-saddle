@@ -8,10 +8,12 @@
 #   (3b) 접근할 수 없는 폴더, 폴더인 setup.sh
 #   (4) 매니페스트 기록 뒤 설치         (5) 설치 실패와 uv 없음      (6) 섞이거나 바뀐 정의
 #   (7) 옛 배포본으로 되돌린 뒤 재배포  (8) dry-run                  (9) 끊긴 설치와 git status
-#   (10) 하네스 파일의 상위 폴더인 링크
+#   (10) 하네스 파일의 상위 폴더인 링크   (11) CDPATH 와 상대 경로 (verify-deploy-parity.sh 포함)
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
+# CDPATH 가 있으면 상대 경로의 cd 가 다른 폴더로 가고 경로를 출력한다.
+unset CDPATH
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/harness-runtime-fixture.sh"
 fx_init
 unset LANG_JS_ROOT LANG_JS_HOME
@@ -470,5 +472,25 @@ t10e() {
   done
 }
 
-fx_parallel t1 t2 t3 t3b t4 t5 t5b t6 t7 t8 t9 t10 t10b t10c t10d t10e
+# ---------- (11) CDPATH 와 상대 경로 ----------
+t11() {
+  local W="$WORK/cd11" decoy="$WORK/decoy11" before
+  mkdir -p "$W/proj" "$decoy/repo/scripts" "$decoy/proj"; copy_repo "$W/repo"
+  echo keep > "$decoy/proj/keep"; before="$(tree "$decoy")"
+  (cd "$W" && CDPATH="$decoy" PATH="$BIN:$PATH" FAKE_UV_LOG="$WORK/d11.uv" \
+    bash repo/scripts/deploy-harness.sh --skip-gitignore proj > "$WORK/d11.out" 2>&1; echo $? > "$WORK/d11.rc")
+  check '(11) deploy -> exit 0' ok d11
+  check '(11) deploy -> own repository' grep -qxF "[deploy-harness] source: $W/repo/src" "$WORK/d11.out"
+  check '(11) deploy -> target in the current folder' grep -qxF "[deploy-harness] target: $W/proj" "$WORK/d11.out"
+  check '(11) deploy -> harness files and manifest installed' test -f "$W/proj/.claude/settings.json" -a -f "$W/proj/.harness/.deploy-manifest.json"
+  check '(11) deploy -> CDPATH folder unchanged' test "$before" = "$(tree "$decoy")"
+
+  # 경로 계산만 본다: 처음 읽는 도우미를 REPO_DIR 만 출력하고 끝나는 대역으로 바꾼다
+  printf 'printf "REPO_DIR=%%s\\n" "$REPO_DIR"\nexit 0\n' > "$W/repo/scripts/harness-runtime-fixture.sh"
+  (cd "$W" && CDPATH="$decoy" bash repo/scripts/verify-deploy-parity.sh > "$WORK/d11-parity.out" 2>&1; echo $? > "$WORK/d11-parity.rc")
+  check '(11) verify-deploy-parity.sh -> exit 0' ok d11-parity
+  check '(11) verify-deploy-parity.sh -> own repository' test "$(cat "$WORK/d11-parity.out")" = "REPO_DIR=$W/repo"
+}
+
+fx_parallel t1 t2 t3 t3b t4 t5 t5b t6 t7 t8 t9 t10 t10b t10c t10d t10e t11
 fx_finish
