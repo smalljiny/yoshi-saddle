@@ -183,7 +183,13 @@ check_runtime_ownership() {
   for rel in .harness .harness/runtime; do
     [ ! -L "$TARGET_DIR/$rel" ] ||
       die "$TARGET_DIR/$rel is a symbolic link; nothing was changed. Remove the link and deploy again."
+    # 폴더 안을 볼 수 없으면 .venv 와 setup.sh 를 없는 것으로 잘못 판단한다.
+    [ ! -d "$TARGET_DIR/$rel" ] || [ -x "$TARGET_DIR/$rel" ] ||
+      die "$TARGET_DIR/$rel is not accessible; nothing was changed. Fix its permissions and deploy again."
   done
+  # 폴더인 setup.sh 를 하네스의 것으로 보면, 복사가 빈 폴더를 파일로 바꾼 뒤 설치가 남의 .venv 를 지운다.
+  [ ! -d "$runtime/setup.sh" ] ||
+    die "$runtime/setup.sh is a directory; nothing was changed. Move it and deploy again."
   [ -e "$runtime/.venv" ] || [ -L "$runtime/.venv" ] || return 0
   [ ! -e "$runtime/setup.sh" ] || return 0
   if [ -f "$manifest" ]; then

@@ -5,6 +5,7 @@
 # Usage: bash scripts/deploy-harness-runtime.test.sh
 #
 #   (1) 상태 표의 배포 열 (외부)        (2) 자기 동기화              (3) 링크인 .harness, .harness/runtime
+#   (3b) 접근할 수 없는 폴더, 폴더인 setup.sh
 #   (4) 매니페스트 기록 뒤 설치         (5) 설치 실패와 uv 없음      (6) 섞이거나 바뀐 정의
 #   (7) 옛 배포본으로 되돌린 뒤 재배포  (8) dry-run                  (9) 끊긴 설치와 git status
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
@@ -135,6 +136,32 @@ t3() {
       check "(3) $tool, $link link -> reason" says d3 'is a symbolic link; nothing was changed'
       check "(3) $tool, $link link -> no backup" gone "$T/.harness-backups"
       check "(3) $tool, $link link -> nothing changed" test "$before" = "$(tree "$T")$(tree "$out")"
+    done
+  done
+}
+
+# ---------- (3b) 소유권을 판정할 수 없는 상태 ----------
+t3b() {
+  local case tool T before reason locked
+  for case in harness-locked runtime-locked setup-dir setup-dir-full; do
+    for tool in rsync cp; do
+      if [ "$tool" = rsync ] && ! command -v rsync > /dev/null 2>&1; then echo 'SKIP (3b) rsync is not installed'; continue; fi
+      T="$WORK/p3b-$tool-$case"; locked=''; reason='is not accessible; nothing was changed'
+      mkdir -p "$T/.harness/runtime/.venv"; echo mine > "$T/.harness/runtime/.venv/mine"
+      case "$case" in
+        harness-locked) locked="$T/.harness" ;;
+        runtime-locked) locked="$T/.harness/runtime" ;;
+        setup-dir*) mkdir "$T/.harness/runtime/setup.sh"; reason='is a directory; nothing was changed' ;;
+      esac
+      [ "$case" != setup-dir-full ] || : > "$T/.harness/runtime/setup.sh/file"
+      before="$(tree "$T")"
+      [ -z "$locked" ] || chmod 400 "$locked"
+      if [ "$tool" = cp ]; then DEPLOY_PATH="$NORSYNC" external "d3b-$tool-$case" "$T"; else external "d3b-$tool-$case" "$T"; fi
+      [ -z "$locked" ] || chmod 755 "$locked"
+      check "(3b) $tool, $case -> failure" failed "d3b-$tool-$case"
+      check "(3b) $tool, $case -> reason" says "d3b-$tool-$case" "$reason"
+      check "(3b) $tool, $case -> uv not called" calls "d3b-$tool-$case" 0
+      check "(3b) $tool, $case -> nothing changed" test "$before" = "$(tree "$T")"
     done
   done
 }
@@ -290,5 +317,5 @@ t9() {
   done
 }
 
-fx_parallel t1 t2 t3 t4 t5 t5b t6 t7 t8 t9
+fx_parallel t1 t2 t3 t3b t4 t5 t5b t6 t7 t8 t9
 fx_finish

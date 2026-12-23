@@ -83,7 +83,7 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
 5. HELPER list-src 호출 → CURRENT_FILES_LIST
 6. git rev-parse 로 SOURCE_COMMIT, SOURCE_BRANCH 수집 (실패 시 빈 값 → 헬퍼가 null 기록)
 7. mode 분기 + TARGET_DIR 결정 + path traversal 안전 검사, info 출력 (mode/source/target/copy tool)
-7a. check_runtime_ownership: `.harness`·`.harness/runtime` 이 링크이거나 하네스의 것이 아닌 `.harness/runtime/.venv` 가 있으면
+7a. check_runtime_ownership: `.harness`·`.harness/runtime` 이 링크이거나 접근할 수 없거나, `setup.sh` 가 폴더이거나, 하네스의 것이 아닌 `.harness/runtime/.venv` 가 있으면
     아무것도 바꾸지 않고 0이 아닌 코드로 중단 (dry-run 도 같음)
 8. 대상 디렉토리 생성, info 출력 (backup)
 9. OBSOLETE 계산:
