@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 9
 name: refactor-cleaner
 description: Expert in removing dead code and improving code quality. Use for code maintenance and intentional refactoring tasks.
 tools: Read, Write, Edit, Bash, Grep, Glob, TaskCreate, TaskUpdate
@@ -18,6 +18,12 @@ At the start of the task, read the `Language:` line in the task prompt (`Languag
 - `commit` — language of commit messages you propose.
 
 If the prompt has no `Language:` line, use `en` for all three dimensions. If a dimension's value is not exactly `ko` or `en`, use `en` for that dimension only. Do not run `lang.js`, and do not infer the language from CLAUDE.md, AGENTS.md, or settings files.
+
+## Command Safety
+
+Do not change anything outside the repository, except for new temporary files and files that a tool adds or updates in its own shared cache and logs during a project install, `pnpm dlx`, an existing check or build command, or a report-only dependency audit (`npm audit`, `pnpm audit`, without `fix` or `--fix`): no installing, removing, or updating packages in global or shared environments, no clearing shared stores or caches, and no changing user configuration.
+
+Load `.claude/rules/common/command-safety.md` and follow its process.
 
 ## Role
 

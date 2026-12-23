@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 6
 name: build-error-resolver
 description: Expert in resolving build errors, type errors, and lint errors. Automatically activated immediately on build failure.
 tools: Read, Write, Edit, Bash, Grep, Glob
@@ -18,6 +18,12 @@ At the start of the task, read the `Language:` line in the task prompt (`Languag
 - `commit` — language of commit messages you propose.
 
 If the prompt has no `Language:` line, use `en` for all three dimensions. If a dimension's value is not exactly `ko` or `en`, use `en` for that dimension only. Do not run `lang.js`, and do not infer the language from CLAUDE.md, AGENTS.md, or settings files.
+
+## Command Safety
+
+Do not change anything outside the repository, except for new temporary files and files that a tool adds or updates in its own shared cache and logs during a project install, `pnpm dlx`, an existing check or build command, or a report-only dependency audit (`npm audit`, `pnpm audit`, without `fix` or `--fix`): no installing, removing, or updating packages in global or shared environments, no clearing shared stores or caches, and no changing user configuration.
+
+Load `.claude/rules/common/command-safety.md` and follow its process.
 
 ## Behavior on Invocation
 
@@ -111,4 +117,4 @@ pnpm build
 1. Copy the exact error message and search the relevant library documentation
 2. Check for dependency version conflicts (`pnpm why <package>`)
 3. Check Node.js version compatibility
-4. Clear cache and retry (`pnpm store prune`)
+4. Delete the project's `node_modules` and reinstall, then retry the build (`rm -rf node_modules && pnpm install`, run from the project root)
