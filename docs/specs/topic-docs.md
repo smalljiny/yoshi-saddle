@@ -42,21 +42,26 @@
 
 | 상황 | 출력 | 종료 코드 |
 |---|---|---|
-| 정상 | `commit`·`retire`: `{"ok":true,"committed":<sha\|null>,"pushed":<bool>,"problems":[]}`, `check`: `{"ok":true,"ref":<ref>,"problems":[]}` | 0 |
+| 정상 | `commit`·`retire`: `{"ok":true,"committed":<sha\|null>,"pushed":<bool>,"fastForwarded":<n>,"problems":[]}`, `check`: `{"ok":true,"ref":<ref>,"problems":[]}` | 0 |
 | 판정 문제 | `ok:false`, `problems: [{code, detail}]` | 0 |
-| 인자·실행 오류 | `{"ok":false,"error":...}`, stderr에 사용법 | 1 |
+| 인자·실행 오류 | `{"ok":false,"error":...}`, stderr에 사용법. fast-forward한 뒤 난 오류이면 `fastForwarded`도 싣는다 | 1 |
+
+`fastForwarded`는 기준 브랜치가 원격에서 당겨 온 커밋 수이고, 당기지 않았으면 0이다. 1 이상이면 `/flow-spec`과 `/flow-plan`이 `ok` 값이나 종료 코드와 관계없이 기준 브랜치를 옮겼다고 먼저 알린다.
 
 문제 코드:
 
 | 코드 | 조건 |
 |---|---|
 | `base-not-configured` | 기준 브랜치를 정할 수 없음 |
-| `branch-mismatch` | 체크아웃 브랜치가 기준 브랜치와 다름(detached HEAD 포함) |
+| `branch-mismatch` | 체크아웃 브랜치가 기준 브랜치와 다름(detached HEAD 포함). 원격을 가져온 뒤와 커밋하기 전에도 다시 확인한다 |
 | `outside-topic-dir` | 문서 경로가 `docs/topics/<topic>/` 아래의 정규화된 상대 경로가 아님 |
 | `doc-missing` | `commit`: 대상 문서(`spec`·`plan`)가 작업 트리에 없음(HEAD에만 있어도 삭제를 커밋하지 않는다). `check`는 이 코드를 쓰지 않고 `not-committed`로 보고한다 |
-| `fetch-failed` | 원격 기준 브랜치를 가져오지 못함 |
+| `fetch-failed` | 원격 기준 브랜치를 가져오지 못함. 커밋하지 않는다 |
+| `base-diverged` | 로컬과 원격에 서로 없는 커밋이 있음. 커밋하지 않으며 `detail`은 `ahead <n>, behind <m>`이다 |
+| `remote-topic-changed` | 원격이 앞서 있고 `docs/topics/<topic>/`의 내용이 원격과 다름. 커밋하지 않으며 파일마다 하나씩 보고한다 |
+| `fast-forward-failed` | 로컬 변경이 원격 커밋과 겹치는 등으로 fast-forward하지 못했거나, 병합 뒤 HEAD가 원격 커밋이 아님. 커밋하지 않으며 `detail`은 git 오류 전체를 한 줄로 적는다 |
 | `unrelated-local-commits` | push 전 로컬 커밋 중 `docs/topics/` 밖을 바꾼 것이 있음 |
-| `push-rejected` | push가 거절됨 |
+| `push-rejected` | push가 거절됨. 원격을 가져온 뒤 원격이 또 바뀌었거나 원격이 거부한 경우이며, 커밋은 로컬에 남는다 |
 | `untracked-left` | `retire` 뒤 추적되지 않은 파일이 폴더에 남음 |
 | `uncommitted-changes` | `retire`: 폴더의 추적 파일에 커밋되지 않은 수정·추가가 있어 지우지 않음 |
 | `field-not-set`, `ref-not-found`, `not-committed` | `check`가 필드 미설정·ref 없음·ref에 커밋되지 않았거나 작업 트리와 다름을 보고 |
@@ -83,13 +88,30 @@ PR diff에는 세 토픽 문서가 삭제로만 나타난다. 확정 커밋이 �
 
 공통 전제는 hub의 체크아웃 브랜치가 토픽의 기준 브랜치(`resolve-base --pin`)와 같다는 것이다. 다르면 `branch-mismatch`로 멈춘다. 모든 커밋은 경로를 지정해(`git add -- <paths>` 뒤 `git commit -- <paths>`) hub의 다른 변경을 섞지 않는다.
 
+**원격 동기화** (`commit`·`retire` 공통)
+
+커밋할 변경이 있으면 stdin 메시지를 먼저 읽고(비어 있으면 아무것도 바꾸지 않고 종료 코드 1), `config.git.pushRemote`에서 기준 브랜치를 한 번 가져와 HEAD와 비교한다. "앞섬"은 로컬에만, "뒤처짐"은 원격에만 커밋이 있다는 뜻이며 첫 일치 행을 적용한다.
+
+| 앞섬 | 뒤처짐 | 커밋할 변경 | 동작 |
+|---|---|---|---|
+| 예 | 예 | 무관 | `base-diverged`로 멈춘다 |
+| 아니오 | 예 (이 토픽 폴더가 원격과 다름) | 무관 | `remote-topic-changed`로 멈춘다 |
+| 아니오 | 예 | 있음 | fast-forward한 뒤 커밋하고 push한다. 실패하면 `fast-forward-failed`로 멈춘다 |
+| 아니오 | 예 | 없음 | 아무것도 바꾸지 않고 성공으로 끝난다 |
+| 무관 | 아니오 | 무관 | 변경이 있으면 커밋하고, 앞선 커밋이 있으면 push한다 |
+
+- fast-forward는 `git merge --ff-only --no-autostash --no-overwrite-ignore`로 한다. 겹치는 로컬 변경이나 같은 경로의 ignored 파일이 있으면 git이 거부하고 로컬 상태는 그대로다.
+- `branch.<base>.mergeOptions`와 `pull.twohead` 설정은 이 병합에서 덮어쓴다. `--squash`나 `-s ours`가 있으면 `--ff-only`여도 HEAD가 원격 커밋으로 옮겨지지 않기 때문이다. `mergeOptions`의 `--verify-signatures`·`--no-verify-signatures`는 다시 전달한다(전체 이름을 따옴표 없이 쓴 경우만 인식한다). 전역 `merge.verifySignatures`는 그대로 적용된다.
+- 저장소의 `post-merge` 훅은 실행된다. 훅이 HEAD를 바꾸면 문서를 커밋하지 않고 `fast-forward-failed`로 멈추며, 이때 로컬 브랜치는 이미 바뀌었을 수 있다.
+- 갈라진 이력을 맞추지 않고 재실행하면 `base-diverged`로 다시 멈춘다.
+
 **`commit --kind=<spec|plan>`** (stdin: 커밋 메시지)
 
 - 대상은 토픽의 `spec` 또는 `plan` 필드 경로다. `spec`이면 같은 폴더의 `spec-decisions.md`가 작업 트리나 HEAD 트리에 있을 때 함께 커밋한다.
 - 대상 경로에 변경이 없으면 커밋하지 않고(`committed: null`) 이미 커밋된 상태로 본다. 변경이 있을 때만 stdin 메시지를 읽으며, 비어 있으면 실행 오류(종료 코드 1)다.
-- 커밋 뒤(또는 커밋할 것이 없을 때) 원격 기준 브랜치를 가져와 앞선 로컬 커밋이 있으면 push한다. 그래서 "확정됐지만 커밋되지 않음"과 "커밋됐지만 push되지 않음"을 재실행으로 이어 갈 수 있다.
+- 커밋 뒤(또는 커밋할 것이 없을 때) 앞선 로컬 커밋이 있으면 push한다. 그래서 "확정됐지만 커밋되지 않음"과 "커밋됐지만 push되지 않음"을 재실행으로 이어 갈 수 있다.
 - 앞선 로컬 커밋 중 `docs/topics/` 밖을 바꾼 것이 있으면 push하지 않고 `unrelated-local-commits`로 멈춘다.
-- push가 거절되면 rebase·merge를 하지 않고 `push-rejected`로 알린다.
+- push가 거절되면 rebase나 merge 커밋을 만들지 않고 `push-rejected`로 알린다.
 
 **`check [--ref=<branch>]`**
 
@@ -127,7 +149,7 @@ PR diff에는 세 토픽 문서가 삭제로만 나타난다. 확정 커밋이 �
 ## Constraints
 
 - 추적 문서는 기준 브랜치에 직접 커밋·push한다. hub 체크아웃이 기준 브랜치가 아니거나 커밋·push가 실패하면 멈춘다. 상태 전이는 이미 끝났으므로 되돌리지 않는다.
-- push가 거절돼도 rebase·merge를 자동으로 하지 않는다. 공유 기준 브랜치를 자동으로 재작성하지 않는다.
+- 자동으로 하는 이력 변경은 fast-forward뿐이다. push가 거절되거나 이력이 갈라져도 rebase, merge 커밋, stash, push 재시도를 자동으로 하지 않는다. 공유 기준 브랜치를 자동으로 재작성하지 않는다.
 - 커밋은 경로를 지정해 hub의 다른 변경을 섞지 않는다.
 - `topic-docs.js`는 토픽 이름 규칙(`^[A-Za-z0-9_-]+$`, 선행 `-`와 `null`·`__proto__`·`constructor`·`prototype` 금지)을 따르고, 문서 경로는 `docs/topics/<topic>/` 아래의 정규화된 상대 경로(`.`·`..`·빈 구간·역슬래시 없음)여야 한다.
 - `/flow-done`과 teardown은 `localDir`이 정확히 `docs/_local/topics/<topic>`일 때만 로컬 폴더를 지운다.
@@ -153,3 +175,14 @@ PR diff에는 세 토픽 문서가 삭제로만 나타난다. 확정 커밋이 �
 | teardown 옵션 | `--discard-unfinished`, `--keep-worktree`·`--keep-original` 없음 | sync-back·핸드오프 원본이 없어 두 옵션의 대상이 없다. 버리는 것은 로컬 보고서뿐이라 우회 의미가 "미완료 토픽 제거"다 |
 | 새 필드 | `localDir`(값 `docs/_local/topics/<topic>`), `spec`·`plan`은 추적 경로 유지 | 스크립트가 용도에 맞는 폴더를 고른다 |
 | 라운드 사이 편집 | 커밋된 추적 스펙의 라운드 사이 편집은 변조로 보지 않고 라운드 중 편집만 변조로 판정한다 | `review-guard` 테스트로 확인했다 |
+
+## Decisions
+
+| Decision | Rationale |
+|---|---|
+| 원격만 앞서고 이 토픽 폴더는 같은 경우: 커밋할 변경이 있으면 자동 fast-forward | 기존 커밋을 바꾸지 않고, PR 병합 직후에도 멈추지 않는다 |
+| 갈라진 경우: 커밋 전에 멈춤 | 자동 rebase·merge는 공유 기준 브랜치의 이력을 바꾼다 |
+| 원격이 같은 토픽 폴더를 바꾼 경우: 항상 멈춤 | 어느 쪽이 확정본인지 자동으로 정할 수 없고, 폐기하면 원격의 새 파일까지 지울 수 있다 |
+| `--no-autostash`: 항상 붙임 | 사용자가 autostash를 켜 두면 겹친 파일에 충돌 표시가 남는다 |
+| `--no-overwrite-ignore`: 항상 붙임 | git 기본 동작은 같은 경로의 ignored 파일을 알리지 않고 덮어쓴다 |
+| 커밋할 변경이 없을 때: fast-forward하지 않음 | 할 일이 없는 재실행이 작업 트리를 바꾸거나 실패하지 않게 한다 |

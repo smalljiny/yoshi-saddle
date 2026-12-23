@@ -6,8 +6,13 @@ import { fileURLToPath } from 'node:url'
 
 const DEV_CONTEXT_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'dev-context.js')
 
-// 인자·실행 오류(exit 1 + {ok:false,error})
-export class TopicDocsError extends Error {}
+// 인자·실행 오류(exit 1 + {ok:false,error}). fast-forward한 뒤 난 오류는 당겨 온 커밋 수를 함께 갖는다
+export class TopicDocsError extends Error {
+  constructor(message, { fastForwarded = 0, cause } = {}) {
+    super(message, { cause })
+    this.fastForwarded = fastForwarded
+  }
+}
 
 export const TRACKED_ROOT = 'docs/topics/'
 
@@ -73,6 +78,13 @@ export function failureText(r) {
   const text = firstLine(r.stderr) || firstLine(r.stdout)
   return `${text ? `${text} ` : ''}(exit code ${r.status})`
 }
+
+// 실패한 git 호출의 출력 전체를 한 줄로 만든다. 여러 줄에 걸친 파일 목록까지 보여야 할 때 쓴다
+export function fullFailureText(r) {
+  const text = (r.stderr.trim() || r.stdout.trim()).split(/\s*\n\s*/).join(' ')
+  return `${text ? `${text} ` : ''}(exit code ${r.status})`
+}
+
 export const splitZ = text => text.split('\0').filter(Boolean)
 
 // cwd가 저장소 최상위인지 확인한다

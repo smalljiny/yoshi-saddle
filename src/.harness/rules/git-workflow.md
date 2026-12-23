@@ -1,5 +1,5 @@
 ---
-version: 9
+version: 10
 ---
 # Git Workflow
 
@@ -106,9 +106,16 @@ node .harness/scripts/dev-context.js set-field \
 토픽 문서(`docs/topics/<topic>/`의 `spec.md`·`spec-decisions.md`·`implementation-plan.md`)의 확정 커밋은 토픽 브랜치가 아니라 **기준 브랜치에 직접** 들어가고 바로 push된다. 스펙은 `spec:confirmed` 때(`/flow-spec`), 계획은 `plan:confirmed` 때(`/flow-plan`) `topic-docs.js commit`이 커밋한다.
 
 - hub의 체크아웃 브랜치가 토픽의 기준 브랜치(`resolve-base`)와 같아야 한다. 다르면 멈춘다.
+- 커밋하기 전에 원격 기준 브랜치를 가져와 비교한다. 원격만 앞서 있고 이 토픽 폴더가 원격과 같으며 커밋할 변경이 있으면 로컬 기준 브랜치를 fast-forward한 뒤 커밋하고 push한다. 커밋할 변경이 없으면 fast-forward하지 않는다.
+- 다음 네 경우에는 커밋을 만들기 전에 멈춘다.
+  - `fetch-failed`: 원격 기준 브랜치를 가져오지 못했다.
+  - `base-diverged`: 로컬과 원격에 서로 없는 커밋이 있다.
+  - `remote-topic-changed`: 원격이 앞서 있고 이 토픽 폴더의 내용이 원격과 다르다.
+  - `fast-forward-failed`: 로컬 변경이 원격 커밋과 겹치는 등으로 fast-forward하지 못했다.
 - 커밋은 경로를 지정해 만들어 hub의 다른 변경을 섞지 않는다.
 - 커밋·push가 실패하면 멈춘다. 상태 전이는 되돌리지 않고, 재실행이 "확정됐지만 커밋되지 않음"·"커밋됐지만 push되지 않음"을 감지해 이어 간다.
-- push가 거절되면(원격이 앞섬) rebase·merge를 자동으로 하지 않고 알린다.
+- push가 거절되면(`push-rejected`) 커밋은 로컬에 남는다. 원격을 가져온 뒤 push하기 전에 원격이 또 바뀐 경우나 원격이 push를 거부한 경우에 생긴다.
+- rebase와 merge 커밋은 자동으로 하지 않는다. 자동으로 하는 것은 fast-forward뿐이며, 맞출 수 없으면 멈추고 알린다.
 - 기준 브랜치에 push하지 않은 로컬 커밋 중 `docs/topics/` 밖을 바꾼 커밋이 있으면 push하지 않고 멈춘다(`unrelated-local-commits`).
 
 구현 중 계획의 진행 표시는 Story 커밋 뒤에 고쳐 다음 Story 커밋에 실리고(마지막 Story 표시는 커밋되지 않는다), `/flow-docs`가 참조 문서 갱신 커밋에서 토픽 폴더를 지운다. 확정 문서는 토픽 브랜치를 만들기 전에 기준 브랜치에 있으므로 PR diff에는 세 문서의 삭제만 나타나고, 병합 뒤 기준 브랜치에 `docs/topics/<topic>/`가 남지 않는다.

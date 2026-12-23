@@ -1,5 +1,5 @@
 ---
-version: 9
+version: 10
 name: flow-plan
 description: Create an implementation plan from a confirmed spec. Writes implementation-plan.md to the tracked topic folder docs/topics/<topic>/, runs the plan review, and commits the confirmed plan to the base branch.
 origin: harness
@@ -84,7 +84,13 @@ node .harness/scripts/topic-docs.js commit --topic=<topic> --kind=spec <<'COMMIT
 COMMIT_MSG
 ```
 
-When the spec is already committed and pushed, it prints `"committed":null` with `"ok":true` and changes nothing. Apply the Step 9 result table with these differences: on `"ok":true` output nothing and continue to Step 2.5; on `"ok":false` output {{msg:SPEC_NOT_COMMITTED}} (`{topic}` is the topic) in place of {{msg:PLAN_COMMIT_FAILED}}, with the same problem lines and guidance, and stop. The state is not changed in either case.
+When the spec is already committed and pushed, it prints `"committed":null` with `"ok":true` and changes nothing. Apply the Step 9 result table with these differences:
+
+- exit 0 and `"ok":true`: output nothing and continue to Step 2.5. When `fastForwarded` is 1 or more, output only {{msg:common:TOPIC_DOC_FAST_FORWARDED}} and continue to Step 2.5.
+- exit 0 and `"ok":false`: output {{msg:common:TOPIC_DOC_FAST_FORWARDED}} first when `fastForwarded` is 1 or more, then {{msg:SPEC_NOT_COMMITTED}} (`{topic}` is the topic) in place of {{msg:PLAN_COMMIT_FAILED}}, then the same problem lines and guidance as Step 9 (including the guidance for `fetch-failed`, `base-diverged`, `fast-forward-failed`, and `remote-topic-changed`), and stop.
+- non-zero exit or stdout that is not one JSON line: output {{msg:common:TOPIC_DOC_FAST_FORWARDED}} first when the JSON has `fastForwarded` of 1 or more, then {{msg:common:COMMAND_FAILED}}, and stop.
+
+When `fastForwarded` is 0 or absent, do not output {{msg:common:TOPIC_DOC_FAST_FORWARDED}}. Placeholder values are those of Step 9 (`{rerun_command}` is `/flow-plan <topic>`). The state is not changed in any case.
 
 ### 2.5. Load dependency analysis (JS/TS projects only, best-effort)
 
@@ -286,7 +292,7 @@ Then go to Step 4 (its switch question does not apply because `current_topic` is
 
 ### 9. Commit the confirmed plan
 
-Commit `implementation-plan.md` to the base branch and push it. Every path that reaches `plan:confirmed` with a READY family report goes through this step: the Step 7 auto-review loop (through Step 8) and every re-entry. `topic-docs.js` detects "confirmed but not committed" and "committed but not pushed" and resumes from the step left undone, so a rerun after a failure or after a manual review needs no other action.
+Commit `implementation-plan.md` to the base branch and push it. Every path that reaches `plan:confirmed` with a READY family report goes through this step: the Step 7 auto-review loop (through Step 8) and every re-entry. `topic-docs.js` detects "confirmed but not committed" and "committed but not pushed" and resumes from the step left undone, so a rerun after a failure or after a manual review needs no other action. Before it commits, the script fetches the remote base branch and compares it: when only the remote is ahead and this topic's folder is the same there, it fast-forwards the local base branch first; when the two cannot be lined up, it stops before making a commit.
 
 1. Run `node .harness/scripts/lang.js resolve --kind=commit` (use `en` when it exits non-zero or prints anything other than `ko` or `en`). Write the commit message from the English template `docs: confirm <topic> implementation plan` in that language, keeping the `docs:` type and the topic name.
 2. Pass the message on stdin with a quoted HEREDOC. Choose a delimiter that equals no line of the message (`COMMIT_MSG`, else `COMMIT_MSG_1`, …). In the command you run, the message lines and the closing delimiter line start at column 0, without the indentation of the block below:
@@ -299,13 +305,15 @@ Commit `implementation-plan.md` to the base branch and push it. Every path that 
 
 3. Parse the one-line JSON stdout and apply the matching row:
 
+   Before the output of the matching row, whatever the exit code and the `ok` value: when the JSON has `fastForwarded` of 1 or more, output {{msg:common:TOPIC_DOC_FAST_FORWARDED}} first. This includes a `push-rejected` result. On a non-zero exit, output it before {{msg:common:COMMAND_FAILED}}, then stop. When `fastForwarded` is 0 or absent, do not output it.
+
    | Result | Action |
    |---|---|
    | exit 0 and `"ok":true` | Output {{msg:PLAN_COMMITTED}}, then {{msg:PLAN_CONFIRMED_READY}} |
-   | exit 0 and `"ok":false` | Output {{msg:PLAN_COMMIT_FAILED}}, then one {{msg:common:TOPIC_DOC_COMMIT_PROBLEM}} line per item in `problems`. When a problem code is `branch-mismatch`, also output {{msg:PLAN_COMMIT_BRANCH_MISMATCH}}; when a problem code is `push-rejected`, also output {{msg:PLAN_COMMIT_PUSH_REJECTED}}; when a problem code is `outside-topic-dir` (a topic still in the old folder layout), also output {{msg:LOCAL_DIR_MISSING}}. Stop |
+   | exit 0 and `"ok":false` | Output {{msg:PLAN_COMMIT_FAILED}}, then one {{msg:common:TOPIC_DOC_COMMIT_PROBLEM}} line per item in `problems`. When a problem code is `branch-mismatch`, also output {{msg:PLAN_COMMIT_BRANCH_MISMATCH}}; when a problem code is `push-rejected` or `base-diverged`, also output {{msg:PLAN_COMMIT_PUSH_REJECTED}}; when a problem code is `fetch-failed`, also output {{msg:common:TOPIC_DOC_FETCH_FAILED}}; when a problem code is `fast-forward-failed`, also output {{msg:common:TOPIC_DOC_FAST_FORWARD_FAILED}}; when one or more problem codes are `remote-topic-changed`, output every problem line and then {{msg:common:TOPIC_DOC_REMOTE_TOPIC_CHANGED}} once; when a problem code is `outside-topic-dir` (a topic still in the old folder layout), also output {{msg:LOCAL_DIR_MISSING}}. Stop |
    | non-zero exit or stdout that is not one JSON line | Output {{msg:common:COMMAND_FAILED}} (`{command}` is the command line, `{error}` is the JSON `error` or stderr). Stop |
 
-   Placeholders: `{topic}` is the topic name. `{sha}` is `committed`, or {{msg:common:TOPIC_DOC_COMMIT_NONE}} when `committed` is `null`. `{push_state}` is {{msg:common:TOPIC_DOC_PUSH_DONE}} when `pushed` is `true`, otherwise {{msg:common:TOPIC_DOC_PUSH_UP_TO_DATE}}. `{code}` and `{detail}` are the fields of one problem. `{base_branch}` is the output of `node .harness/scripts/dev-context.js resolve-base --topic=<topic>`.
+   Placeholders: `{topic}` is the topic name. `{sha}` is `committed`, or {{msg:common:TOPIC_DOC_COMMIT_NONE}} when `committed` is `null`. `{push_state}` is {{msg:common:TOPIC_DOC_PUSH_DONE}} when `pushed` is `true`, otherwise {{msg:common:TOPIC_DOC_PUSH_UP_TO_DATE}}. `{code}` and `{detail}` are the fields of one problem. `{base_branch}` is the output of `node .harness/scripts/dev-context.js resolve-base --topic=<topic>`. `{count}` is `fastForwarded`. `{rerun_command}` is `/flow-plan <topic>`.
 
    On every stop in this step, do not undo the `plan:confirmed` transition, do not rebase, merge, or pull, and do not retry the push. The user fixes the cause and runs `/flow-plan` again; the Step 1 re-entry check routes the topic through Step 8 back to this step.
 
@@ -320,7 +328,7 @@ See `.harness/contracts/implementation-plan.md` for the canonical format.
 - **One report per round** — Step 8 uses the single report returned by `node .harness/scripts/review-guard.js select --topic=<topic> --kind=plan`, and the Step 7 auto-review loop uses the `report` that the adapter's Run Review returns (the same file `select` picks); Step 7 records `reviewBaseline` (latest `spec-review-*`/`plan-review-*` `.md` name in `localDir`, or empty) only when it opens a new round
 - **Planner reads spec, does not write it** — spec path is `docs/topics/<topic>/spec.md`
 - **No folder move** — the spec and the plan live in the tracked folder `docs/topics/<topic>/` for the whole topic; review reports live in `localDir` (`docs/_local/topics/<topic>/`, git-ignored). `/flow-plan` changes no path field except setting `plan`
-- **`/flow-plan` owns the confirmed-plan commit** — Step 9 commits `implementation-plan.md` to the base branch and pushes it after `plan:confirmed`, also when a manual review set `plan:confirmed`. Review engines (the plan-review skill and the adapter) never commit or push. A failed commit or push stops without undoing the state and without rebasing; a rerun resumes from the step left undone
+- **`/flow-plan` owns the confirmed-plan commit** — Step 9 commits `implementation-plan.md` to the base branch and pushes it after `plan:confirmed`, also when a manual review set `plan:confirmed`. Review engines (the plan-review skill and the adapter) never commit or push. A failed commit or push stops without undoing the state and without rebasing; a rerun resumes from the step left undone. The script lines the base branch up with the remote before the commit (fast-forward only) and stops before committing when it cannot; the skill itself never rebases, merges, or pulls
 - **Review requests go through the adapter** — Step 7 shows the adapter's "Manual Command" for `config.review.engine` in manual mode and runs its "Run Review" in auto mode; `/flow-plan` performs no engine availability or plan path check of its own
 - **Who sets plan:confirmed / plan:ready** — a manual run: the plan-review skill; an automatic run: the adapter's publish step 4 (so the Step 7 loop does not transition after a published report); a re-entry that finds the topic still `plan:reviewing` with a selected report (publish step 4 did not finish): `/flow-plan` finishes publish step 4 itself in Step 8 (`plan:confirmed` for READY / READY WITH NOTE, `plan:ready` for NOT READY)
 - **New topics need the argument when several are confirmed** — plan a `spec:confirmed` topic with `/flow-plan <topic>`; argument-less `/flow-plan` resumes `current_topic` first when it is an active plan topic

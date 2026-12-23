@@ -1,7 +1,9 @@
 // topic-docs-fixture.js — topic-docs 테스트 공용 fixture (운영 코드가 import하지 않는다)
 // OS 임시 디렉토리에 bare 원격(remote.git)과 hub 저장소(hub/)를 만든다. hub는 docs/_local/을 무시하고,
 // 상태 파일은 DEV_CONTEXT_PATH로 hub/docs/_local/dev-context.json에 고정한다(config.git.baseBranch=main).
-import { mkdirSync, writeFileSync, rmSync, realpathSync, readFileSync, mkdtempSync, chmodSync } from 'node:fs'
+import {
+  mkdirSync, writeFileSync, rmSync, realpathSync, readFileSync, mkdtempSync, chmodSync, existsSync,
+} from 'node:fs'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
@@ -86,16 +88,35 @@ export function removeHub(fx) {
   rmSync(fx.base, { recursive: true, force: true })
 }
 
-// 원격에 다른 클론이 커밋을 push한 상태를 만든다. 반환: 원격에 올라간 커밋 SHA
-export function pushFromOtherClone(fx, relPath = 'other.txt') {
-  const other = join(fx.base, 'other')
+// 원격에 다른 클론이 커밋을 push한 상태를 만든다. remove=true이면 relPath를 지우는 커밋을 만든다.
+// 부를 때마다 새로 클론하므로 한 테스트에서 여러 번 부를 수 있다. 반환: 원격에 올라간 커밋 SHA
+export function pushFromOtherClone(fx, relPath = 'other.txt', { remove = false } = {}) {
+  const other = mkdtempSync(join(fx.base, 'other-'))
   git(fx.base, 'clone', '-q', fx.remote, other)
   configureIdentity(other)
-  write(other, relPath, 'other\n')
-  git(other, 'add', relPath)
+  if (remove) {
+    git(other, 'rm', '-q', '--', relPath)
+  } else {
+    write(other, relPath, 'other\n')
+    git(other, 'add', relPath)
+  }
   git(other, 'commit', '-qm', 'other clone')
   git(other, 'push', '-q', 'origin', 'main')
   return git(other, 'rev-parse', 'HEAD').trim()
+}
+
+// HEAD, 인덱스, 작업 트리 상태와 파일 내용(ignored 포함, 상태 파일이 있는 docs/_local/ 제외).
+// 실행 전후를 deepEqual로 비교해 "상태 그대로"를 확인한다
+export function repoState(repo) {
+  const paths = [...new Set(git(repo, 'ls-files', '-z', '--cached', '--others').split('\0'))]
+    .filter(p => p !== '' && !p.startsWith('docs/_local/')).sort()
+  const contentOf = path => (existsSync(join(repo, path)) ? readFileSync(join(repo, path), 'utf8') : null)
+  return {
+    head: git(repo, 'rev-parse', 'HEAD').trim(),
+    index: git(repo, 'ls-files', '--stage'),
+    status: git(repo, 'status', '--porcelain', '--untracked-files=all'),
+    contents: paths.map(p => [p, contentOf(p)]),
+  }
 }
 
 // 원격이 모든 push를 거부하게 하거나(on=true) 되돌린다
