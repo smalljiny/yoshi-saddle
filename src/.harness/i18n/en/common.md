@@ -51,7 +51,7 @@ Check the network, the remote URL and your access to it, and that {base_branch} 
 ## TOPIC_DOC_FAST_FORWARD_FAILED
 
 ```text
-Could not pull the remote commits into {base_branch}, so nothing was committed.
+Could not bring {base_branch} to the remote commit, so the topic documents were not committed.
 If the error above says local files would be overwritten, move or set aside only the files it lists (for example, git stash push -- <file>); do not set aside the topic documents with them. For any other error, fix its cause.
 Then run {rerun_command} again. Committing the overlapping changes on {base_branch} makes the histories diverge, and the next run stops too.
 ```

@@ -55,12 +55,15 @@ function publish(root, topic, { needsCommit, makeCommit, readStdin }) {
   const base = resolveBase(root, topic, { pin: true })
   if (base === null) return stopped(problem('base-not-configured', topic))
   const remote = resolveRemote(root)
-  const branch = currentBranch(root)
-  if (branch !== base) return stopped(problem('branch-mismatch', `${branch || '(detached HEAD)'} != ${base}`))
+  const mismatch = branchMismatch(root, base)
+  if (mismatch !== null) return stopped(mismatch)
   const message = needsCommit() ? requireMessage(readStdin) : null
   const tracking = `refs/remotes/${remote}/${base}`
   const fetched = git(root, ['fetch', '-q', remote, `+refs/heads/${base}:${tracking}`])
   if (fetched.status !== 0) return stopped(problem('fetch-failed', failureText(fetched)))
+  // fetch하는 동안 다른 세션이 브랜치를 바꿨을 수 있으므로 HEAD를 쓰기 전에 다시 확인한다
+  const switched = branchMismatch(root, base)
+  if (switched !== null) return stopped(switched)
   // 다른 worktree의 fetch가 추적 ref를 옮길 수 있으므로 한 번만 읽고, 이후 판정은 모두 이 SHA로 한다
   const remoteSha = gitOk(root, ['rev-parse', '--verify', `${tracking}^{commit}`]).trim()
   const { ahead, behind } = divergence(root, remoteSha)
@@ -72,9 +75,17 @@ function publish(root, topic, { needsCommit, makeCommit, readStdin }) {
     if (failure !== null) return stopped(problem('fast-forward-failed', failure))
   }
   return withFastForwarded(behind, () => {
+    const moved = branchMismatch(root, base)
+    if (moved !== null) return result(null, false, [moved], behind)
     const committed = message !== null && needsCommit() ? makeCommit(message) : null
     return result(committed, ...pushAhead(root, remote, base, remoteSha), behind)
   })
+}
+
+// 체크아웃한 브랜치가 기준 브랜치와 다르면 그 문제, 같으면 null
+function branchMismatch(root, base) {
+  const branch = currentBranch(root)
+  return branch === base ? null : problem('branch-mismatch', `${branch || '(detached HEAD)'} != ${base}`)
 }
 
 // HEAD에만 있는 커밋 수(ahead)와 원격에만 있는 커밋 수(behind)
@@ -93,13 +104,23 @@ function remoteConflicts(root, topic, remoteSha, { ahead, behind }) {
 
 // 기준 브랜치를 remoteSha로 fast-forward한다. 반환: 실패 설명 또는 null(성공)
 // 사용자 설정(branch.<base>.mergeOptions의 --squash·-s ours, pull.twohead=ours)이 있으면 --ff-only여도 HEAD가
-// 그대로이거나 merge 커밋이 생긴다. 두 설정을 덮어쓰고, 끝난 뒤 HEAD가 remoteSha인지 확인한다
+// 그대로이거나 merge 커밋이 생긴다. 두 설정을 덮어쓰되 mergeOptions의 서명 검증 옵션은 다시 넘기고,
+// 끝난 뒤 HEAD가 remoteSha인지 확인한다
 function fastForward(root, base, remoteSha) {
   const overrides = ['-c', `branch.${base}.mergeOptions=`, '-c', 'pull.twohead=ort']
-  const merged = git(root, [...overrides, 'merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', remoteSha])
+  const options = ['--ff-only', '--no-autostash', '--no-overwrite-ignore', ...signatureOptions(root, base)]
+  const merged = git(root, [...overrides, 'merge', ...options, remoteSha])
   if (merged.status !== 0) return fullFailureText(merged)
   const head = headSha(root)
-  return head === remoteSha ? null : `HEAD is ${head}, not ${remoteSha}, after the merge; check git hooks and merge settings`
+  if (head === remoteSha) return null
+  return `HEAD is ${head}, not ${remoteSha}, after the merge; the local branch or index may have changed. `
+    + 'Check git hooks and merge settings before rerunning'
+}
+
+// branch.<base>.mergeOptions에 있는 서명 검증 옵션(--verify-signatures·--no-verify-signatures)
+function signatureOptions(root, base) {
+  const configured = git(root, ['config', '--get', `branch.${base}.mergeOptions`]).stdout
+  return configured.split(/\s+/).filter(option => /^--(no-)?verify-signatures$/.test(option))
 }
 
 // fast-forward한 뒤의 단계를 실행한다. 실행 오류가 나도 기준 브랜치를 옮긴 사실을 알리도록 커밋 수를 싣는다

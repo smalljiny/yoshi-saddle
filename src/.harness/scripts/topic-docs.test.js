@@ -1,4 +1,4 @@
-// topic-docs.js 테스트 — commit(c1–c30), check(k1–k6), retire(x1–x13)
+// topic-docs.js 테스트 — commit(c1–c33), check(k1–k6), retire(x1–x13)
 // 각 테스트는 OS 임시 디렉토리에 bare 원격과 hub를 새로 만들고 끝나면 지운다.
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
@@ -491,7 +491,48 @@ describe('topic-docs commit with a remote that moved', () => {
     assert.equal(r.json.pushed, false)
     assert.deepEqual(codes(r.json), ['fast-forward-failed'])
     assert.ok(r.json.problems[0].detail.includes(remoteSha))
+    assert.match(r.json.problems[0].detail, /local branch or index may have changed/)
     assert.equal(git(fx.hub, 'ls-tree', '-r', '--name-only', 'HEAD', '--', TRACKED_DIR), '')
+    assert.equal(remoteMain(fx), remoteSha)
+  })
+
+  it('c31: keeps --verify-signatures from branch mergeOptions and refuses unsigned remote commits', () => {
+    git(fx.hub, 'config', 'branch.main.mergeOptions', '--squash --verify-signatures')
+    writeSpecDocs()
+    pushFromOtherClone(fx)
+    const before = repoState(fx.hub)
+    const r = run(fx.hub, commitArgs('spec'), { input: MSG })
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(codes(r.json), ['fast-forward-failed'])
+    assert.deepEqual(repoState(fx.hub), before)
+  })
+
+  it('c32: stops with branch-mismatch when the checkout switches during the fetch', () => {
+    git(fx.hub, 'branch', 'feature/x')
+    const script = join(fx.base, 'upload-pack.sh')
+    write(fx.base, 'upload-pack.sh', `#!/bin/sh\ngit -C '${fx.hub}' symbolic-ref HEAD refs/heads/feature/x\nexec git upload-pack "$@"\n`)
+    chmodSync(script, 0o755)
+    git(fx.hub, 'config', 'remote.origin.uploadpack', script)
+    writeSpecDocs()
+    const remoteSha = pushFromOtherClone(fx)
+    const before = repoState(fx.hub)
+    const r = run(fx.hub, commitArgs('spec'), { input: MSG })
+    assert.deepEqual(r.json.problems, [{ code: 'branch-mismatch', detail: 'feature/x != main' }])
+    assert.equal(r.json.fastForwarded, 0)
+    assert.deepEqual(repoState(fx.hub), before)
+    assert.equal(remoteMain(fx), remoteSha)
+  })
+
+  it('c33: stops with branch-mismatch and fastForwarded when the checkout switches after the fast-forward', () => {
+    write(fx.hub, '.git/hooks/post-merge', '#!/bin/sh\ngit checkout -q -b feature/x\n')
+    chmodSync(join(fx.hub, '.git/hooks/post-merge'), 0o755)
+    writeSpecDocs()
+    const remoteSha = pushFromOtherClone(fx)
+    const r = run(fx.hub, commitArgs('spec'), { input: MSG })
+    assert.deepEqual(codes(r.json), ['branch-mismatch'])
+    assert.deepEqual([r.json.committed, r.json.pushed, r.json.fastForwarded], [null, false, 1])
+    assert.equal(headSha(fx.hub), remoteSha)
+    assert.equal(headSha(fx.hub, 'main'), remoteSha)
     assert.equal(remoteMain(fx), remoteSha)
   })
 })
