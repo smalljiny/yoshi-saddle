@@ -6,7 +6,7 @@
 #
 #   (1) 상태 표의 배포 해제 열         (2) 링크와 매니페스트 없음    (3) .venv 삭제 실패와 재실행
 #   (4) 잠금: 필요한 경우와 다시 읽기  (5) 설치와 겹침               (6) 잠금 시간 초과, lockf 없음
-#   (7) dry-run
+#   (7) dry-run                       (8) 하네스 파일의 상위 폴더인 링크
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -51,6 +51,16 @@ show() { sed 's/^/    /' "$WORK/$1.out"; return 1; }
 ok() { [ "$(cat "$WORK/$1.rc")" = 0 ] || show "$1"; }
 failed() { [ "$(cat "$WORK/$1.rc")" != 0 ] || show "$1"; }
 says() { grep -qF -- "$2" "$WORK/$1.out" || show "$1"; }
+silent() { ! grep -qF -- "$2" "$WORK/$1.out" || show "$1"; }
+code() { [ "$(cat "$WORK/$1.rc")" = "$2" ] || { echo "    exit code: $(cat "$WORK/$1.rc")"; show "$1"; }; }
+# links <name> <rel...> — 출력의 링크 목록이 대상 T 아래의 이 경로들과 순서까지 같다
+links() {
+  local name="$1" rel; shift
+  for rel in "$@"; do printf '  %s/%s\n' "$T" "$rel"; done > "$WORK/$name.want"
+  grep '^  ' "$WORK/$name.out" | cmp -s "$WORK/$name.want" - || show "$name"
+}
+# only <name> <message> — 출력이 이 오류 메시지 하나뿐이다
+only() { printf 'undeploy-harness: %s\n' "$2" | cmp -s - "$WORK/$1.out" || show "$1"; }
 gone() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
 # hold <dir> <seconds> — 폴더를 잠가 둔다. HOLDER 를 정한다
 hold() { /usr/bin/lockf -k "$1" sleep "$2" & HOLDER=$!; sleep 0.3; }
@@ -175,7 +185,7 @@ t3() {
 # ---------- (4) 잠금과 다시 읽기 ----------
 t4() {
   local how before runtime signal
-  for how in no-venv setup-lost changed vanished replaced linked; do
+  for how in no-venv setup-lost changed vanished replaced linked rules-linked; do
     target "p4-$how"
     case "$how" in
       no-venv) mv "$T/.harness/runtime/.venv" "$WORK/moved4" ;;
@@ -192,6 +202,8 @@ t4() {
       replaced) mv "$runtime" "$T-old"; cp -R "$T-old" "$runtime"; before="$(fx_tree "$T")" ;;
       # 옮긴 폴더는 inode 가 그대로라 폴더 비교로는 찾지 못하고 링크 검사만 찾는다
       linked) mv "$T/.harness" "$T-out"; ln -s "$T-out" "$T/.harness"; before="$(fx_tree "$T-out")" ;;
+      # 기존 검사는 .harness 와 .harness/runtime 만 보므로 상위 폴더 검사만 찾는다
+      rules-linked) mv "$T/.harness/rules" "$T-out"; ln -s "$T-out" "$T/.harness/rules"; before="$(fx_tree "$T")$(fx_tree "$T-out")" ;;
     esac
     : > "$signal.go"
     wait "$pid" "$HOLDER"
@@ -207,6 +219,10 @@ t4() {
         check '(4) .harness became a link -> failure' failed u4-linked
         check '(4) .harness became a link -> reason' says u4-linked '.harness 이 링크입니다'
         check '(4) .harness became a link -> nothing removed' test "$before" = "$(fx_tree "$T-out")" ;;
+      rules-linked)
+        check '(4) .harness/rules became a link -> exit 1' code u4-rules-linked 1
+        check '(4) .harness/rules became a link -> link listed' links u4-rules-linked .harness/rules
+        check '(4) .harness/rules became a link -> nothing removed' test "$before" = "$(fx_tree "$T")$(fx_tree "$T-out")" ;;
       changed)
         check '(4) manifest changed -> exit 0' ok u4-changed
         check '(4) manifest changed -> new list is used' test -f "$T/.harness/rules/a.md" -a ! -e "$T/.harness/rules/b.md"
@@ -302,5 +318,95 @@ t7() {
   check '(7) dry-run -> runtime folder predicted empty' says u7 'would remove empty dir: .harness/runtime'
 }
 
-fx_parallel t1 t2 t3 t4 t5 t6 t7
+# ---------- (8) 하네스 파일의 상위 폴더인 링크 ----------
+# plain <name> [files...] — 환경을 설치하지 않은 대상. T 를 정하고 OUT 에 바깥 폴더를 만든다
+plain() {
+  local rel
+  T="$WORK/$1"; OUT="$T-out"; shift
+  [ "$#" -gt 0 ] || set -- .claude/rules/a.md .agents/skills/s/SKILL.md .harness/rules/a.md
+  mkdir -p "$T/.claude" "$T/.harness" "$OUT"
+  for rel in "$@"; do mkdir -p "$T/$(dirname "$rel")"; echo "$rel" > "$T/$rel"; done
+  write_manifest "$T" "$@"
+}
+# move_out <rel> [dest] — 폴더를 옮기고 그 자리에 링크를 둔다. 링크를 거치면 같은 이름의 파일이 있다
+move_out() { local dest="${2:-$OUT/$(basename "$1")}"; mv "$T/$1" "$dest"; ln -s "$dest" "$T/$1"; }
+state8() { fx_tree "$T"; fx_tree "$OUT"; }
+# both <label> <확인 함수> [인자...] — dry-run 과 --apply 모두 종료 코드 1이고 아무것도 바꾸지 않는다
+both() {
+  local label="$1" verify="$2" mode name before; shift 2
+  before="$(state8)"
+  for mode in dry-run apply; do
+    name="u8-$label-$mode"
+    if [ "$mode" = apply ]; then undeploy "$name" --apply --skip-gitignore "$T"; else undeploy "$name" --skip-gitignore "$T"; fi
+    check "(8) $label, $mode -> exit 1" code "$name" 1
+    check "(8) $label, $mode -> message" "$verify" "$name" "$@"
+    check "(8) $label, $mode -> nothing changed" test "$before" = "$(state8)"
+  done
+}
+t8() {
+  local case message
+  plain p8-top; move_out .claude; both top links .claude
+  plain p8-middle; move_out .harness/rules; both middle links .harness/rules
+  plain p8-dangling; rm -r "${T:?}/.claude/rules"; ln -s "$WORK/nowhere" "$T/.claude/rules"; both dangling links .claude/rules
+  plain p8-inside; move_out .claude/rules "$T/shared"; both inside links .claude/rules
+  plain p8-two; move_out .claude/rules; move_out .agents; both two-links links .agents .claude/rules
+  check '(8) dry-run and --apply give the same message' cmp "$WORK/u8-two-links-dry-run.out" "$WORK/u8-two-links-apply.out"
+  check '(8) message says nothing was changed' says u8-two-links-apply '다음 폴더가 링크입니다. 아무것도 바꾸지 않았습니다:'
+  check '(8) message says what to do next' says u8-two-links-apply '링크를 치우고 다시 실행하세요.'
+  plain p8-spelling .claude/rules/a.md .claude//rules/b.md ./.claude/rules/c.md
+  move_out .claude/rules; both spelling links .claude/rules
+  # 서로 다른 링크는 같은 곳을 가리켜도 각각 알린다
+  plain p8-same .claude/rules/a.md .agents/a.md
+  rm -r "${T:?}/.claude/rules" "${T:?}/.agents"; echo a > "$OUT/a.md"
+  ln -s "$OUT" "$T/.claude/rules"; ln -s "$OUT" "$T/.agents"; both same-target links .agents .claude/rules
+  plain p8-nested; move_out .claude/rules "$OUT/deep"; move_out .claude; both nested links .claude
+  : > "$WORK/case-probe8"
+  if [ -e "$WORK/CASE-PROBE8" ]; then
+    plain p8-case .claude/rules/a.md .claude/Rules/b.md; move_out .claude/rules
+    both case links "$(node "$HELPER" read-files "$T/.harness/.deploy-manifest.json" | sed -n '1s,/[^/]*$,,p')"
+  else
+    echo 'SKIP (8) case: the volume is case-sensitive'
+  fi
+
+  # 링크의 식별자를 읽지 못해도 빠짐없이 알린다
+  mkdir "$WORK/nostat"; printf '#!/bin/bash\necho "stat: failed" >&2\nexit 1\n' > "$WORK/nostat/stat"; chmod +x "$WORK/nostat/stat"
+  plain p8-nostat; move_out .claude/rules; move_out .agents
+  PATH="$WORK/nostat:$PATH" both nostat links .agents .claude/rules
+  check '(8) nostat -> no stat error in the output' silent u8-nostat-apply 'stat: failed'
+
+  # 기존 검사가 먼저 중단하면 그 메시지만 낸다
+  plain p8-nomanifest; rm "${T:?}/.harness/.deploy-manifest.json"; move_out .claude
+  both no-manifest only "매니페스트를 찾을 수 없습니다: $T/.harness/.deploy-manifest.json
+하네스가 설치되지 않았거나 이미 제거되었을 수 있습니다."
+  plain p8-empty; echo '{"files":[]}' > "$T/.harness/.deploy-manifest.json"; move_out .claude
+  both empty-list only "매니페스트의 파일 목록이 비어 있습니다. 아무것도 지우지 않았습니다. 하네스를 다시 배포해 매니페스트를 새로 만든 뒤 실행하세요: $T/.harness/.deploy-manifest.json"
+  for case in harness-link runtime-link setup-dir setup-dir-link; do
+    plain "p8-$case"; mkdir "$T/.harness/runtime"; move_out .claude
+    message=".harness/runtime/setup.sh 이 파일이 아니라 폴더입니다. 아무것도 지우지 않았습니다. 폴더를 치우고 다시 실행하세요: $T/.harness/runtime/setup.sh"
+    case "$case" in
+      harness-link) move_out .harness; message=".harness 이 링크입니다. 아무것도 지우지 않았습니다. 링크를 치우고 다시 실행하세요: $T/.harness" ;;
+      runtime-link) move_out .harness/runtime; message=".harness/runtime 이 링크입니다. 아무것도 지우지 않았습니다. 링크를 치우고 다시 실행하세요: $T/.harness/runtime" ;;
+      setup-dir) mkdir "$T/.harness/runtime/setup.sh" ;;
+      setup-dir-link) mkdir "$OUT/dir"; ln -s "$OUT/dir" "$T/.harness/runtime/setup.sh" ;;
+    esac
+    both "$case" only "$message"
+    check "(8) $case, dry-run -> .claude is not mentioned" silent "u8-$case-dry-run" .claude
+    check "(8) $case, apply -> .claude is not mentioned" silent "u8-$case-apply" .claude
+  done
+
+  # 막지 않는 링크: 하네스와 관계없는 폴더, 하네스 파일 자체
+  plain p8-unrelated; mkdir "$T/.claude/skills"; echo mine > "$OUT/mine"; ln -s "$OUT" "$T/.claude/skills/my-skill"
+  undeploy u8-unrelated --apply --skip-gitignore "$T"
+  check '(8) unrelated folder link -> exit 0' ok u8-unrelated
+  check '(8) unrelated folder link -> link kept' test "$(readlink "$T/.claude/skills/my-skill")" = "$OUT"
+  check '(8) unrelated folder link -> outside folder kept' grep -qx mine "$OUT/mine"
+  check '(8) unrelated folder link -> harness files removed' gone "$T/.claude/rules"
+  plain p8-file; echo outside > "$OUT/a.md"; ln -sf "$OUT/a.md" "$T/.claude/rules/a.md"
+  undeploy u8-file --apply --skip-gitignore "$T"
+  check '(8) harness file is a link -> exit 0' ok u8-file
+  check '(8) harness file is a link -> link removed' gone "$T/.claude/rules/a.md"
+  check '(8) harness file is a link -> outside file kept' grep -qx outside "$OUT/a.md"
+}
+
+fx_parallel t1 t2 t3 t4 t5 t6 t7 t8
 fx_finish
