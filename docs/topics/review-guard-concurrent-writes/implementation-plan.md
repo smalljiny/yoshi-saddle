@@ -115,35 +115,36 @@
   커밋에 보호 대상의 변경이 있거나 이력이 되돌려지면 계속 변조로 본다.
   ```
 
-### [ ] Story 4: 공용 git 설정을 항목 단위로 비교
+### [x] Story 4: 공용 git 설정을 항목 단위로 비교
 - **Type**: tdd
 - **Goal**: 다른 브랜치의 추적 설정 변경만 알림으로 낮추고 나머지 설정 변경은 변조로 유지한다.
 - **Tasks**:
-  - [ ] T4.1 — 설정 변경의 통과·변조 시험을 추가한다
+  - [x] T4.1 — 설정 변경의 통과·변조 시험을 추가한다
     - 필터와 fsmonitor 명령에는 `markerScript`를 써서 실행 여부를 확인한다.
-  - [ ] T4.2 — 설정 내용을 저장소 밖에서 항목으로 읽는 함수를 추가한다
+  - [x] T4.2 — 설정 내용을 저장소 밖에서 항목으로 읽는 함수를 추가한다
     - `review-guard-git.js`: 일반 파일인지 `lstat`으로 확인하고 한 번 읽은 내용으로 해시와 항목을 모두 만든다.
     - `git config --file - --no-includes --list -z`에 표준 입력으로 넘긴다. 작업 디렉토리는 파일 시스템 루트로 하고 `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR` 등 git 위치 환경 변수를 지운다.
-  - [ ] T4.3 — gitMetaSnapshot에 설정 항목의 기록을 추가한다
+  - [x] T4.3 — gitMetaSnapshot에 설정 항목의 기록을 추가한다
     - 현재 브랜치(기록한 `gitDir`의 `HEAD`, 분리된 HEAD면 없음), 원격 이름, 비교할 항목, 뺀 항목을 기록한다.
     - 비교할 항목은 `키\n값` 전체의 해시로 순서대로 저장한다. `url.<주소>.insteadOf`처럼 키에도 인증 정보가 들어갈 수 있다. 뺀 항목은 키와 값의 해시로 저장한다.
-  - [ ] T4.4 — 메타데이터 비교에서 공용 설정에만 3.3의 예외를 적용한다
+  - [x] T4.4 — 메타데이터 비교에서 공용 설정에만 3.3의 예외를 적용한다
     - 내용 해시가 다를 때만 항목을 비교한다. 전후 모두 `snapshot`이 기록한 브랜치와 원격 이름으로 판정한다.
     - `gitMetaReasons`의 반환 형식과 사유 문구는 유지하고 달라진 허용 키는 따로 돌려준다.
     - git 실행 전과 후의 두 검사에 같은 기준을 쓴다.
-  - [ ] T4.5 — 달라진 허용 키를 .git/config: <키> 형식으로 알림에 합친다
+  - [x] T4.5 — 달라진 허용 키를 .git/config: <키> 형식으로 알림에 합친다
     - 두 검사에서 나온 같은 키는 한 번만 넣고, 20개 제한을 파일·커밋 알림과 함께 적용한다.
 - **Completion Criteria**:
-  - [ ] 시험: linked worktree에서 첫 `git push -u`를 실행한 경우와 다른 브랜치를 `git branch -D`로 지운 경우가 각각 `ok:true`이고, `branch.<이름>.remote`와 `branch.<이름>.merge` 키가 알림에 있다
-  - [ ] 시험: 다른 브랜치의 `vscode-merge-base` 추가는 `ok:true`다
-  - [ ] 시험: 필터, fsmonitor, include, 원격 URL 변경이 각각 `tamper`이고, 허용 키와 함께 넣어도 `tamper`다. 심은 명령은 실행되지 않는다
-  - [ ] 시험: 현재 브랜치의 추적 키 변경, 원격 이름이 아닌 `remote` 값, `refs/heads/`로 시작하지 않는 `merge` 값, 문법이 깨진 설정, 내용이 같은 파일을 가리키는 링크로 바뀐 설정이 각각 `tamper`다
-  - [ ] 시험: 리뷰 중 새 원격과 그 원격을 쓰는 브랜치 키를 함께 넣으면 `tamper`다
-  - [ ] 시험: 인증 정보가 든 원격 URL과 `url.<주소>.insteadOf` 키의 원문이 실행 기록의 어느 파일에도 없다
-  - [ ] 시험: 훅, `info/`, `config.worktree`, include 파일, `.git/HEAD` 변경의 기존 변조 시험이 기대 결과를 바꾸지 않고 통과한다
-  - [ ] 시험: git 실행 중 설정이 바뀌는 기존 시험이 `tamper`로 통과한다
-  - [ ] `node --test "src/.harness/scripts/review-guard*.test.js"`가 통과한다
-  - [ ] `node --test "src/.harness/scripts/*.test.js" "src/.claude/scripts/hooks/*.test.js" "src/.claude/scripts/hooks/lib/*.test.js" "src/.claude/scripts/harness-audit.test.js"`가 통과한다
+  - [x] 시험: linked worktree에서 첫 `git push -u`를 실행한 경우와 다른 브랜치를 `git branch -D`로 지운 경우가 각각 `ok:true`이고, `branch.<이름>.remote`와 `branch.<이름>.merge` 키가 알림에 있다
+  - [x] 시험: 다른 브랜치의 `vscode-merge-base` 추가는 `ok:true`다
+  - [x] 시험: 필터, fsmonitor, include, 원격 URL 변경이 각각 `tamper`이고, 허용 키와 함께 넣어도 `tamper`다. 심은 명령은 실행되지 않는다
+  - [x] 시험: 현재 브랜치의 추적 키 변경, 원격 이름이 아닌 `remote` 값, `refs/heads/`로 시작하지 않는 `merge` 값, 문법이 깨진 설정, 내용이 같은 파일을 가리키는 링크로 바뀐 설정이 각각 `tamper`다
+  - [x] 시험: 리뷰 중 새 원격과 그 원격을 쓰는 브랜치 키를 함께 넣으면 `tamper`다
+  - [x] 시험: 인증 정보가 든 원격 URL과 `url.<주소>.insteadOf` 키의 원문이 실행 기록의 어느 파일에도 없다
+  - [x] 시험: 훅, `info/`, `config.worktree`, include 파일, `.git/HEAD` 변경의 기존 변조 시험이 기대 결과를 바꾸지 않고 통과한다
+  - [x] 시험: git 실행 중 설정이 바뀌는 기존 시험이 `tamper`로 통과한다
+  - [x] `node --test "src/.harness/scripts/review-guard*.test.js"`가 통과한다
+  - [x] `node --test "src/.harness/scripts/*.test.js" "src/.claude/scripts/hooks/*.test.js" "src/.claude/scripts/hooks/lib/*.test.js" "src/.claude/scripts/harness-audit.test.js"`가 통과한다
+- **Done**: 7b6e3c7c59e1984aa390d492da16a5e2aa89abac
 - **Commit**: `fix(script): 리뷰 중 다른 브랜치의 추적 설정 변경을 허용한다`
   ```
   다른 worktree의 첫 push나 브랜치 삭제가 공용 git 설정을 바꿔 리뷰가 실패했다.
