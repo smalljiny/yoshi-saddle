@@ -56,7 +56,7 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
 | `read-files <manifest-path>` | positional 1 | 매니페스트의 `files` 배열을 줄 단위 stdout. 각 항목의 `\` 를 `/` 로 정규화한 뒤 출력한다 (이전에 Windows 에서 `\` 구분자로 기록된 매니페스트 호환 — 정규화하지 않으면 PREV − CURRENT 에서 모든 항목이 OBSOLETE 가 된다). 비존재/손상 JSON/`files` 키 부재/배열 아님 → 빈 출력 + stderr 경고 + exit 0 (silent failure 의도, 첫 deploy 시나리오 안전). 정규화 **후** emit 단계에서 path traversal 항목(`..` 세그먼트, 절대경로, `\0`/`\n`/`\r` 포함)은 무시 + stderr 경고 (defense-in-depth — `..\` 형태도 차단). 복사 제외 대상 경로(제외 규칙 도입 전 매니페스트에 들어간 세션 로그 등)도 무시 + stderr 경고 — 정리·undeploy 가 대상의 로컬 데이터를 지우지 않는다. |
 | `write <target-manifest> <files-list-path> --commit=<sha> --branch=<name> [--dirty=true\|false]` | positional 2 + 옵션 3 | files-list 의 줄을 정렬·중복제거해 매니페스트 JSON 작성. `--commit=`/`--branch=` 빈 값 → `null` 기록. `--dirty` 는 `true`/`false` 외 값·생략이면 `null`. 부모 디렉토리 자동 생성. 원자적 쓰기: 같은 폴더에 난수 이름의 임시 파일을 새로 만들어(`wx`) 쓴 뒤 `rename` 하고, 실패하면 임시 파일을 지운다. 예측할 수 있는 이름에 미리 놓인 링크를 거쳐 대상 밖의 파일을 덮어쓰지 않으며, `.gitignore` 블록 제거도 같은 방식이다. JSON 들여쓰기 2칸 + 끝 개행. |
 | `list-excludes` | 없음 | 복사 제외 패턴(rsync 형식: `.DS_Store`, `.claude/sessions/`, `.claude/settings.local.json`, `.claude/checkpoints.log`, `.harness/runtime/.venv`)을 줄 단위 stdout. `list-src`·`read-files` 가 쓰는 규칙과 같으며, `scripts/deploy-harness.test.sh` (j) 가 `COMMON_RSYNC_OPTS` 와의 일치를 검사한다. |
-| `strip-gitignore-block <gitignore-path>` | positional 1 | 대상 `.gitignore` 에서 내용이 달라진 기존 harness ignore 블록을 제거한다 (`update_gitignore` 가 최신 블록을 다시 추가하기 전에 호출). |
+| `strip-gitignore-block <gitignore-path>` | positional 1 | 대상 `.gitignore` 에서 내용이 달라진 기존 harness ignore 블록을 제거한다 (`update_gitignore` 가 최신 블록을 다시 추가하기 전에 호출). 배포 해제도 블록을 지울 때 쓴다. 단, `.gitignore` 가 링크이면 부르지 않는다. |
 
 알 수 없는 서브커맨드 또는 인자 누락 → non-zero exit + 사용 가능한 서브커맨드 목록 stderr.
 
@@ -180,6 +180,32 @@ external 모드에서 덮어쓰거나 지우기 전의 대상 항목을 이번 �
 - 검사는 `refuse_linked_parents` 바로 뒤에 한다. 배포 해제는 잠금을 얻었으면 한 번 더 검사한다.
 - 메시지는 링크의 경로, 아무것도 바꾸지 않았다는 사실, 링크를 치우거나 `--no-backup` 을 쓰라는 안내를 담는다.
 
+#### 배포 해제의 백업과 `.gitignore`
+
+배포 해제는 대상 밖 파일의 내용을 대상 안으로 복사하지 않는다. 지울 파일이나 매니페스트가 링크이면 `cp -pP` 로 링크 자체를 백업한다. 폴더나 장치를 가리키는 링크와 끊어진 링크도 같다. 일반 파일은 내용과 권한을 유지해 복사한다. 이 방식은 `--skip-gitignore` 실행에도 적용된다.
+
+`--skip-gitignore` 가 아니면 매니페스트를 지우고 빈 폴더를 정리한 뒤 다음 순서로 처리한다.
+
+1. **백업 폴더의 무시 파일** (백업하는 실행만, `ensure_backup_ignored`): `.harness-backups/.gitignore` 에 `*` 한 줄을 적는다. 하네스 블록이 없어진 뒤에도 이전 백업을 포함한 모든 백업과 이 파일 자신을 git 이 무시한다.
+2. **하네스 블록**: `.gitignore` 의 상태에 따라 처리한다.
+
+| `.harness-backups/.gitignore` | 동작 |
+|---|---|
+| 없음 | `noclobber` 로 새로 만든다. 완료 줄 뒤에 백업 폴더의 경로와 git 이 무시한다는 안내를 낸다 |
+| `*` 한 줄인 일반 파일 | 그대로 두고 같은 안내를 낸다 |
+| 다른 내용의 파일, 링크, 폴더 | 바꾸지 않는다. 백업이 무시되지 않을 수 있으니 커밋하기 전에 확인하라고 경고한다. 종료 코드는 0 이다 |
+| 만들지 못함 | 같은 경고를 내고 계속한다. 종료 코드는 0 이다 |
+
+| `.gitignore` | 동작 |
+|---|---|
+| 일반 파일, 블록 있음 | 백업한 뒤 블록을 지운다 |
+| 일반 파일을 가리키는 링크, 블록 있음 | 백업하지도 바꾸지도 않는다. 링크가 가리키는 파일에서 블록을 직접 지우라고 안내한다. 종료 코드는 0 이다 |
+| 블록 없음, 파일 없음, 끊어진 링크, 폴더나 장치를 가리키는 링크 | 바꾸지 않는다 |
+
+- 매니페스트를 지우기 전에 실패한 실행은 무시 파일을 만들지 않고 하네스 블록도 지우지 않는다.
+- dry-run 은 무시 파일이 없으면 만들 예정임을 알리고, 링크인 `.gitignore` 에는 실제 실행과 같은 안내를 낸다. 이미 있는 다른 항목에 대한 경고는 내지 않는다.
+- `--no-backup` 과 `--skip-gitignore` 는 무시 파일을 만들지 않고 그에 관한 줄도 내지 않는다.
+
 ### 회귀 방지 메커니즘
 
 | 시나리오 | 메커니즘 |
@@ -191,6 +217,8 @@ external 모드에서 덮어쓰거나 지우기 전의 대상 항목을 이번 �
 | 하네스 파일의 상위 폴더가 링크 | `refuse_linked_parents` 가 아무것도 바꾸지 않고 중단한다. |
 | `.harness-backups` 가 링크이거나, 그 안에 옛 백업 이름의 링크가 미리 있음 | 앞의 경우는 `refuse_linked_backup_root` 가 중단하고, 뒤의 경우는 `mktemp -d` 로 새로 만든 폴더에만 백업한다. |
 | 백업 폴더를 만들 수 없음 | 기존 파일을 바꾸기 전에 중단한다. 배포 해제는 `.venv` 를 지우기 전이다. |
+| 배포 해제가 지울 파일이나 `.gitignore` 가 대상 밖을 가리키는 링크 | 파일은 링크 그대로 백업하고 링크만 지운다. 블록이 있는 `.gitignore` 는 링크를 남기고 안내한다. 바깥 파일의 내용은 대상 안에 들어오지 않는다. |
+| 배포 해제 뒤 남은 백업이 커밋에 섞임 | 하네스 블록을 지우기 전에 `.harness-backups/.gitignore` 를 만든다. 만들지 못하면 경고한다. |
 | 사용자 셸에 `CDPATH` 가 있음 | 배포, 배포 해제, `verify-deploy-parity.sh` 와 셸 시험은 첫 `cd` 전에 `unset CDPATH` 한다 — 자기 저장소와, 상대 경로로 준 대상을 바르게 찾는다. |
 | 매니페스트 path traversal (`..` / 절대경로) | `cmdReadFiles` 가 `\`→`/` 정규화 후 emit 단계에서 차단 — `rm -f`/백업/`rmdir` 의 인자가 TARGET_DIR 밖을 가리키지 못함. |
 | 플랫폼 간 매니페스트 (`\` vs `/`) | `list-src` 는 항상 `/` 출력, `read-files` 는 `\` 를 `/` 로 정규화 — Windows 에서 기록된 매니페스트로도 OBSOLETE 가 잘못 계산되지 않음. |
@@ -219,8 +247,12 @@ S1 self-sync / S2 첫 외부 배포 / S3 보존 대상이 있는 재배포 / S4 
 - **링크 검사가 막지 못하는 경우**:
   - 마지막 검사 뒤에 다른 프로세스가 폴더를 링크로 바꾸는 경쟁. `.harness-backups` 의 링크 검사와 백업 폴더 생성 사이에 `.harness-backups` 나 그 상위 폴더가 링크로 바뀌는 경우도 같다.
   - `.gitignore` 가 링크이고 하네스 블록이 없으면 배포가 링크를 따라 블록을 덧붙인다.
+- **배포 해제의 백업**:
+  - 상대 경로 링크는 적힌 경로를 그대로 백업하므로, 백업 폴더 안에서는 다른 곳을 가리키거나 끊어질 수 있다. 원래 자리로 되돌리면 다시 맞는다.
+  - `--no-backup` 이나 `--skip-gitignore` 로 해제하면 이전 백업이 git 에서 무시된다고 보장하지 않는다. 이미 git 이 추적하는 백업 파일도 무시 규칙의 대상이 아니다.
+  - 백업을 확인하고 지우거나 되돌리는 일은 사용자가 직접 한다.
 - **external 대상 경로 형식**: Windows Git Bash 에서 대상 경로는 `/c/...` 형식으로 넘긴다 (`make_absolute_path` 는 `C:/...` 를 상대 경로로 취급한다).
-- **테스트 커버리지**: 헬퍼는 `node:test` 43 단위 테스트(임시 파일 링크 회귀, 복사 제외 규칙·`--dirty` 포함, list-src/read-files/write 정상·엣지 + `/` 구분자 + 레거시 `\` 정규화·`..\` 차단 + 심볼릭 링크 회귀 + path traversal 가드 + non-string entry skip). 심볼릭 링크 회귀 테스트는 Windows 에서 symlink 생성이 EPERM(개발자 모드 꺼짐)이면 skip 한다. deploy-harness.sh 는 `scripts/verify-deploy-parity.sh` 의 S1~S5 시나리오로 검증한다. 상위 폴더 링크 검사와 `CDPATH` 는 `scripts/deploy-harness-runtime.test.sh` 와 `scripts/undeploy-harness.test.sh` 가 검증한다. 백업 폴더(미리 놓인 링크, 만들 수 없는 경우, 빈 폴더 정리)는 `deploy-harness-runtime.test.sh` 의 (12) 가 두 복사 도구로, `undeploy-harness.test.sh` 의 (11), (3) 의 `.venv` 삭제 실패, (4) 의 잠금 뒤 재검사가 검증한다. 임시 파일 정리는 (12) 만 검증한다. 두 시험은 시각을 고정하는 가짜 `date` 로 옛 백업 이름의 자리에 링크를 미리 놓는다. 배포 해제가 원본 헬퍼를 쓰는지는 `undeploy-harness.test.sh` 의 (10) 이 검증한다.
+- **테스트 커버리지**: 헬퍼는 `node:test` 43 단위 테스트(임시 파일 링크 회귀, 복사 제외 규칙·`--dirty` 포함, list-src/read-files/write 정상·엣지 + `/` 구분자 + 레거시 `\` 정규화·`..\` 차단 + 심볼릭 링크 회귀 + path traversal 가드 + non-string entry skip). 심볼릭 링크 회귀 테스트는 Windows 에서 symlink 생성이 EPERM(개발자 모드 꺼짐)이면 skip 한다. deploy-harness.sh 는 `scripts/verify-deploy-parity.sh` 의 S1~S5 시나리오로 검증한다. 상위 폴더 링크 검사와 `CDPATH` 는 `scripts/deploy-harness-runtime.test.sh` 와 `scripts/undeploy-harness.test.sh` 가 검증한다. 백업 폴더(미리 놓인 링크, 만들 수 없는 경우, 빈 폴더 정리)는 `deploy-harness-runtime.test.sh` 의 (12) 가 두 복사 도구로, `undeploy-harness.test.sh` 의 (11), (3) 의 `.venv` 삭제 실패, (4) 의 잠금 뒤 재검사가 검증한다. 임시 파일 정리는 (12) 만 검증한다. 두 시험은 시각을 고정하는 가짜 `date` 로 옛 백업 이름의 자리에 링크를 미리 놓는다. 배포 해제가 원본 헬퍼를 쓰는지는 `undeploy-harness.test.sh` 의 (10) 이 검증한다. 링크의 백업은 (12), 링크인 `.gitignore` 는 (13), 해제 뒤의 git 상태와 백업 폴더의 무시 파일은 (14) 와 (15) 가 검증한다. 무시 파일이 있는지 확인한 직후에 다른 항목이 끼어드는 경우(`noclobber`)는 시험하지 않는다.
 
 ## 관련 파일
 
@@ -247,3 +279,9 @@ S1 self-sync / S2 첫 외부 배포 / S3 보존 대상이 있는 재배포 / S4 
 | 백업 폴더 생성 시점: 첫 변경 전에 한 번 | 첫 백업 때 만들면 배포 해제가 `.venv` 를 지운 뒤에 실패할 수 있다 |
 | 백업 폴더 이름의 시각: 유지 | 사용자가 백업의 시점을 이름으로 찾는다 |
 | 배포 해제의 루트 헬퍼 대체: 하지 않음 | 옛 헬퍼를 조용히 쓰는 문제가 다시 생긴다. 배포도 `src/` 만 쓴다 |
+| 배포 해제의 링크 백업: 조건 없이 `cp -pP` | 링크인지 확인하는 분기보다 단순하고, 확인과 복사 사이에 파일이 링크로 바뀌어도 따라가지 않는다. 배포의 `rsync -a`·`cp -a` 백업과 결과가 같다 |
+| 해제 뒤 백업의 무시: 백업 폴더 안의 `.gitignore`(`*`) | 프로젝트의 `.gitignore` 에 하네스 줄을 남기지 않고, 사용자가 안내를 놓쳐도 동작한다. tox 와 pytest 가 자기 폴더에 쓰는 방식이다 |
+| 배포 해제에서 링크인 `.gitignore`: 링크와 블록을 남기고 안내 | 블록을 지우려면 바깥 파일을 고치거나 바깥 내용을 대상에 복사해야 한다 |
+| 이미 있는 `.harness-backups/.gitignore`: 바꾸지 않음 | 사용자의 파일을 덮어쓰지 않는다. `*` 한 줄이면 만든 것과 같게 보아, 두 번째 해제에서 불필요한 경고를 내지 않는다 |
+| 무시 파일을 만드는 시점: 블록을 지우기 직전 | git 이 블록을 읽던 대상에서는 그 사이에 끊겨도 백업이 무시된다. 처음에 만들면 빈 폴더 정리의 판정을 고쳐야 한다 |
+| 배포가 무시 파일을 만들지: 만들지 않음 | 배포 뒤에는 하네스 블록이 이미 무시한다 |
