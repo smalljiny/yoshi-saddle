@@ -16,7 +16,7 @@ import {
   assertRecordPath, restoreAndCleanup, removeRecord, stampEngine, moveNoClobber, decisionOf, pathExists,
 } from './review-guard-lib.js'
 import {
-  runGit, worktreeFingerprint, changedFiles, headCommit, committedChanges, gitMetaSnapshot, gitMetaReasons, NESTED_REPO,
+  runGit, worktreeFingerprint, changedFiles, headCommit, committedChanges, gitMetaSnapshot, gitMetaCheck, NESTED_REPO,
 } from './review-guard-git.js'
 
 const ENGINES = new Set(['codex', 'antigravity'])
@@ -235,7 +235,7 @@ function headCheck(repoRoot, { head: recorded, excluded, gitMeta }, current) {
 }
 
 // 작업 트리와 HEAD 비교. 바뀐 경로는 지문이 다른 경로와 두 커밋 사이에 바뀐 경로의 합이다.
-// 반환: { reasons(변조 사유), notices(커밋 범위, 그 뒤에 보호 대상 밖에서 바뀐 경로) } — 범위가 개수 제한에 잘리지 않게 앞에 둔다
+// 반환: { reasons(변조 사유), range(커밋 범위 알림), files(보호 대상 밖에서 바뀐 경로) }
 function worktreeCheck(repoRoot, rec) {
   const { topic, excluded, gitMeta } = rec.meta
   // HEAD를 지문보다 나중에 읽는다: 지문을 만드는 동안 생긴 커밋이 HEAD 비교에 남는다
@@ -254,7 +254,8 @@ function worktreeCheck(repoRoot, rec) {
       ...(gitlinks.length === 0 ? [] : [`gitlink entries changed: ${gitlinks.join(', ')}`]),
       ...[...tampered].map(path => `protected path changed: ${path}`),
     ],
-    notices: [...head.range, ...changed.filter(path => !reported.has(path))],
+    range: head.range,
+    files: changed.filter(path => !reported.has(path)),
   }
 }
 
@@ -311,12 +312,17 @@ function result(cls, reasons, outside) {
 
 // git 메타데이터 검사는 어떤 git 명령보다 먼저 한다. 바뀌었으면 이미 tamper이므로 작업 트리 지문(git 실행)을 건너뛴다.
 // 같으면 기록한 git 위치로 고정해 지문을 비교하고, git 실행 중 바뀐 메타데이터(TOCTOU)를 잡으려고 한 번 더 검사한다.
-// 반환: { reasons(변조 사유), notices(알림) }
+// 반환: { reasons(변조 사유), notices(알림) }. 알림은 커밋 범위, 설정 키, 파일 순이다: 파일이 많아도 앞의 둘이 개수 제한에 덜 잘린다
 function gitCheck(repoRoot, rec) {
-  const before = gitMetaReasons(repoRoot, rec.meta.gitMeta)
-  if (before.length > 0) return { reasons: before, notices: [] }
+  const configNotices = (...checks) => sortedUnion(...checks.map(c => c.configKeys)).map(key => `.git/config: ${key}`)
+  const before = gitMetaCheck(repoRoot, rec.meta.gitMeta)
+  if (before.reasons.length > 0) return { reasons: before.reasons, notices: configNotices(before) }
   const worktree = worktreeCheck(repoRoot, rec)
-  return { ...worktree, reasons: [...gitMetaReasons(repoRoot, rec.meta.gitMeta), ...worktree.reasons] }
+  const after = gitMetaCheck(repoRoot, rec.meta.gitMeta)
+  return {
+    reasons: [...after.reasons, ...worktree.reasons],
+    notices: [...worktree.range, ...configNotices(before, after), ...worktree.files],
+  }
 }
 
 // 분류: tamper > switchable > other. 반환: { ok, class, reasons, changedOutsideTopic }

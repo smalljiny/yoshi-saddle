@@ -94,6 +94,11 @@ export function git(root, ...args) {
 
 export const headOf = root => git(root, 'rev-parse', 'HEAD').trim()
 
+export const currentBranch = root => git(root, 'symbolic-ref', '--short', 'HEAD').trim()
+
+// git 설정의 branch 섹션 텍스트
+export const branchConfig = (branch, ...lines) => `[branch "${branch}"]\n${lines.map(l => `\t${l}\n`).join('')}`
+
 // verify가 알리는 커밋 범위
 export const rangeOf = (from, to) => `HEAD: ${from.slice(0, 7)}..${to.slice(0, 7)}`
 

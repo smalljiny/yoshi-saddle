@@ -84,30 +84,31 @@
   변경을 경로별로 나눠 보호 대상만 변조로 보고, 나머지는 결과에 알린다.
   ```
 
-### [ ] Story 3: 앞으로 쌓인 커밋 허용
+### [x] Story 3: 앞으로 쌓인 커밋 허용
 - **Type**: tdd
 - **Goal**: 보호 대상을 바꾸지 않고 앞으로 쌓인 커밋은 알림으로, 그 밖의 HEAD 변경은 변조로 처리한다.
 - **Tasks**:
-  - [ ] T3.1 — HEAD 이동의 통과·변조 시험을 추가한다
-  - [ ] T3.2 — HEAD와 지문을 읽는 순서를 스펙 3.2에 맞춘다
+  - [x] T3.1 — HEAD 이동의 통과·변조 시험을 추가한다
+  - [x] T3.2 — HEAD와 지문을 읽는 순서를 스펙 3.2에 맞춘다
     - `snapshot`은 HEAD를 먼저, `verify`는 지문을 만든 뒤 HEAD를 읽는다.
-  - [ ] T3.3 — 조상 확인과 두 커밋 사이의 바뀐 경로 조회를 추가한다
+  - [x] T3.3 — 조상 확인과 두 커밋 사이의 바뀐 경로 조회를 추가한다
     - `review-guard-git.js`: `merge-base --is-ancestor`가 0이 아니면 모두 변조다. 경로는 `diff-tree -r -z --no-renames --name-only <이전> <이후>`로 얻는다.
     - `GIT_NO_REPLACE_OBJECTS=1`을 `GIT_SAFE_ENV`에 넣어 조상 확인과 경로 조회, 상태 조회에 모두 적용한다.
-  - [ ] T3.4 — 커밋된 경로를 작업 트리 경로와 합쳐 분류하고 커밋 범위를 알린다
+  - [x] T3.4 — 커밋된 경로를 작업 트리 경로와 합쳐 분류하고 커밋 범위를 알린다
     - 형식은 `HEAD: <이전 7자리>..<이후 7자리>`다. 조상이 아니면 기존 사유 `HEAD commit changed`를 쓴다.
     - git 실행 뒤의 메타데이터 재검사는 이 git 호출들보다 뒤에 둔다.
-  - [ ] T3.5 — 리뷰어 커밋(README.md)을 변조로 기대하던 기존 시험을 고친다
+  - [x] T3.5 — 리뷰어 커밋(README.md)을 변조로 기대하던 기존 시험을 고친다
     - `review-guard.verify.test.js` 585행: 통과와 `HEAD:` 알림, `README.md` 알림으로 바꾼다.
 - **Completion Criteria**:
-  - [ ] 시험: 일반 파일을 바꾼 커밋 추가는 `ok:true`이고, 알림에 커밋 범위와 파일 경로가 있다
-  - [ ] 시험: 대상 토픽 폴더, `.harness/`, `.gitattributes`의 변경을 커밋한 경우가 각각 `tamper`다
-  - [ ] 시험: `reset`으로 되돌린 HEAD, 갈라진 이력, `git replace`로 꾸민 이력, 브랜치 전환이 각각 `tamper`다
-  - [ ] 시험: 기록한 커밋이 저장소에 없어 확인 명령이 실패하면 변조 사유가 나온다
-  - [ ] 시험: `snapshot`이 지문을 만드는 동안 `.harness/` 변경이 커밋되면 `verify`가 `tamper`로 끝난다
-  - [ ] 기존 변조 시험은 T3.5의 시험을 빼고 기대 결과를 바꾸지 않고 통과한다
-  - [ ] `node --test "src/.harness/scripts/review-guard*.test.js"`가 통과한다
-  - [ ] `node --test "src/.harness/scripts/*.test.js" "src/.claude/scripts/hooks/*.test.js" "src/.claude/scripts/hooks/lib/*.test.js" "src/.claude/scripts/harness-audit.test.js"`가 통과한다
+  - [x] 시험: 일반 파일을 바꾼 커밋 추가는 `ok:true`이고, 알림에 커밋 범위와 파일 경로가 있다
+  - [x] 시험: 대상 토픽 폴더, `.harness/`, `.gitattributes`의 변경을 커밋한 경우가 각각 `tamper`다
+  - [x] 시험: `reset`으로 되돌린 HEAD, 갈라진 이력, `git replace`로 꾸민 이력, 브랜치 전환이 각각 `tamper`다
+  - [x] 시험: 기록한 커밋이 저장소에 없어 확인 명령이 실패하면 변조 사유가 나온다
+  - [x] 시험: `snapshot`이 지문을 만드는 동안 `.harness/` 변경이 커밋되면 `verify`가 `tamper`로 끝난다
+  - [x] 기존 변조 시험은 T3.5의 시험을 빼고 기대 결과를 바꾸지 않고 통과한다
+  - [x] `node --test "src/.harness/scripts/review-guard*.test.js"`가 통과한다
+  - [x] `node --test "src/.harness/scripts/*.test.js" "src/.claude/scripts/hooks/*.test.js" "src/.claude/scripts/hooks/lib/*.test.js" "src/.claude/scripts/harness-audit.test.js"`가 통과한다
+- **Done**: 00f536f179cfb5acf54f01655e13926234d0b40a
 - **Commit**: `fix(script): 리뷰 중 앞으로 쌓인 커밋을 변조로 보지 않는다`
   ```
   다른 토픽의 확정 커밋이 같은 체크아웃의 리뷰를 실패시켰다.
