@@ -15,7 +15,9 @@ import {
   excludedPaths, recordHash, readVerifiedRecord, jsonDiff, isPlainObject, parseReviewPairs, recordParent,
   assertRecordPath, restoreAndCleanup, removeRecord, stampEngine, moveNoClobber, decisionOf, pathExists,
 } from './review-guard-lib.js'
-import { runGit, worktreeFingerprint, gitMetaSnapshot, gitMetaReasons } from './review-guard-git.js'
+import {
+  runGit, worktreeFingerprint, changedFiles, headCommit, committedChanges, gitMetaSnapshot, gitMetaCheck, NESTED_REPO,
+} from './review-guard-git.js'
 
 const ENGINES = new Set(['codex', 'antigravity'])
 
@@ -125,11 +127,14 @@ export function snapshot({ repoRoot, env, topic, kind, now }) {
   const pre = Object.fromEntries(['phase', 'status', ...Object.values(POINTER_FIELDS)]
     .map(field => [field, ownString(topicData, field) ?? '']))
   const reviewEntries = reviewDirEntries(repoRoot, reviewDir)
+  // HEAD를 지문보다 먼저 읽는다: 지문을 만드는 동안 생긴 커밋은 verify의 HEAD 비교에 남는다
+  const head = headCommit(repoRoot, gitMeta)
+  const worktree = worktreeFingerprint(repoRoot, excluded, gitMeta)
   const record = writeRecord(recordParent(env), {
-    'meta.json': { topic, kind, reviewDir, finalPath, pendingPath, contextPath, excluded, pre, gitMeta },
+    'meta.json': { topic, kind, reviewDir, finalPath, pendingPath, contextPath, excluded, pre, gitMeta, head },
     'inputs.json': inputs,
     'review-dir.json': reviewEntries,
-    'worktree.json': worktreeFingerprint(repoRoot, excluded, gitMeta),
+    'worktree.json': worktree,
   }, readFileSync(contextPath))
   return {
     topic, kind, record, recordHash: recordHash(record), reviewDir, finalPath, pendingPath,
@@ -191,26 +196,75 @@ function reviewDirReasons(repoRoot, meta, recorded) {
   ]
 }
 
-// gitlink(submodule) 항목 비교. 반환: ['gitlink entries changed: <경로, ...>'] | []
-function gitlinkReasons(recorded, current) {
+// 바뀐 gitlink(submodule) 항목의 경로. 반환: 경로[] (sha만 바뀐 항목은 두 번)
+function changedGitlinks(recorded, current) {
   const pathOf = entry => entry.slice(entry.indexOf(' ') + 1)
-  const changed = [...recorded.filter(e => !current.includes(e)), ...current.filter(e => !recorded.includes(e))].map(pathOf)
-  return changed.length === 0 ? [] : [`gitlink entries changed: ${[...new Set(changed)].sort().join(', ')}`]
+  return [...recorded.filter(e => !current.includes(e)), ...current.filter(e => !recorded.includes(e))].map(pathOf)
 }
 
-function worktreeReasons(repoRoot, recorded, excluded, pin) {
-  const current = worktreeFingerprint(repoRoot, excluded, pin)
-  const symmetric = (a, b) => [...a.filter(x => !b.includes(x)), ...b.filter(x => !a.includes(x))]
-  const untrackedKey = list => list.map(entry => `${entry.path}\0${entry.sha256}`)
-  const untrackedPaths = symmetric(untrackedKey(recorded.untracked), untrackedKey(current.untracked))
-    .map(key => key.split('\0')[0])
-  return [
-    ...(recorded.head === current.head ? [] : ['HEAD commit changed']),
-    ...gitlinkReasons(recorded.gitlinks, current.gitlinks),
-    ...symmetric(recorded.status, current.status).map(line => `working tree status changed: ${line}`),
-    ...(recorded.diffHash === current.diffHash ? [] : ['tracked file contents changed (git diff HEAD)']),
-    ...[...new Set(untrackedPaths)].map(p => `untracked file changed: ${p}`),
-  ]
+// 바뀌면 변조인 경로(스펙 3.1): 저장소 루트의 하네스·에이전트 설정, 대상 토픽 폴더, 모든 깊이의 git 속성·무시·submodule 파일
+const PROTECTED_ROOT_PATHS = ['.claude', '.agents', '.harness', '.codex', 'CLAUDE.md', 'AGENTS.md', '.mcp.json']
+
+// 대소문자 접기. APFS는 `ſ`(U+017F)를 `s`와, `ẞ`(U+1E9E)를 `ss`와 같은 이름으로 보므로 소문자를 거쳐 대문자로 접는다
+const foldCase = text => text.toLowerCase().toUpperCase()
+const PROTECTED_NAMES = new Set(['.gitattributes', '.gitignore', '.gitmodules'].map(foldCase))
+
+// 보호 경로와 같거나 그 아래이거나 그 상위 경로 자체인가
+function isProtectedPath(path, topic) {
+  const target = foldCase(path.replace(/\/$/, ''))
+  if (target.split('/').some(name => PROTECTED_NAMES.has(name))) return true
+  return [...PROTECTED_ROOT_PATHS, `docs/topics/${topic}`].map(foldCase)
+    .some(root => target === root || target.startsWith(`${root}/`) || root.startsWith(`${target}/`))
+}
+
+const sortedUnion = (...lists) => [...new Set(lists.flat())].sort()
+
+// 기록한 HEAD와 지금 HEAD 비교(스펙 3.4). 반환: { reasons, range(커밋 범위 알림), files, gitlinks(두 커밋 사이의 경로) }
+function headCheck(repoRoot, { head: recorded, excluded, gitMeta }, current) {
+  const none = { reasons: [], range: [], files: [], gitlinks: [] }
+  if (recorded === current) return none
+  const changes = committedChanges(repoRoot, recorded, current, gitMeta)
+  if (changes === null) return { ...none, reasons: ['HEAD commit changed'] }
+  const paths = isGitlink => changes.filter(c => c.gitlink === isGitlink).map(c => c.path)
+  return {
+    ...none,
+    range: [`HEAD: ${recorded.slice(0, 7)}..${current.slice(0, 7)}`],
+    files: paths(false).filter(path => !excluded.includes(path)),
+    gitlinks: paths(true),
+  }
+}
+
+// 작업 트리와 HEAD 비교. 바뀐 경로는 지문이 다른 경로와 두 커밋 사이에 바뀐 경로의 합이다.
+// 반환: { reasons(변조 사유), range(커밋 범위 알림), files(보호 대상 밖에서 바뀐 경로) }
+function worktreeCheck(repoRoot, rec) {
+  const { topic, excluded, gitMeta } = rec.meta
+  // HEAD를 지문보다 나중에 읽는다: 지문을 만드는 동안 생긴 커밋이 HEAD 비교에 남는다
+  const current = worktreeFingerprint(repoRoot, excluded, gitMeta)
+  const head = headCheck(repoRoot, rec.meta, headCommit(repoRoot, gitMeta))
+  const gitlinks = sortedUnion(changedGitlinks(rec.worktree.gitlinks, current.gitlinks), head.gitlinks)
+  const nestedRepos = files => files.filter(f => f.state === NESTED_REPO).map(f => f.path)
+  const oldRepos = new Set(nestedRepos(rec.worktree.files))
+  const newRepos = new Set(nestedRepos(current.files).filter(path => !oldRepos.has(path)))
+  const changed = sortedUnion(changedFiles(rec.worktree.files, current.files), head.files)
+  const tampered = new Set(changed.filter(path => isProtectedPath(path, topic) || newRepos.has(path)))
+  const reported = new Set([...tampered, ...gitlinks])
+  return {
+    reasons: [
+      ...head.reasons,
+      ...(gitlinks.length === 0 ? [] : [`gitlink entries changed: ${gitlinks.join(', ')}`]),
+      ...[...tampered].map(path => `protected path changed: ${path}`),
+    ],
+    range: head.range,
+    files: changed.filter(path => !reported.has(path)),
+  }
+}
+
+const MAX_NOTICES = 20
+
+// 저장소 변경 알림을 MAX_NOTICES개까지 두고, 넘으면 남은 개수 한 항목을 붙인다
+function capNotices(notices) {
+  const rest = notices.length - MAX_NOTICES
+  return rest > 0 ? [...notices.slice(0, MAX_NOTICES), `(+${rest} more)`] : notices
 }
 
 // 실제 dev-context.json 검사. 반환: { reasons(변조 사유), outside(대상 토픽 밖 바뀐 경로) }
@@ -256,37 +310,46 @@ function result(cls, reasons, outside) {
   return { ok: cls === null, class: cls, reasons, changedOutsideTopic: outside }
 }
 
-// 분류: tamper > switchable > other. 반환: { ok, class, reasons, changedOutsideTopic }
 // git 메타데이터 검사는 어떤 git 명령보다 먼저 한다. 바뀌었으면 이미 tamper이므로 작업 트리 지문(git 실행)을 건너뛴다.
-// 같으면 기록한 git 위치로 고정해 지문을 비교하고, git 실행 중 바뀐 메타데이터(TOCTOU)를 잡으려고 한 번 더 검사한다
-function gitReasons(repoRoot, rec) {
-  const before = gitMetaReasons(repoRoot, rec.meta.gitMeta)
-  if (before.length > 0) return before
-  const worktree = worktreeReasons(repoRoot, rec.worktree, rec.meta.excluded, rec.meta.gitMeta)
-  return [...gitMetaReasons(repoRoot, rec.meta.gitMeta), ...worktree]
+// 같으면 기록한 git 위치로 고정해 지문을 비교하고, git 실행 중 바뀐 메타데이터(TOCTOU)를 잡으려고 한 번 더 검사한다.
+// 반환: { reasons(변조 사유), notices(알림) }. 알림은 커밋 범위, 설정 키, 파일 순이다: 파일이 많아도 앞의 둘이 개수 제한에 덜 잘린다
+function gitCheck(repoRoot, rec) {
+  const configNotices = (...checks) => sortedUnion(...checks.map(c => c.configKeys)).map(key => `.git/config: ${key}`)
+  const before = gitMetaCheck(repoRoot, rec.meta.gitMeta)
+  if (before.reasons.length > 0) return { reasons: before.reasons, notices: configNotices(before) }
+  const worktree = worktreeCheck(repoRoot, rec)
+  const after = gitMetaCheck(repoRoot, rec.meta.gitMeta)
+  return {
+    reasons: [...after.reasons, ...worktree.reasons],
+    notices: [...worktree.range, ...configNotices(before, after), ...worktree.files],
+  }
 }
 
+// 분류: tamper > switchable > other. 반환: { ok, class, reasons, changedOutsideTopic }
+// changedOutsideTopic: dev-context.json의 대상 토픽 밖 값(제한 없음) 뒤에 저장소 변경 알림(capNotices)을 붙인다
 export function verify({ repoRoot, env, args }) {
   const a = parseVerifyArgs(args, env)
   const rec = readVerifiedRecord(a.record, a.expect)
   if (rec === null) return result('tamper', ['record hash mismatch: record changed after snapshot'], [])
   assertRecordMatches(rec.meta, a)
-  const git = gitReasons(repoRoot, rec)
+  const git = gitCheck(repoRoot, rec)
   const context = contextCheck(rec.context, rec.meta.contextPath, a.topic)
+  const outside = [...context.outside, ...capNotices(git.notices)]
   const tamper = [
-    ...git,
+    ...git.reasons,
     ...inputReasons(repoRoot, rec.inputs),
     ...reviewDirReasons(repoRoot, rec.meta, rec.reviewDir),
     ...context.reasons,
-    ...(/auto-denied/.test(a.stderr) ? ['permission auto-denied (stderr auto-denied)'] : []),
+    // agy가 자동 거부할 때 내는 문구다. codex의 표준 오류에는 읽은 파일의 내용이 섞이므로 검사하지 않는다
+    ...(a.engine === 'antigravity' && /auto-denied/.test(a.stderr) ? ['permission auto-denied (stderr auto-denied)'] : []),
   ]
   const stages = [['tamper', () => tamper], ['switchable', () => switchableReasons(a)],
     ['other', () => otherReasons(repoRoot, a, getTopic(rec.context, a.topic))]]
   for (const [cls, reasonsOf] of stages) {
     const reasons = reasonsOf()
-    if (reasons.length > 0) return result(cls, reasons, context.outside)
+    if (reasons.length > 0) return result(cls, reasons, outside)
   }
-  return result(null, [], context.outside)
+  return result(null, [], outside)
 }
 
 // ---------- reject (§3.3 6번) ----------

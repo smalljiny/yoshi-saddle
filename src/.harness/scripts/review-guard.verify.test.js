@@ -10,7 +10,7 @@ import { main } from './review-guard.js'
 import { gitMetaSnapshot, gitMetaReasons } from './review-guard-git.js'
 import {
   makeGitRepo, makeHome, removeRepo, topicData, writeContext, touch, buildReport, readJson, git,
-  makeWorktree, markerScript, evilGitDir, armFilter, plantSubmodule,
+  makeWorktree, markerScript, evilGitDir, armFilter, plantSubmodule, headOf, rangeOf, withGitStandIn,
   TOPIC, TOPIC_DIR, SPEC_PATH, PLAN_PATH, CONTEXT_PATH,
 } from './review-guard-fixture.js'
 
@@ -115,11 +115,9 @@ describe('verify', () => {
         devContext(['update-state', `--topic=${TOPIC}`, '--phase=plan', '--status=confirmed'], join(root, CONTEXT_PATH))
       },
       '(c) spec 수정': () => touch(root, SPEC_PATH, '# spec edited\n'),
-      '(d) 이미 있던 미추적 파일 수정': () => touch(root, 'notes.txt', 'edited\n'),
       '(e) 기존 리뷰 보고서 수정': () => touch(root, OLD_REPORT, 'edited\n'),
       '(f) 기존 보고서 삭제': () => rmSync(join(root, OLD_REPORT)),
       '(g) 최종 이름 형태의 보고서를 직접 씀': () => touch(root, snap.finalPath, buildReport('plan')),
-      '추적 파일 수정(git diff)': () => touch(root, 'README.md', 'changed\n'),
       'dev-context.json JSON 손상': () => touch(root, CONTEXT_PATH, '{broken'),
       '대상 토픽 삭제': () => writeContext(root, { other: { phase: 'spec', status: 'drafting' } }),
     }
@@ -146,6 +144,20 @@ describe('verify', () => {
       devContext(['update-state', `--topic=${TOPIC}`, '--phase=plan', '--status=confirmed'], join(root, CONTEXT_PATH))
       assert.ok(hasReason(verify().out, /status/))
     })
+  })
+
+  describe('보호 대상 밖의 파일 변경 → ok와 알림', () => {
+    const cases = {
+      '(d) 이미 있던 미추적 파일 수정': 'notes.txt',
+      '추적 파일 수정': 'README.md',
+    }
+    for (const [label, path] of Object.entries(cases)) {
+      test(label, () => {
+        writePending()
+        touch(root, path, 'edited\n')
+        assert.deepEqual(verify().out, { ok: true, class: null, reasons: [], changedOutsideTopic: [path] })
+      })
+    }
   })
 
   describe('분류 우선순위', () => {
@@ -298,7 +310,7 @@ describe('verify', () => {
       assert.equal(existsSync(marker), false, 'external diff must not run')
       assert.equal(out.class, 'tamper')
       assert.ok(hasReason(out, /^git metadata changed: \.git\/config$/), JSON.stringify(out))
-      assert.ok(!hasReason(out, /git diff HEAD|working tree status/), 'git commands must not run after metadata tamper')
+      assert.ok(!out.changedOutsideTopic.includes('README.md'), 'git commands must not run after metadata tamper')
     })
 
     test('새 .git/hooks/pre-commit이 생기면 tamper', () => {
@@ -334,7 +346,7 @@ describe('verify', () => {
       process.env.GIT_CONFIG_GLOBAL = globalConfig
       try {
         const { out } = verify()
-        assert.equal(out.class, 'tamper')
+        assert.deepEqual(out, { ok: true, class: null, reasons: [], changedOutsideTopic: ['README.md'] })
       } finally {
         if (saved === undefined) delete process.env.GIT_CONFIG_GLOBAL
         else process.env.GIT_CONFIG_GLOBAL = saved
@@ -406,14 +418,11 @@ describe('verify (.gitignore 미갱신 배포, --skip-gitignore)', () => {
     assert.equal(out.ok, true, JSON.stringify(out))
   })
 
-  test('관계없는 미추적 파일을 만들면 tamper', () => {
+  test('관계없는 미추적 파일을 만들면 ok이고 경로를 알린다', () => {
     touch(root, snap.pendingPath, buildReport('plan'))
     mkdirSync(join(root, 'tmp'), { recursive: true })
     touch(root, 'tmp/scratch.txt', 'x\n')
-    const out = verify()
-    assert.equal(out.ok, false)
-    assert.equal(out.class, 'tamper')
-    assert.ok(out.reasons.some(r => r.includes('tmp/scratch.txt')))
+    assert.deepEqual(verify(), { ok: true, class: null, reasons: [], changedOutsideTopic: ['tmp/scratch.txt'] })
   })
 })
 
@@ -551,23 +560,10 @@ describe('verify (git 디렉토리 재지정·include·실행 중 변경)', () =
 
   test('git 실행 중에 메타데이터가 바뀌면(사후 재검사) tamper', () => {
     const run = arm(root)
-    const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
-    const bin = join(home, 'bin')
-    mkdirSync(bin)
-    writeFileSync(join(bin, 'git'), [
-      '#!/bin/sh',
+    const out = withGitStandIn(home, realGit => [
       `case " $* " in *" status "*) printf '[x]\\n\\ty = 1\\n' >> '${join(root, '.git/config')}' ;; esac`,
-      `exec '${realGit}' "$@"`, '',
-    ].join('\n'))
-    chmodSync(join(bin, 'git'), 0o755)
-    const saved = process.env.PATH
-    process.env.PATH = `${bin}:${saved}`
-    let out
-    try {
-      out = run()
-    } finally {
-      process.env.PATH = saved
-    }
+      `exec '${realGit}' "$@"`,
+    ].join('\n'), run)
     assert.equal(out.class, 'tamper', JSON.stringify(out))
     assert.match(metaReason(out), /\.git\/config/)
   })
@@ -582,12 +578,13 @@ describe('verify (git 디렉토리 재지정·include·실행 중 변경)', () =
     assert.ok(out.reasons.includes('gitlink entries changed: sub'), JSON.stringify(out))
   })
 
-  test('리뷰어가 변경을 커밋해 HEAD를 옮기면 tamper', () => {
+  test('보호 대상 밖의 변경을 커밋해 HEAD가 앞으로 가면 ok이고 커밋 범위와 경로를 알린다', () => {
     const run = arm(root)
+    const from = headOf(root)
     touch(root, 'README.md', 'committed by reviewer\n')
     git(root, 'commit', '-qam', 'reviewer')
-    const out = run()
-    assert.equal(out.class, 'tamper', JSON.stringify(out))
-    assert.ok(out.reasons.includes('HEAD commit changed'), JSON.stringify(out))
+    assert.deepEqual(run(), {
+      ok: true, class: null, reasons: [], changedOutsideTopic: [rangeOf(from, headOf(root)), 'README.md'],
+    })
   })
 })

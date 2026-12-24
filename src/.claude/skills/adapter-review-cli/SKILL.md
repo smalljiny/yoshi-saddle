@@ -1,5 +1,5 @@
 ---
-version: 27
+version: 28
 name: adapter-review-cli
 description: Run one spec-review or plan-review round with the engine selected by `config.review.engine` (codex, antigravity, or claude), verify the result with `review-guard.js`, and publish only a verified report ("Run Review"); or build the engine's manual review command ("Manual Command"). Callers name one of these two sections with a topic and a kind. Loop control is owned by the calling command, not this skill.
 origin: harness
@@ -156,7 +156,13 @@ Placeholder values: `{report}`, `{decision}`, `{engine}` are the JSON `report`, 
 
 Leftover lines: {{msg:REVIEW_LEFTOVER_RENAMED}} once per entry of the SNAPSHOT `renamed` list, the files from an earlier interrupted run that snapshot set aside (`{from}`, `{to}`: the entry's `from` and `to`). Print nothing when the list is empty. R10 prints the same lines.
 
-Outside lines: when this round ran `verify` (R8), {{msg:REVIEW_FAILED_OUTSIDE}} once per path in the verify JSON `changedOutsideTopic` (`{path}`: one path). Print nothing when the list is empty or the round had no `verify` (engine `claude`). A published round still shows these paths: verify does not judge changes outside the target topic, so the user checks them.
+Outside lines: when this round ran `verify` (R8), {{msg:REVIEW_FAILED_OUTSIDE}} once per item in the verify JSON `changedOutsideTopic` (`{path}`: the item, unchanged). Print nothing when the list is empty or the round had no `verify` (engine `claude`). A published round still shows these items: verify reports these changes without failing the round, because it cannot tell who made them, so the user checks them. An item is one of:
+
+- a `dev-context.json` value outside the target topic
+- a repository file outside the protected paths, as a repository-relative path
+- an allowed git config key of another branch, as `.git/config: <key>`
+- a commit range added on top of the recorded HEAD, as `HEAD: <old>..<new>`
+- `(+<n> more)`, the number of repository items (files, config keys, and commit range) left out after the first 20; print it like any other item
 
 ### R1–R2
 
@@ -246,8 +252,8 @@ Add `--timed-out` when R6 timed out (`<exit>` is 124 when the Bash call returned
 
 | Exit / JSON | Next |
 |---|---|
-| 0, `ok:true` | R9 publish; keep `changedOutsideTopic` for the outside lines |
-| 0, `ok:false` | R9 reject; the failure class is the JSON `class`; reasons are `reasons`; changed paths outside the topic are `changedOutsideTopic` |
+| 0, `ok:true` | R9 publish; keep `changedOutsideTopic` (`dev-context.json` values, repository files, git config keys, commit range, `(+<n> more)`) for the outside lines |
+| 0, `ok:false` | R9 reject; the failure class is the JSON `class`; reasons are `reasons`; changes reported without failing the round are `changedOutsideTopic`, with the same items as the row above |
 | non-zero | R9 reject; class `other`, reason = the JSON `error` |
 
 ### R9 Publish or reject
@@ -315,7 +321,7 @@ Output the failure report lines in this order, each on its own line; skip a line
 5. Publish collision only: {{msg:PUBLISH_COLLISION_POINTER_RESTORED}} when `pointerRestored` is true; otherwise {{msg:PUBLISH_COLLISION_POINTER_KEPT}} (`{collision_renamed}`: `collisionRenamed`, or `collisionRenameError` when `collisionRenamed` is null).
 6. {{msg:REVIEW_FAILED_RESTORED}} when `restored` is non-empty (`{fields}`: the `restored` names joined with `, `).
 7. {{msg:REVIEW_FAILED_UNRESTORED_FIELDS}} when `otherChangedFields` is non-empty (`{fields}`: the names joined with `, `).
-8. {{msg:REVIEW_FAILED_OUTSIDE}} once per path in `changedOutsideTopic` (`{path}`: one path).
+8. {{msg:REVIEW_FAILED_OUTSIDE}} once per item in `changedOutsideTopic` (`{path}`: the item, unchanged).
 9. Recovery lines (only when the result has `unrecoverable:true`, or after R7):
    - When `renameError` is present: {{msg:REJECT_RENAME_FAILED}} (`{error}`: `renameError`). The next snapshot renames the leftover files.
    - When `stateRestored` is false, or after R7: {{msg:RECOVER_REQUIRED}}. Placeholder values: `{recover_command}` is `recoverCommand` from the JSON (after R7: the command built in R7 step 3); `{phase}`, `{status}`, `{spec_review}`, `{plan_review}` are `pre.phase`, `pre.status`, `pre.specReview`, `pre.planReview` from the JSON (after R7: from SNAPSHOT), with an empty value shown as `(empty)`; `{record}` is `record` from the JSON (after R7: from SNAPSHOT).
