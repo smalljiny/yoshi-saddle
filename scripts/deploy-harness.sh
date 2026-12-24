@@ -11,7 +11,8 @@ Usage:
 
 Options:
   --dry-run     Show what would be copied without writing files.
-  --no-backup   Do not create a timestamped backup before copying.
+  --no-backup   Do not create a timestamped backup before copying. When .harness-backups
+                is a symbolic link, a run without this option stops, also with --dry-run.
   --skip-gitignore
                 Do not add harness local-file ignores to target .gitignore.
   -h, --help    Show this help.

@@ -206,7 +206,8 @@ remove_empty_backup() {
 # 끝날 때(실패 포함) 임시 파일과 빈 백업 폴더를 정리한다. 정리가 실패해도 원래 종료 코드를 지킨다.
 on_exit() {
   local code=$?
-  rm -f "$FILES_LIST" "$COMBINED_LIST" || true
+  [ -z "$FILES_LIST" ] || rm -f "$FILES_LIST" || true
+  [ -z "$COMBINED_LIST" ] || rm -f "$COMBINED_LIST" || true
   remove_empty_backup || true
   exit "$code"
 }
