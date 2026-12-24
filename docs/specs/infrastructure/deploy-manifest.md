@@ -10,7 +10,7 @@ deploy-harness.sh 는 `src/` 디렉토리를 단일 원천으로 `.claude/`/`.ag
 
 매니페스트가 없는 첫 deploy 는 삭제 없이 복사만 수행한다. 안전한 기본값으로, 이전 상태를 알 수 없는 시점에서 추측 삭제를 하지 않는다.
 
-JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (Node.js, ESM, 외부 의존성 0) 가 담당하고, deploy-harness.sh 는 헬퍼를 **원본 위치(`src/.harness/scripts/`)에서** 서브커맨드 형태로 호출한다. 루트 `.harness/` 는 self-sync 결과물이라 clone 직후에는 없으므로, 원본에서 읽어야 첫 실행이 스스로 시작된다.
+JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (Node.js, ESM, 외부 의존성 0) 가 담당하고, deploy-harness.sh 는 헬퍼를 **원본 위치(`src/.harness/scripts/`)에서** 서브커맨드 형태로 호출한다. 루트 `.harness/` 는 self-sync 결과물이라 clone 직후에는 없으므로, 원본에서 읽어야 첫 실행이 스스로 시작된다. 배포 해제(`scripts/undeploy-harness.sh`)도 같은 원본 위치의 헬퍼를 쓰고 루트 사본으로 대체하지 않는다. 원본 헬퍼가 없으면 중단한다.
 
 ## 구조 / 스키마
 
@@ -78,7 +78,8 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
 ```
 1. unset CDPATH, 인자 파싱, 복사 도구 결정 (rsync 우선, 없으면 cp)
 2. 모드 결정 (self-sync vs external), src/ 존재 확인, HELPER = src/.harness/scripts/deploy-manifest.js
-3. 임시 파일 6종 + 임시 helper 디렉토리 mktemp + trap EXIT 정리 (cp stage 포함)
+3. 임시 파일 6종 + 임시 helper 디렉토리 mktemp + trap EXIT 정리 (cp stage 포함).
+   끝날 때(실패 포함) 저장한 백업이 없는 이번 백업 폴더와, 이번 실행이 만든 빈 `.harness-backups` 도 지운다
 4. HELPER 존재 확인 후 임시 사본을 mktemp -d 안에 .js 확장자로 복사 (TEMP_WRITE_HELPER)
 5. HELPER list-src 호출 → CURRENT_FILES_LIST
 6. git rev-parse 로 SOURCE_COMMIT, SOURCE_BRANCH 수집 (실패 시 빈 값 → 헬퍼가 null 기록)
@@ -92,7 +93,10 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
    - OBSOLETE_LIST = comm -23 PREV CURRENT
 8a. refuse_linked_parents: PREV·CURRENT 파일의 상위 폴더가 하나라도 링크이면 링크를 모두 알리고
     아무것도 바꾸지 않고 종료 코드 1 로 중단 (dry-run 도 같음). 아래 "상위 폴더 링크 검사"
-9. 대상 디렉토리 생성, info 출력 (backup). dry-run 은 만들지 않음
+8b. refuse_linked_backup_root: 백업하는 실행에서 `.harness-backups` 가 링크이면 아무것도 바꾸지 않고
+    종료 코드 1 로 중단 (dry-run 도 같음. `--no-backup` 과 self-sync 는 검사하지 않음). 아래 "백업"
+9. 대상 디렉토리 생성. 백업하는 실행은 create_backup_dir 로 이번 백업 폴더를 새로 만들고, 만들지 못하면
+   종료 코드 1 로 중단. 그 뒤 info 출력 (backup: 실제 경로). dry-run 은 아무것도 만들지 않음
 10. OBSOLETE 파일 삭제 루프 (dry-run 은 "would delete obsolete" preview):
     - backup_existing → BACKUP_DIR/$(dirname "$rel")/ 안에 nested path 보존하여 복사
     - rm -f
@@ -143,11 +147,38 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
 
 ### 백업 (`backup_existing`)
 
-external 모드에서 덮어쓰거나 지우기 전의 대상 항목을 `.harness-backups/harness-deploy-<시각>/` 아래에 nested path 를 보존해 복사한다. 제외 정책은 복사와 같다.
+external 모드에서 덮어쓰거나 지우기 전의 대상 항목을 이번 실행의 백업 폴더 아래에 nested path 를 보존해 복사한다. 제외 정책은 복사와 같다.
 
 - rsync 경로: `rsync -a "${COMMON_RSYNC_OPTS[@]}"` 로 백업.
 - cp 경로: 복사와 같은 stage 에서 `apply_excludes` 를 적용한 뒤 백업 디렉토리로 옮긴다. 단, 대상의 `.claude` 가 symlink 이면 BSD `cp -a` 는 링크를 그대로 복사하므로, 링크를 거쳐 원본 `sessions` 등이 지워지지 않도록 고정 제외 처리를 건너뛴다 (백업에는 링크만 남는다).
 - self-sync 모드와 `--dry-run` 에서는 백업하지 않는다.
+
+#### 백업 폴더
+
+배포와 배포 해제는 같은 규칙으로 실행마다 백업 폴더를 새로 만든다. 이름을 미리 알 수 없으므로, 같은 자리에 미리 놓인 링크를 따라 대상 밖에 쓰지 않는다.
+
+| 항목 | 동작 |
+|---|---|
+| 이름 | `.harness-backups/harness-deploy-<시각>.<접미사>/`, 배포 해제는 `harness-undeploy-<시각>.<접미사>/`. `<시각>` 은 `YYYYMMDDHHMMSS`, `<접미사>` 는 `mktemp -d` 가 정하는 6글자다. 실제 경로는 만든 뒤 `backup: <경로>` 로 한 번 출력한다 |
+| 만드는 시점 | 대상을 바꾸지 않는 검사를 모두 마친 뒤, 기존 파일을 처음 바꾸거나 지우기 전에 한 번. 배포는 대상 디렉토리를 만든 직후(옛 파일 삭제 전), 배포 해제는 검사(잠금을 얻는 실행이면 잠근 뒤의 재검사까지)를 마친 뒤 `.venv` 를 지우기 전이다 |
+| 만들지 못함 | `.harness-backups` 가 파일이거나 쓸 수 없는 폴더인 경우 등. 종료 코드 1 로 중단하고 기존 파일은 바꾸지 않는다. 배포 해제는 `.venv` 도 지우지 않는다 |
+| 권한 | 백업 폴더는 `mktemp` 가 정하는 `0700`. 안의 파일은 원본의 권한을 유지한다. 폴더는 배포가 폴더째 복사한 경우에만 원본의 권한을 유지하고, 파일 단위 백업을 위해 만든 상위 폴더는 umask 를 따른다 |
+| 빈 폴더 정리 | 끝날 때(실패 포함) 저장한 백업이 없으면 이번 백업 폴더를 `rmdir` 로 지운다. `.harness-backups` 는 이번 실행이 만들었고 비어 있을 때만 지운다. 백업할 것이 없는 첫 배포는 빈 폴더를 남기지 않고, 실행 전부터 있던 `.harness-backups` 는 비어 있어도 남는다. 정리가 실패해도 종료 코드는 바뀌지 않는다 |
+| 만들지 않는 실행 | dry-run, `--no-backup`, self-sync |
+
+저장한 백업의 판정: 배포는 `backup_existing` 의 복사가 한 번이라도 성공하면 저장한 것으로 본다(빈 폴더만 든 백업도 남긴다). 복사가 중간에 실패해 파일이 일부만 들어간 폴더도 지우지 않는다. 배포 해제는 파일 단위로 백업하므로 백업 폴더에 폴더가 아닌 항목이 하나라도 있으면 저장한 것으로 본다. 저장한 백업은 실행이 실패해도 그대로 남는다.
+
+`.harness-backups` 자체가 링크인 경우 (`refuse_linked_backup_root`):
+
+| 실행 | 동작 |
+|---|---|
+| 백업하는 실행 (배포, 배포 해제 `--apply`) | 아무것도 바꾸지 않고 종료 코드 1 로 중단 |
+| 그 실행의 dry-run | 똑같이 중단 (실제 실행의 결과를 미리 알린다) |
+| `--no-backup`, self-sync | 검사하지 않는다. 링크와 링크가 가리키는 곳을 건드리지 않는다 |
+
+- 링크가 대상 안을 가리키거나 끊어져 있어도 중단한다.
+- 검사는 `refuse_linked_parents` 바로 뒤에 한다. 배포 해제는 잠금을 얻었으면 한 번 더 검사한다.
+- 메시지는 링크의 경로, 아무것도 바꾸지 않았다는 사실, 링크를 치우거나 `--no-backup` 을 쓰라는 안내를 담는다.
 
 ### 회귀 방지 메커니즘
 
@@ -158,17 +189,19 @@ external 모드에서 덮어쓰거나 지우기 전의 대상 항목을 `.harnes
 | 같은 basename OBSOLETE 두 개 | `backup_existing` 이 `BACKUP_DIR/$(dirname "$rel")/` 로 nested path 보존. 두 백업이 서로 덮어쓰지 않음. |
 | 매니페스트 손상 (사용자 편집·외부 도구) | 헬퍼 silent failure (exit 0 + stderr) + deploy 의 info ("previous manifest unreadable or empty"). Cleanup 은 비활성화되지만 사용자가 신호를 인지. |
 | 하네스 파일의 상위 폴더가 링크 | `refuse_linked_parents` 가 아무것도 바꾸지 않고 중단한다. |
+| `.harness-backups` 가 링크이거나, 그 안에 옛 백업 이름의 링크가 미리 있음 | 앞의 경우는 `refuse_linked_backup_root` 가 중단하고, 뒤의 경우는 `mktemp -d` 로 새로 만든 폴더에만 백업한다. |
+| 백업 폴더를 만들 수 없음 | 기존 파일을 바꾸기 전에 중단한다. 배포 해제는 `.venv` 를 지우기 전이다. |
 | 사용자 셸에 `CDPATH` 가 있음 | 배포, 배포 해제, `verify-deploy-parity.sh` 와 셸 시험은 첫 `cd` 전에 `unset CDPATH` 한다 — 자기 저장소와, 상대 경로로 준 대상을 바르게 찾는다. |
 | 매니페스트 path traversal (`..` / 절대경로) | `cmdReadFiles` 가 `\`→`/` 정규화 후 emit 단계에서 차단 — `rm -f`/백업/`rmdir` 의 인자가 TARGET_DIR 밖을 가리키지 못함. |
 | 플랫폼 간 매니페스트 (`\` vs `/`) | `list-src` 는 항상 `/` 출력, `read-files` 는 `\` 를 `/` 로 정규화 — Windows 에서 기록된 매니페스트로도 OBSOLETE 가 잘못 계산되지 않음. |
-| clone 직후 첫 실행 | HELPER 를 원본 `src/.harness/scripts/` 에서 읽음 — 루트 `.harness/` 가 없어도 시작. |
+| clone 직후 첫 실행 | 배포와 배포 해제 모두 HELPER 를 원본 `src/.harness/scripts/` 에서 읽음 — 루트 `.harness/` 가 없거나 옛 버전이어도 받은 커밋의 헬퍼로 동작. |
 | write 시점 helper 고정 | 시작 시점에 복사한 TEMP_WRITE_HELPER 로 `write` 를 호출한다 (A3 방어 유지). |
 | dry-run 안전 | 매니페스트 미작성 + OBSOLETE preview + empty-dir preview. backup_existing 자체에도 DRY_RUN 가드. cp 경로는 stage 에서만 목록을 만든다. |
 | 빈 부모 디렉토리 누적 | OBSOLETE 삭제 직후 awk 파이프라인으로 조상 디렉토리를 깊이 우선 수집 → 빈 경우만 rmdir. .claude/.agents/.harness 보호. |
 
 ### 검증 (`scripts/verify-deploy-parity.sh`)
 
-S1 self-sync / S2 첫 외부 배포 / S3 보존 대상이 있는 재배포 / S4 dry-run / S5 obsolete 정리를 복사 경로별로 실행해 기대 결과를 검사한다. cp 모드는 항상 실행하고(rsync 가 설치된 환경에서는 rsync 를 뺀 PATH shim 으로 가림), rsync 모드는 rsync 가 있을 때만 실행한다. 두 모드가 모두 실행되면 시나리오별 정규화 스냅샷(백업 디렉토리 시각 제거, 매니페스트는 `files` 만)을 비교해 `S<n> parity: PASS|FAIL|SKIP` 를 출력한다. FAIL 이 하나라도 있으면 exit 1. 모든 실행은 `mktemp -d` 아래 복사본에서 이뤄져 저장소 작업 트리를 바꾸지 않는다.
+S1 self-sync / S2 첫 외부 배포 / S3 보존 대상이 있는 재배포 / S4 dry-run / S5 obsolete 정리를 복사 경로별로 실행해 기대 결과를 검사한다. cp 모드는 항상 실행하고(rsync 가 설치된 환경에서는 rsync 를 뺀 PATH shim 으로 가림), rsync 모드는 rsync 가 있을 때만 실행한다. 두 모드가 모두 실행되면 시나리오별 정규화 스냅샷(백업 디렉토리 이름의 시각과 접미사를 `BACKUP` 으로 바꿈, 매니페스트는 `files` 만)을 비교해 `S<n> parity: PASS|FAIL|SKIP` 를 출력한다. FAIL 이 하나라도 있으면 exit 1. 모든 실행은 `mktemp -d` 아래 복사본에서 이뤄져 저장소 작업 트리를 바꾸지 않는다.
 
 ## 제약사항
 
@@ -184,12 +217,10 @@ S1 self-sync / S2 첫 외부 배포 / S3 보존 대상이 있는 재배포 / S4 
   - dry-run 출력은 변경분이 아니라 복사될 전체 파일 목록이다.
 - **링크로 폴더를 공유하는 대상은 지원하지 않음**. 링크로 연결된 `.claude` 를 쓰는 worktree 도 배포가 중단된다.
 - **링크 검사가 막지 못하는 경우**:
-  - 마지막 검사 뒤에 다른 프로세스가 폴더를 링크로 바꾸는 경쟁.
-  - `.harness-backups` 가 링크이면 링크가 가리키는 곳에 백업을 만든다. 백업 폴더 이름은 초 단위 시각이라 예측할 수 있어, 같은 이름의 링크가 `.harness-backups/` 안에 미리 있으면 백업이 바깥 파일을 덮어쓸 수 있다. 출처를 믿을 수 없는 대상은 배포하거나 해제하기 전에 `.harness-backups` 를 확인한다.
+  - 마지막 검사 뒤에 다른 프로세스가 폴더를 링크로 바꾸는 경쟁. `.harness-backups` 의 링크 검사와 백업 폴더 생성 사이에 `.harness-backups` 나 그 상위 폴더가 링크로 바뀌는 경우도 같다.
   - `.gitignore` 가 링크이고 하네스 블록이 없으면 배포가 링크를 따라 블록을 덧붙인다.
-- **배포 해제의 헬퍼는 루트 사본**. 배포 해제는 git 이 추적하지 않는 루트 `.harness/scripts/deploy-manifest.js` 를 쓴다. `src/` 의 헬퍼를 바꾼 커밋을 받은 뒤에는 인자 없이 `bash scripts/deploy-harness.sh` 를 실행해야 배포 해제에도 적용된다.
 - **external 대상 경로 형식**: Windows Git Bash 에서 대상 경로는 `/c/...` 형식으로 넘긴다 (`make_absolute_path` 는 `C:/...` 를 상대 경로로 취급한다).
-- **테스트 커버리지**: 헬퍼는 `node:test` 43 단위 테스트(임시 파일 링크 회귀, 복사 제외 규칙·`--dirty` 포함, list-src/read-files/write 정상·엣지 + `/` 구분자 + 레거시 `\` 정규화·`..\` 차단 + 심볼릭 링크 회귀 + path traversal 가드 + non-string entry skip). 심볼릭 링크 회귀 테스트는 Windows 에서 symlink 생성이 EPERM(개발자 모드 꺼짐)이면 skip 한다. deploy-harness.sh 는 `scripts/verify-deploy-parity.sh` 의 S1~S5 시나리오로 검증한다. 상위 폴더 링크 검사와 `CDPATH` 는 `scripts/deploy-harness-runtime.test.sh` 와 `scripts/undeploy-harness.test.sh` 가 검증한다.
+- **테스트 커버리지**: 헬퍼는 `node:test` 43 단위 테스트(임시 파일 링크 회귀, 복사 제외 규칙·`--dirty` 포함, list-src/read-files/write 정상·엣지 + `/` 구분자 + 레거시 `\` 정규화·`..\` 차단 + 심볼릭 링크 회귀 + path traversal 가드 + non-string entry skip). 심볼릭 링크 회귀 테스트는 Windows 에서 symlink 생성이 EPERM(개발자 모드 꺼짐)이면 skip 한다. deploy-harness.sh 는 `scripts/verify-deploy-parity.sh` 의 S1~S5 시나리오로 검증한다. 상위 폴더 링크 검사와 `CDPATH` 는 `scripts/deploy-harness-runtime.test.sh` 와 `scripts/undeploy-harness.test.sh` 가 검증한다. 백업 폴더(미리 놓인 링크, 만들 수 없는 경우, 빈 폴더 정리)는 `deploy-harness-runtime.test.sh` 의 (12) 가 두 복사 도구로, `undeploy-harness.test.sh` 의 (11), (3) 의 `.venv` 삭제 실패, (4) 의 잠금 뒤 재검사가 검증한다. 임시 파일 정리는 (12) 만 검증한다. 두 시험은 시각을 고정하는 가짜 `date` 로 옛 백업 이름의 자리에 링크를 미리 놓는다. 배포 해제가 원본 헬퍼를 쓰는지는 `undeploy-harness.test.sh` 의 (10) 이 검증한다.
 
 ## 관련 파일
 
@@ -208,6 +239,11 @@ S1 self-sync / S2 첫 외부 배포 / S3 보존 대상이 있는 재배포 / S4 
 |---|---|
 | 링크를 만났을 때: 전체 중단 | 일부만 남기면 배포 해제는 매니페스트가 지워져 남은 파일을 다시 해제할 수 없고, 배포는 버전이 섞인다 |
 | 대상 안을 가리키는 링크: 똑같이 중단 | 규칙이 하나로 단순하고 `.harness` 의 소유권 검사와 같다 |
-| 검사 위치: 각 셸 스크립트 안 | 배포 해제는 루트의 `deploy-manifest.js` 사본을 쓴다. 검사를 헬퍼의 하위 명령으로 두면 사본이 옛 버전일 때 실패한다 |
+| 검사 위치: 각 셸 스크립트 안 | 두 스크립트의 메시지와 검사 시점이 다르다(배포 해제는 잠금 뒤에 다시 검사한다). 그래서 각자 두며, 하나로 합치는 일은 이번 범위가 아니다 |
 | `CDPATH` 방어: 첫머리에서 `unset CDPATH` | 한 줄이 그 스크립트의 모든 `cd` 와 자식 프로세스를 보호한다. git 의 `git-sh-setup` 도 같은 방법을 쓴다 |
 | 링크로 연결된 worktree 에 배포: 중단 | 배포된 프로젝트의 worktree 는 `.claude` 가 본 저장소를 가리키는 링크일 수 있어, 배포하면 본 저장소의 파일을 지울 수 있다 |
+| 백업 폴더 생성: `mktemp -d` 로 배타적 생성 | 미리 놓인 링크가 있으면 그 이름을 쓰지 않는다. macOS 와 Linux 에 모두 있고 스크립트가 이미 쓴다 |
+| `.harness-backups` 가 링크: 중단 | 다른 하네스 폴더가 링크일 때와 같은 규칙이다. `mktemp -d` 는 상위 폴더의 링크를 막지 않는다 |
+| 백업 폴더 생성 시점: 첫 변경 전에 한 번 | 첫 백업 때 만들면 배포 해제가 `.venv` 를 지운 뒤에 실패할 수 있다 |
+| 백업 폴더 이름의 시각: 유지 | 사용자가 백업의 시점을 이름으로 찾는다 |
+| 배포 해제의 루트 헬퍼 대체: 하지 않음 | 옛 헬퍼를 조용히 쓰는 문제가 다시 생긴다. 배포도 `src/` 만 쓴다 |
