@@ -8,6 +8,7 @@
 #   (4) 잠금: 필요한 경우와 다시 읽기  (5) 설치와 겹침               (6) 잠금 시간 초과, lockf 없음
 #   (7) dry-run                       (8) 하네스 파일의 상위 폴더인 링크
 #   (9) CDPATH 와 상대 경로         (10) 루트 헬퍼의 상태
+#   (11) 백업 폴더: 미리 놓인 링크, 만들 수 없는 경우, 빈 폴더 정리
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -179,6 +180,7 @@ t3() {
   undeploy u3 --apply --skip-gitignore "$T"
   check '(3) .venv cannot be removed -> failure' failed u3
   check '(3) manifest and other files are kept' test "$rest" = "$(fx_tree "$T" | grep -v '/\.venv')"
+  check '(3) .venv cannot be removed -> no .harness-backups left' gone "$T/.harness-backups"
   chmod 700 "$T/.harness/runtime/.venv/bin"
   undeploy u3b --apply --skip-gitignore "$T"
   check '(3) rerun -> exit 0' ok u3b
@@ -188,7 +190,7 @@ t3() {
 # ---------- (4) 잠금과 다시 읽기 ----------
 t4() {
   local how before runtime signal
-  for how in no-venv setup-lost changed vanished replaced linked rules-linked; do
+  for how in no-venv setup-lost changed vanished replaced linked rules-linked backups-linked; do
     target "p4-$how"
     case "$how" in
       no-venv) mv "$T/.harness/runtime/.venv" "$WORK/moved4" ;;
@@ -207,6 +209,8 @@ t4() {
       linked) mv "$T/.harness" "$T-out"; ln -s "$T-out" "$T/.harness"; before="$(fx_tree "$T-out")" ;;
       # 기존 검사는 .harness 와 .harness/runtime 만 보므로 상위 폴더 검사만 찾는다
       rules-linked) mv "$T/.harness/rules" "$T-out"; ln -s "$T-out" "$T/.harness/rules"; before="$(fx_tree "$T")$(fx_tree "$T-out")" ;;
+      # 첫 검사 뒤에 생긴 링크는 잠근 뒤의 재검사만 찾는다
+      backups-linked) mkdir "$T-out"; ln -s "$T-out" "$T/.harness-backups"; before="$(fx_tree "$T")$(fx_tree "$T-out")" ;;
     esac
     : > "$signal.go"
     wait "$pid" "$HOLDER"
@@ -226,6 +230,10 @@ t4() {
         check '(4) .harness/rules became a link -> exit 1' code u4-rules-linked 1
         check '(4) .harness/rules became a link -> link listed' links u4-rules-linked .harness/rules
         check '(4) .harness/rules became a link -> nothing removed' test "$before" = "$(fx_tree "$T")$(fx_tree "$T-out")" ;;
+      backups-linked)
+        check '(4) .harness-backups became a link -> exit 1' code u4-backups-linked 1
+        check '(4) .harness-backups became a link -> reason' says u4-backups-linked '.harness-backups 가 링크입니다'
+        check '(4) .harness-backups became a link -> nothing removed' test "$before" = "$(fx_tree "$T")$(fx_tree "$T-out")" ;;
       changed)
         check '(4) manifest changed -> exit 0' ok u4-changed
         check '(4) manifest changed -> new list is used' test -f "$T/.harness/rules/a.md" -a ! -e "$T/.harness/rules/b.md"
@@ -457,5 +465,140 @@ t10() {
   check '(10) no-root -> the repository copy has no root .harness' gone "$WORK/repo10-no-root/.harness"
 }
 
-fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9 t10
+# ---------- (11) 백업 폴더 ----------
+FIXED_TIME=20200102030405
+# 시각을 고정하는 가짜 date. 옛 백업 이름을 미리 알아야 하는 호출의 PATH 앞에만 넣는다.
+mkdir "$WORK/datebin"
+cat > "$WORK/datebin/date" <<EOF_DATE
+#!/bin/bash
+if [ "\$#" = 1 ] && [ "\$1" = '+%Y%m%d%H%M%S' ]; then echo $FIXED_TIME; exit 0; fi
+exec /bin/date "\$@"
+EOF_DATE
+chmod +x "$WORK/datebin/date"
+# backup_of <name> — 출력의 backup: 줄이 알린 경로
+backup_of() { sed -n 's/^\[undeploy-harness\] backup: //p' "$WORK/$1.out"; }
+# new_backup <name> — 알린 경로가 대상 T 안에서 고정 시각 뒤에 접미사가 붙은 실제 폴더다
+new_backup() {
+  local b; b="$(backup_of "$1")"
+  case "$b" in "$T/.harness-backups/harness-undeploy-$FIXED_TIME."?*) ;; *) show "$1"; return 1 ;; esac
+  { [ -d "$b" ] && [ ! -L "$b" ]; } || show "$1"
+}
+# kept_in_backup <name> <rel> <원본 사본> — 알린 폴더의 백업이 원본과 내용이 같다
+kept_in_backup() { cmp -s "$3" "$(backup_of "$1")/$2" || show "$1"; }
+mode_of() { /usr/bin/stat -f %Lp "$1"; }
+t11() {
+  local old kind dest before mode name first second
+  # 옛 이름(harness-undeploy-<시각>)의 자리에 링크가 미리 있어도 따라가지 않는다
+  plain p11-oldlink; old="$T/.harness-backups/harness-undeploy-$FIXED_TIME"
+  mkdir "$T/.harness-backups"; echo keep > "$OUT/keep"; ln -s "$OUT" "$old"
+  cp "$T/.claude/rules/a.md" "$WORK/p11-oldlink.orig"; before="$(fx_tree "$OUT")"
+  PATH="$WORK/datebin:$PATH" undeploy u11-oldlink --apply --skip-gitignore "$T"
+  check '(11) old name is a link -> exit 0' ok u11-oldlink
+  check '(11) old name is a link -> outside folder unchanged' test "$before" = "$(fx_tree "$OUT")"
+  check '(11) old name is a link -> backup is in a new real folder' new_backup u11-oldlink
+  check '(11) old name is a link -> backup has the original content' kept_in_backup u11-oldlink .claude/rules/a.md "$WORK/p11-oldlink.orig"
+
+  plain p11-oldfile; old="$T/.harness-backups/harness-undeploy-$FIXED_TIME"
+  printf 'mine\n\n# BEGIN harness local ignores\n.harness-backups/\n# END harness local ignores\n' > "$T/.gitignore"
+  cp "$T/.gitignore" "$WORK/p11-oldfile.orig"
+  mkdir -p "$old"; echo outside > "$OUT/victim"; ln -s "$OUT/victim" "$old/.gitignore"
+  before="$(fx_tree "$OUT")$(fx_tree "$old")"
+  PATH="$WORK/datebin:$PATH" undeploy u11-oldfile --apply "$T"
+  check '(11) .gitignore link in the old folder -> exit 0' ok u11-oldfile
+  check '(11) .gitignore link in the old folder -> outside file and the folder unchanged' test "$before" = "$(fx_tree "$OUT")$(fx_tree "$old")"
+  check '(11) .gitignore link in the old folder -> backup is in a new real folder' new_backup u11-oldfile
+  check '(11) .gitignore link in the old folder -> backup equals the .gitignore before the run' kept_in_backup u11-oldfile .gitignore "$WORK/p11-oldfile.orig"
+
+  # .harness-backups 자체가 링크이면 백업하는 실행은 dry-run 도 중단한다
+  for kind in outside inside dangling; do
+    plain "p11-$kind"
+    case "$kind" in
+      outside) dest="$OUT" ;;
+      inside) dest="$T/shared"; mkdir "$dest" ;;
+      dangling) dest="$WORK/nowhere11" ;;
+    esac
+    [ "$kind" = dangling ] || echo keep > "$dest/keep"
+    ln -s "$dest" "$T/.harness-backups"; before="$(state8)"
+    for mode in dry-run apply; do
+      name="u11-$kind-$mode"
+      if [ "$mode" = apply ]; then undeploy "$name" --apply --skip-gitignore "$T"; else undeploy "$name" --skip-gitignore "$T"; fi
+      check "(11) .harness-backups link ($kind), $mode -> exit 1" code "$name" 1
+      check "(11) .harness-backups link ($kind), $mode -> link path" says "$name" "$T/.harness-backups"
+      check "(11) .harness-backups link ($kind), $mode -> says nothing was changed" says "$name" '아무것도 바꾸지 않았습니다'
+      check "(11) .harness-backups link ($kind), $mode -> says to remove the link" says "$name" '링크를 치우'
+      check "(11) .harness-backups link ($kind), $mode -> mentions --no-backup" says "$name" '--no-backup'
+      check "(11) .harness-backups link ($kind), $mode -> nothing changed" test "$before" = "$(state8)"
+    done
+    before="$(fx_tree "$dest")"
+    undeploy "u11-$kind-nobackup" --apply --no-backup --skip-gitignore "$T"
+    check "(11) .harness-backups link ($kind), --no-backup -> exit 0" ok "u11-$kind-nobackup"
+    check "(11) .harness-backups link ($kind), --no-backup -> harness files removed" gone "$T/.claude"
+    check "(11) .harness-backups link ($kind), --no-backup -> link kept" test "$(readlink "$T/.harness-backups")" = "$dest"
+    check "(11) .harness-backups link ($kind), --no-backup -> link target unchanged" test "$before" = "$(fx_tree "$dest")"
+  done
+
+  # 백업 폴더를 만들 수 없으면 .venv 를 포함해 아무것도 지우지 않는다
+  mkdir "$WORK/mktempbin11"
+  printf '#!/bin/bash\ncase "$*" in *harness-undeploy-*) echo "mktemp: failed" >&2; exit 1 ;; esac\nexec /usr/bin/mktemp "$@"\n' > "$WORK/mktempbin11/mktemp"
+  chmod +x "$WORK/mktempbin11/mktemp"
+  for kind in file readonly mktemp; do
+    target "p11-$kind"
+    case "$kind" in
+      file) : > "$T/.harness-backups" ;;
+      readonly) mkdir "$T/.harness-backups"; chmod 500 "$T/.harness-backups" ;;
+    esac
+    before="$(fx_tree "$T")"
+    if [ "$kind" = mktemp ]; then
+      PATH="$WORK/mktempbin11:$PATH" undeploy "u11-$kind" --apply --skip-gitignore "$T"
+    else
+      undeploy "u11-$kind" --apply --skip-gitignore "$T"
+    fi
+    [ "$kind" != readonly ] || chmod 700 "$T/.harness-backups"
+    check "(11) backup folder cannot be made ($kind) -> exit 1" code "u11-$kind" 1
+    check "(11) backup folder cannot be made ($kind) -> .venv kept" test -d "$T/.harness/runtime/.venv"
+    check "(11) backup folder cannot be made ($kind) -> nothing changed" test "$before" = "$(fx_tree "$T")"
+  done
+  check '(11) backup folder cannot be made (mktemp) -> no .harness-backups left' gone "$WORK/p11-mktemp/.harness-backups"
+
+  # 실패한 실행: 저장한 백업이 없으면 빈 폴더를 남기지 않고, 있으면 그대로 둔다
+  mkdir "$WORK/rmdirbin11"
+  printf '#!/bin/bash\nfor a in "$@"; do\n  case "$a" in */.harness-backups|*/.harness-backups/*) : > "$RMDIR_MARK"; exit 9 ;; esac\ndone\nexec /bin/rmdir "$@"\n' > "$WORK/rmdirbin11/rmdir"
+  chmod +x "$WORK/rmdirbin11/rmdir"
+  for kind in first second rmdir keep; do
+    plain "p11-$kind" .claude/rules/a.md .claude/rules/b.md
+    first="$(node "$HELPER" read-files "$T/.harness/.deploy-manifest.json" | sed -n 1p)"
+    second="$(node "$HELPER" read-files "$T/.harness/.deploy-manifest.json" | sed -n 2p)"
+    cp "$T/$first" "$WORK/p11-$kind.orig"
+    [ "$kind" != keep ] || mkdir "$T/.harness-backups"
+    # 읽을 수 없는 파일은 백업의 복사가 실패한다
+    if [ "$kind" = second ]; then chmod 000 "$T/$second"; else chmod 000 "$T/$first"; fi
+    if [ "$kind" = rmdir ]; then
+      PATH="$WORK/rmdirbin11:$PATH" RMDIR_MARK="$WORK/rmdir11.mark" undeploy "u11-$kind" --apply --skip-gitignore "$T"
+    else
+      undeploy "u11-$kind" --apply --skip-gitignore "$T"
+    fi
+    chmod 644 "$T/$first" "$T/$second" 2>/dev/null
+    check "(11) backup fails ($kind) -> failure" failed "u11-$kind"
+  done
+  check '(11) first backup fails -> file kept' test -f "$WORK/p11-first/$first"
+  check '(11) first backup fails -> no .harness-backups left' gone "$WORK/p11-first/.harness-backups"
+  T="$WORK/p11-second"
+  check '(11) second backup fails -> the first backup is kept' kept_in_backup u11-second "$first" "$WORK/p11-second.orig"
+  check '(11) cleanup rmdir fails -> rmdir was called on the backup folder' test -e "$WORK/rmdir11.mark"
+  check '(11) cleanup rmdir fails -> same exit code as when cleanup works' test "$(cat "$WORK/u11-rmdir.rc")" = "$(cat "$WORK/u11-first.rc")"
+  check '(11) cleanup rmdir fails -> exit code is not 9' test "$(cat "$WORK/u11-rmdir.rc")" != 9
+  check '(11) existing empty .harness-backups -> kept and empty' test -d "$WORK/p11-keep/.harness-backups" -a -z "$(ls -A "$WORK/p11-keep/.harness-backups" 2>&1)"
+
+  # 성공한 실행: 알린 경로가 실제 백업 폴더다
+  plain p11-perm; chmod 640 "$T/.claude/rules/a.md"; cp "$T/.claude/rules/a.md" "$WORK/p11-perm.orig"
+  PATH="$WORK/datebin:$PATH" undeploy u11-perm --apply --skip-gitignore "$T"
+  check '(11) success -> exit 0' ok u11-perm
+  check '(11) success -> one backup: line' test "$(grep -c '^\[undeploy-harness\] backup: ' "$WORK/u11-perm.out")" = 1
+  check '(11) success -> the line names a new real folder' new_backup u11-perm
+  check '(11) success -> the folder holds the backup' kept_in_backup u11-perm .claude/rules/a.md "$WORK/p11-perm.orig"
+  check '(11) success -> folder mode is 0700' test "$(mode_of "$(backup_of u11-perm)")" = 700
+  check '(11) success -> file mode is kept' test "$(mode_of "$(backup_of u11-perm)/.claude/rules/a.md")" = 640
+}
+
+fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11
 fx_finish

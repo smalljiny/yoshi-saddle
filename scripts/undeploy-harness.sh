@@ -169,6 +169,45 @@ refuse_linked_parents() { # <목록 파일...>
 ${links}링크를 치우고 다시 실행하세요."
 }
 
+# .harness-backups 가 링크이면 백업 전체가 링크가 가리키는 곳에 생긴다. mktemp -d 는 상위 폴더의 링크를
+# 막지 않으므로 백업하는 실행은 dry-run 에서도 중단한다. 링크가 대상 안을 가리키거나 끊어져 있어도 같다.
+refuse_linked_backup_root() {
+  [ "$BACKUP_ENABLED" -eq 1 ] || return 0
+  [ ! -L "$BACKUP_ROOT" ] ||
+    die ".harness-backups 가 링크입니다. 아무것도 바꾸지 않았습니다. 링크를 치우거나 --no-backup 으로 다시 실행하세요: $BACKUP_ROOT"
+}
+
+# 이번 실행의 백업 폴더를 새로 만든다. 이름을 미리 알 수 없어, 같은 자리에 미리 놓인 링크를 따라가지 않는다.
+# 대상을 처음 바꾸기 전에 부른다. 만들지 못하면 아무것도 지우지 않고 끝난다.
+create_backup_dir() {
+  if ! exists "$BACKUP_ROOT"; then
+    mkdir "$BACKUP_ROOT" || die "백업 폴더를 만들지 못했습니다. 아무것도 지우지 않았습니다: $BACKUP_ROOT"
+    BACKUP_ROOT_CREATED=1
+  fi
+  BACKUP_DIR="$(mktemp -d "$BACKUP_ROOT/harness-undeploy-$TIMESTAMP.XXXXXX")" ||
+    die "백업 폴더를 만들지 못했습니다. 아무것도 지우지 않았습니다: $BACKUP_ROOT"
+}
+
+# 저장한 백업이 없으면 이번 백업 폴더를 지운다. 폴더가 아닌 항목이 하나라도 있으면 백업이므로 그대로 둔다.
+# .harness-backups 는 이번 실행이 만들었고 비어 있을 때만 지운다. rmdir 만 쓰므로 내용이 있는 폴더는 남는다.
+remove_empty_backup() {
+  if [ -n "$BACKUP_DIR" ] && [ -d "$BACKUP_DIR" ] && [ ! -L "$BACKUP_DIR" ]; then
+    if [ -z "$(find "$BACKUP_DIR" ! -type d 2>/dev/null | head -n 1)" ]; then
+      find "$BACKUP_DIR" -depth -type d -exec rmdir {} \; 2>/dev/null
+    fi
+  fi
+  [ "$BACKUP_ROOT_CREATED" -eq 0 ] || rmdir "$BACKUP_ROOT" 2>/dev/null
+  return 0
+}
+
+# 끝날 때(실패 포함) 임시 파일과 빈 백업 폴더를 정리한다. 정리가 실패해도 원래 종료 코드를 지킨다.
+on_exit() {
+  local code=$?
+  rm -f "$FILES_LIST" "$COMBINED_LIST" || true
+  remove_empty_backup || true
+  exit "$code"
+}
+
 # setup.sh 와 같은 폴더 잠금을 얻는다. 이 셸이 끝날 때까지 유지한다.
 acquire_lock() {
   local code=0 runtime="$TARGET_DIR/$RUNTIME_REL"
@@ -254,15 +293,21 @@ case "$TARGET_DIR/" in
 esac
 
 MANIFEST_PATH="$TARGET_DIR/.harness/.deploy-manifest.json"
+BACKUP_ROOT="$TARGET_DIR/.harness-backups"
+BACKUP_DIR=""
+BACKUP_ROOT_CREATED=0
 refuse_unsafe_paths
 require_manifest
 
+FILES_LIST=""
+COMBINED_LIST=""
+trap on_exit EXIT
 FILES_LIST="$(mktemp)"
 COMBINED_LIST="$(mktemp)"
-trap 'rm -f "$FILES_LIST" "$COMBINED_LIST"' EXIT
 
 load_plan
 refuse_linked_parents "$FILES_LIST"
+refuse_linked_backup_root
 
 # 첫 설치가 진행 중일 수 있으므로 .venv 가 없어도 잠근다. 잠그기 전에 읽은 내용은 잠금이 필요한지만
 # 정하고, 지울 대상은 잠근 뒤 다시 읽은 내용으로 정한다.
@@ -272,19 +317,21 @@ if [ "$DRY_RUN" -eq 0 ] && [ "$VENV_OWNED" -eq 1 ] && [ -d "$TARGET_DIR/$RUNTIME
   require_manifest
   load_plan
   refuse_linked_parents "$FILES_LIST"
+  refuse_linked_backup_root
 fi
 
 # dry-run 빈 디렉토리 예측용: FILES_LIST + 매니페스트 경로 합집합
 { cat "$FILES_LIST"; printf '%s\n' ".harness/.deploy-manifest.json"; } | sort -u > "$COMBINED_LIST"
 
 TIMESTAMP="$(date +%Y%m%d%H%M%S)"
-BACKUP_DIR="$TARGET_DIR/.harness-backups/harness-undeploy-$TIMESTAMP"
 
 info "target: $TARGET_DIR"
 if [ "$DRY_RUN" -eq 1 ]; then
   info "dry run: --apply 없이 실행됨. 실제로 아무것도 삭제되지 않습니다."
 else
   if [ "$BACKUP_ENABLED" -eq 1 ]; then
+    # .venv 를 지우기 전에 만든다. 첫 백업 때 만들면 .venv 를 지운 뒤에 실패할 수 있다.
+    create_backup_dir
     info "backup: $BACKUP_DIR"
   else
     info "backup: disabled"

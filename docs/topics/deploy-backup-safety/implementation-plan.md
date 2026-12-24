@@ -32,28 +32,29 @@ bash scripts/verify-deploy-parity.sh
 
 ## Story List
 
-### [ ] Story 1: 배포 해제가 src의 헬퍼를 쓰게 한다
+### [x] Story 1: 배포 해제가 src의 헬퍼를 쓰게 한다
 - **Type**: infra
 - **Goal**: 루트 `.harness`가 없거나 옛 버전이어도 배포 해제가 받은 커밋의 헬퍼로 동작하게 한다.
 - **Tasks**:
-  - [ ] T1.1 — 배포 해제 시험의 저장소 사본을 src/.harness 배치로 바꾼다
+  - [x] T1.1 — 배포 해제 시험의 저장소 사본을 src/.harness 배치로 바꾼다
     - `scripts/undeploy-harness.test.sh` 20~26행: 루트 `.harness` 대신 `$REPO/src/.harness`에 복사하고 `HELPER`와 주석을 고친다.
     - t9: `$REPO/.harness` 대신 `$REPO/src`를 `$W/repo/`에 복사한다.
-  - [ ] T1.2 — 루트 헬퍼의 상태별 시험을 추가한다
+  - [x] T1.2 — 루트 헬퍼의 상태별 시험을 추가한다
     - 새 묶음을 만들어 `fx_parallel` 목록과 머리말의 시험 목록에 넣는다. 저장소 사본은 다른 묶음과 나누어 쓴다.
     - 경우: 루트 `.harness` 없음, 실행하면 종료 코드 1로 끝나는 루트 헬퍼, 정상인 루트 헬퍼가 있지만 `src/`의 헬퍼 없음.
-  - [ ] T1.3 — 고치기 전 코드에서 새 시험이 실패하는지 확인한다
-  - [ ] T1.4 — 배포 해제의 HELPER를 src 아래 경로로 바꾼다
+  - [x] T1.3 — 고치기 전 코드에서 새 시험이 실패하는지 확인한다
+  - [x] T1.4 — 배포 해제의 HELPER를 src 아래 경로로 바꾼다
     - `scripts/undeploy-harness.sh` 236행: `$SOURCE_DIR/.harness/scripts/deploy-manifest.js`. 루트 사본으로 대체하지 않는다. 238행의 존재 확인은 유지한다.
-  - [ ] T1.5 — 배포 시험에서 필요 없어진 루트 헬퍼 복사를 뺀다
+  - [x] T1.5 — 배포 시험에서 필요 없어진 루트 헬퍼 복사를 뺀다
     - `scripts/deploy-harness.test.sh` 281~282행의 주석과 `cp`는 옛 헬퍼 경로 때문에 있던 것이다.
 - **Completion Criteria**:
-  - [ ] T1.4 전 코드에서 루트 `.harness`가 없는 경우와 루트 헬퍼가 실패하는 경우의 시험이 `FAIL`로 나온다
-  - [ ] 시험: 루트 `.harness`가 없는 저장소에서 `--apply`가 종료 코드 0으로 끝나고 하네스 파일이 지워진다
-  - [ ] 시험: 실행하면 실패하는 헬퍼가 루트에 있는 저장소에서도 `--apply`가 종료 코드 0으로 끝나고 하네스 파일이 지워진다
-  - [ ] 시험: `src/`의 헬퍼가 없으면 루트 헬퍼가 있어도 종료 코드 1이고, 메시지에 `src/` 아래 경로가 있으며 대상은 그대로다
-  - [ ] `grep -n 'REPO_DIR/.harness' scripts/undeploy-harness.sh`가 출력 없이 종료 코드 1로 끝난다
-  - [ ] 기존 시험 네 개가 통과한다
+  - [x] T1.4 전 코드에서 루트 `.harness`가 없는 경우와 루트 헬퍼가 실패하는 경우의 시험이 `FAIL`로 나온다
+  - [x] 시험: 루트 `.harness`가 없는 저장소에서 `--apply`가 종료 코드 0으로 끝나고 하네스 파일이 지워진다
+  - [x] 시험: 실행하면 실패하는 헬퍼가 루트에 있는 저장소에서도 `--apply`가 종료 코드 0으로 끝나고 하네스 파일이 지워진다
+  - [x] 시험: `src/`의 헬퍼가 없으면 루트 헬퍼가 있어도 종료 코드 1이고, 메시지에 `src/` 아래 경로가 있으며 대상은 그대로다
+  - [x] `grep -n 'REPO_DIR/.harness' scripts/undeploy-harness.sh`가 출력 없이 종료 코드 1로 끝난다
+  - [x] 기존 시험 네 개가 통과한다
+- **Done**: d60c58f9520d609962032c55b752fd5bfadd561c
 - **Commit**: `fix(script): 배포 해제가 src의 헬퍼를 쓴다`
   ```
   루트 .harness는 git이 추적하지 않아 clone 직후에는 없고, 헬퍼를 고친 커밋을
