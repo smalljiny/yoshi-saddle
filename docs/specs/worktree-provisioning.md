@@ -220,6 +220,8 @@ T3은 블록 안에서 `MAIN`을 다시 정한다. 그다음 main 상태 파일�
 - 같은 worktree에 대한 `provision.sh`의 동시 실행은 보장하지 않는다. 잠금이 없어 한 실행이 다른 실행의 임시 폴더를 지울 수 있다. 실행이 모두 끝난 뒤 한 번 더 실행한다.
 - `.codex`·`.mcp.json`·`.serena`는 링크라서, 세션이 셸로 읽으면 권한 창이 뜰 수 있다.
 - 2단계와 4단계가 복사하는 폴더 가운데 main에서 소유자 쓰기 권한이 없는 폴더(하위 폴더 포함)는 worktree의 사본에서 소유자 쓰기 권한이 더해진다.
+- `.gitignore`가 `.claude/*`를 무시하고 `!.claude/settings.json`으로 그 파일만 다시 포함하는 저장소에서, main의 `settings.json`이 아직 커밋되지 않았으면 6단계가 `.claude`를 등록해 그 파일이 main에서도 `git status`에 나오지 않는다. 먼저 커밋하거나 `git add -f`로 추가한다.
+- 3단계의 복사가 실패하거나 끊기면 임시 사본 `.harness.provision-tmp`가 `git status`에 나타난다. 다음 실행이 지운다.
 - worktree 사본에서 대상 토픽이 이미 제거됐으면(`/flow-done` 뒤 재실행) 5단계가 종료 코드 3으로 멈춘다. 이때 worktree는 이미 있으므로 teardown으로 진행한다.
 - 7단계는 worktree 루트의 `package.json`만 본다(하위 디렉터리만 있는 모노레포는 대상이 아니다). Node 패키지 관리자가 아닌 도구(Deno 등)는 판별하지 않는다.
 - 고정 설치는 패키지의 라이프사이클 스크립트(`preinstall`·`postinstall`·`prepare` 등)를 실행한다. 신뢰하는 브랜치를 전제로 한다.
