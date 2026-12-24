@@ -7,7 +7,7 @@
 #   (1) 상태 표의 배포 해제 열         (2) 링크와 매니페스트 없음    (3) .venv 삭제 실패와 재실행
 #   (4) 잠금: 필요한 경우와 다시 읽기  (5) 설치와 겹침               (6) 잠금 시간 초과, lockf 없음
 #   (7) dry-run                       (8) 하네스 파일의 상위 폴더인 링크
-#   (9) CDPATH 와 상대 경로
+#   (9) CDPATH 와 상대 경로         (10) 루트 헬퍼의 상태
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -21,9 +21,9 @@ fx_fake_uv "$BIN"
 REPO="$WORK/repo"
 mkdir -p "$REPO/src"
 cp -R "$FX_REPO/scripts" "$REPO/scripts"
-# undeploy 는 저장소 루트 .harness 의 헬퍼를 쓴다 (self-sync 결과와 같은 위치).
-cp -R "$FX_REPO/src/.harness" "$REPO/.harness"
-HELPER="$REPO/.harness/scripts/deploy-manifest.js"
+# undeploy 는 배포와 같이 src/ 의 헬퍼를 쓴다. 루트 .harness 는 두지 않는다.
+cp -R "$FX_REPO/src/.harness" "$REPO/src/.harness"
+HELPER="$REPO/src/.harness/scripts/deploy-manifest.js"
 
 write_manifest() { # <target> <files...>
   local target="$1"; shift
@@ -415,7 +415,7 @@ t8() {
 t9() {
   local W="$WORK/cd9" decoy="$WORK/decoy9" root before
   mkdir -p "$W/repo" "$decoy/repo/scripts"
-  cp -R "$REPO/scripts" "$REPO/.harness" "$W/repo/"
+  cp -R "$REPO/scripts" "$REPO/src" "$W/repo/"
   for root in "$W" "$decoy"; do
     mkdir -p "$root/proj/.claude/rules"; echo a > "$root/proj/.claude/rules/a.md"
     write_manifest "$root/proj" .claude/rules/a.md
@@ -429,5 +429,33 @@ t9() {
   check '(9) CDPATH -> CDPATH folder unchanged' test "$before" = "$(fx_tree "$decoy")"
 }
 
-fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9
+# ---------- (10) 루트 헬퍼의 상태 ----------
+# 루트 .harness 는 git 이 추적하지 않아 없거나 옛 버전일 수 있다. 해제는 src/ 의 헬퍼만 쓴다.
+t10() {
+  local state R before src_helper
+  for state in no-root root-fails no-src; do
+    R="$WORK/repo10-$state"; mkdir -p "$R/src"
+    cp -R "$FX_REPO/scripts" "$R/scripts"
+    cp -R "$FX_REPO/src/.harness" "$R/src/.harness"
+    src_helper="$R/src/.harness/scripts/deploy-manifest.js"
+    case "$state" in
+      root-fails) mkdir -p "$R/.harness/scripts"; printf 'process.exit(1)\n' > "$R/.harness/scripts/deploy-manifest.js" ;;
+      no-src) cp -R "$R/src/.harness" "$R/.harness"; rm "$src_helper" ;;
+    esac
+    plain "p10-$state"; before="$(state8)"
+    UNDEPLOY="$R/scripts/undeploy-harness.sh" undeploy "u10-$state" --apply --skip-gitignore "$T"
+    if [ "$state" = no-src ]; then
+      check '(10) no helper in src/ -> exit 1' code u10-no-src 1
+      check '(10) no helper in src/ -> message names the src/ path' says u10-no-src "$src_helper"
+      check '(10) no helper in src/ -> nothing changed' test "$before" = "$(state8)"
+    else
+      check "(10) $state -> exit 0" ok "u10-$state"
+      check "(10) $state -> harness files removed" gone "$T/.claude"
+      check "(10) $state -> manifest removed" gone "$T/.harness"
+    fi
+  done
+  check '(10) no-root -> the repository copy has no root .harness' gone "$WORK/repo10-no-root/.harness"
+}
+
+fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9 t10
 fx_finish

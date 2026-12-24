@@ -233,7 +233,7 @@ done
 SCRIPT_DIR="$(resolve_script_dir)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 SOURCE_DIR="$REPO_DIR/src"
-HELPER="$REPO_DIR/.harness/scripts/deploy-manifest.js"
+HELPER="$SOURCE_DIR/.harness/scripts/deploy-manifest.js"
 
 [ -f "$HELPER" ] || die "deploy-manifest.js 헬퍼를 찾을 수 없습니다: $HELPER"
 
