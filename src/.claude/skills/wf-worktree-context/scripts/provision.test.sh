@@ -1051,6 +1051,12 @@ no_line() { ! grep -qF -- "$2" "$1/stdout" && ! grep -qF -- "$2" "$1/stderr"; }
 warned_once() { line_has "$1/stderr" '[2] WARN' "$2" && ! grep -qF '[2] WARN' "$1/stdout"; }
 record_of() { printf '%s/provision-tmp-path' "$(git -C "$1" rev-parse --absolute-git-dir)"; }
 no_temp() { absent "$(record_of "$1")" && [ -z "$(find "$1" -maxdepth 1 -name '.provision-tmp.*')" ]; }
+# not_shown <worktree> <text...> — git status 에 그 글자가 든 경로가 없다(폴더 안의 파일까지 본다).
+not_shown() {
+  local wt="$1" shown text; shift
+  shown="$(git -C "$wt" status --porcelain --untracked-files=all)" || return 1
+  for text in "$@"; do case "$shown" in *"$text"*) return 1 ;; esac; done
+}
 # recorded_tmp <worktree> — 기록된 임시 폴더의 경로. 기록이 없거나 폴더가 없으면 실패한다.
 recorded_tmp() {
   local name
@@ -1173,6 +1179,8 @@ make_inject_fixture x8
 run_killed cp
 check "X8 killed at the intended call" was_killed
 check "X8 killed: recorded temporary folder exists" test -n "$(recorded_tmp "$WT")"
+check "X8 killed: temporary folder holds a copied file" test -n "$(find "$(recorded_tmp "$WT")/.claude" -type f)"
+check "X8 killed: temporary folder not in git status" not_shown "$WT" .provision-tmp
 # 읽기 전용 폴더를 복사하다 끊긴 상태를 더한다.
 if KILLED_TMP="$(recorded_tmp "$WT")"; then
   mkdir "$KILLED_TMP/ro"; : > "$KILLED_TMP/ro/f"; chmod 555 "$KILLED_TMP/ro"
@@ -1322,6 +1330,48 @@ run_prov "$OUT/again" "$TOPIC" "$FIX"
 check "X20 rerun exit code 0" rc_is "$OUT/again" 0
 check "X20 rerun link kept" link_to "$WT/.claude" "$FIX/.claude"
 check "X20 rerun one WARN on stderr only" warned_once "$OUT/again" .claude
+
+# --- (X21) .secrets 를 일부만 복사하고 실패 → 불완전한 사본을 남기지 않고, 재실행이 다시 복사 ---
+make_inject_fixture x21
+printf 'late\n' > "$FIX/.secrets/z"; chmod 000 "$FIX/.secrets/z"
+run_prov "$OUT/failed" "$TOPIC" "$FIX" 2>/dev/null
+check "X21 failed: exit code 1" rc_is "$OUT/failed" 1
+check "X21 failed: no .secrets in the worktree" absent "$WT/.secrets"
+check "X21 failed: nothing injected shows up" not_shown "$WT" .provision-tmp .claude .agents AGENTS.md CLAUDE.md .secrets
+chmod 600 "$FIX/.secrets/z"
+run_prov "$OUT/rerun" "$TOPIC" "$FIX"
+check "X21 rerun exit code 0" rc_is "$OUT/rerun" 0
+check "X21 rerun .secrets equal to main" same_dir "$FIX/.secrets" "$WT/.secrets"
+check "X21 rerun no temporary folder or record" no_temp "$WT"
+check "X21 rerun worktree status clean" status_is "$WT" ""
+
+# --- (X22) .secrets 의 이름을 바꾸기 전에 강제 종료 → 임시 사본이 드러나지 않고 재실행이 완료 ---
+make_inject_fixture x22
+run_killed .secrets before
+check "X22 killed at the intended call" was_killed
+check "X22 killed: no .secrets in the worktree" absent "$WT/.secrets"
+check "X22 killed: temporary copy not in git status" not_shown "$WT" .provision-tmp .secrets
+run_prov "$OUT/rerun" "$TOPIC" "$FIX"
+check "X22 rerun exit code 0" rc_is "$OUT/rerun" 0
+check "X22 rerun .secrets equal to main" same_dir "$FIX/.secrets" "$WT/.secrets"
+check "X22 rerun no temporary folder or record" no_temp "$WT"
+
+# --- (X23) main 의 .secrets 가 읽기 전용 폴더 / 링크 ---
+make_inject_fixture x23
+chmod 600 "$FIX/.secrets/key"; chmod 500 "$FIX/.secrets"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "X23 exit code 0" rc_is "$OUT" 0
+check "X23 .secrets equal to main" same_dir "$FIX/.secrets" "$WT/.secrets"
+check "X23 copy is 700 and the file is 600" test "$(mode_of "$WT/.secrets") $(mode_of "$WT/.secrets/key")" = "700 600"
+check "X23 main .secrets still 500" mode_is "$FIX/.secrets" 500
+chmod 700 "$FIX/.secrets"
+mv "$FIX/.secrets" "$WORK/x23/vault"; ln -s "$WORK/x23/vault" "$FIX/.secrets"; chmod 500 "$WORK/x23/vault"
+rm -rf "${WT:?}/.secrets"
+run_prov "$OUT/link" "$TOPIC" "$FIX"
+check "X23 link: exit code 0" rc_is "$OUT/link" 0
+check "X23 link: copied as a link" link_to "$WT/.secrets" "$WORK/x23/vault"
+check "X23 link: target permissions unchanged" mode_is "$WORK/x23/vault" 500
+chmod 700 "$WORK/x23/vault"
 
 # ===================== 제외 목록 등록(6단계): 배포 대상 형태 =====================
 NINE="$COPY_FOUR $LINK_THREE .harness .secrets"
@@ -1517,6 +1567,17 @@ run_prov "$OUT" "$TOPIC" "$FIX"
 check "Y14 exit code 0" rc_is "$OUT" 0
 check "Y14 .claude registered once" registered_once .claude
 check "Y14 worktree status clean" status_is "$WT" ""
+
+# --- (Y15) 등록 전인 5단계에서 멈춤 → 넣은 항목은 등록하고 종료 코드는 그대로 ---
+make_inject_fixture y15
+add_worktree
+mkdir -p "$WT/docs"; ln -s "$FIX/docs/_local" "$WT/docs/_local"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "Y15 exit code 1" rc_is "$OUT" 1
+check "Y15 stopped at step 5" stderr_has "$OUT" "[5] symlink found: docs/_local"
+check "Y15 fixture: .claude and .secrets are in the worktree" test -d "$WT/.claude" -a -d "$WT/.secrets"
+check "Y15 nine candidates registered once" registered_once $NINE
+check "Y15 injected items not in git status" not_shown "$WT" $NINE
 
 # ===================== 하네스 원본 저장소 형태 =====================
 REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"

@@ -206,6 +206,74 @@ is_tracked() {
   [ -n "$out" ]
 }
 
+# in_main <item> — main 에 있으면 참. 복사 항목은 끊어진 링크도 2단계가 넣으므로 있는 것으로 본다.
+in_main() {
+  case " $COPY_ITEMS " in
+    *" $1 "*) exists "$MAIN/$1" ;;
+    *) [ -e "$MAIN/$1" ] ;;
+  esac
+}
+
+# is_exposed <item> — git 이 추적하지도 무시하지도 않는 경로가 있으면 참. git 실패는 직접 끝낸다.
+# --no-empty-directory: 안의 파일이 모두 무시되는 폴더(.claude/* 패턴 등)는 git status 에 없으므로 뺀다.
+is_exposed() {
+  local out
+  out="$(git -C "$WT" ls-files --others --exclude-standard --directory --no-empty-directory -- "$1")" ||
+    { echo "git ls-files --others failed for $1 in $WT" >&2; exit 1; }
+  [ -n "$out" ]
+}
+
+# add_excludes <item>... — 없는 줄만 더한다. 파일이 없으면 만들고, 마지막 줄에 개행이 없으면 먼저 붙인다.
+add_excludes() {
+  local item
+  if ! mkdir -p "$(dirname "$EXCLUDE")" || ! touch "$EXCLUDE" || [ ! -f "$EXCLUDE" ] || [ ! -r "$EXCLUDE" ]; then
+    echo "[6] could not create or read $EXCLUDE" >&2
+    exit 1
+  fi
+  for item in "$@"; do
+    if grep -qxF -- "$item" "$EXCLUDE"; then continue; fi
+    if [ -s "$EXCLUDE" ] && [ -n "$(tail -c 1 "$EXCLUDE")" ]; then printf '\n' >> "$EXCLUDE"; fi
+    printf '%s\n' "$item" >> "$EXCLUDE"
+  done
+}
+
+# register_exposed — 지금 미추적으로 드러나는 주입 후보를 공용 제외 목록에 등록한다(6단계).
+register_exposed() {
+  local common candidates item exc=""
+  # main 의 .git 이 파일(연결된 worktree 등)이어도 git 이 읽는 공용 디렉토리를 쓴다.
+  common="$(cd "$MAIN" && git rev-parse --git-common-dir)" || exit 1
+  common="$(cd "$MAIN" && CDPATH= cd "$common" && pwd)" || exit 1
+  EXCLUDE="$common/info/exclude"
+  # 원본 저장소 형태에서는 1b 가 만드는 다섯 항목을 뺀다: 이름 패턴은 모든 깊이에 맞아 src/.claude 의
+  # 새 파일까지 가린다. 이 항목들은 저장소의 .gitignore 가 맡는다.
+  candidates="$COPY_ITEMS $LINK_ITEMS .harness .secrets"
+  if [ -n "$SOURCE_REPO" ]; then candidates="$LINK_ITEMS .secrets"; fi
+  for item in $candidates; do
+    if ! in_main "$item"; then continue; fi
+    # 일부 파일만 추적하는 폴더도 뺀다: 등록하면 그 폴더의 새 파일이 git status 에서 사라진다.
+    if is_tracked "$item"; then continue; fi
+    if is_exposed "$item"; then exc="$exc $item"; fi
+  done
+  if [ -n "$exc" ]; then
+    # shellcheck disable=SC2086  # 공백으로 나눈 고정 이름 목록
+    add_excludes $exc
+    echo "[6] shared exclude ensured:$exc"
+  else
+    echo "[6] no injected items to exclude"
+  fi
+}
+
+# on_exit — 6단계 전에 실패로 끝나면 그때까지 넣은 항목을 등록한다: 사본에는 settings.local.json·.secrets 가
+# 있어 git status 에 드러난 채로 두면 커밋될 수 있다. 종료 코드는 바꾸지 않는다.
+REGISTER_TRIED=""
+on_exit() {
+  local rc=$?
+  trap - EXIT
+  if [ "$rc" -ne 0 ] && [ -z "$REGISTER_TRIED" ]; then (register_exposed) >&2 || true; fi
+  exit "$rc"
+}
+trap on_exit EXIT
+
 # links_to_main <item> — worktree 의 항목이 main 의 같은 항목을 가리키는 링크이면 참. 링크 문자열의
 # 표기는 따지지 않는다. main 의 항목이 끊어진 링크이면 -ef 로 비교할 수 없어 링크 문자열로 확인한다.
 links_to_main() {
@@ -256,13 +324,22 @@ clean_recorded_tmp() {
 
 # make_tmp — 임시 폴더를 만든 뒤 이름을 기록한다. 만들지 못하면 아무것도 바꾸지 않고 끝낸다.
 make_tmp() {
-  TMP_DIR="$(mktemp -d "$WT/.provision-tmp.XXXXXX")" || { echo "[2] could not create a temporary folder in $WT" >&2; exit 1; }
+  TMP_DIR="$(mktemp -d "$WT/.provision-tmp.XXXXXX")" || { echo "could not create a temporary folder in $WT" >&2; exit 1; }
   if ! printf '%s\n' "${TMP_DIR##*/}" > "$TMP_RECORD"; then
     rmdir "$TMP_DIR"
     rm -f "$TMP_RECORD"
-    echo "[2] could not write $TMP_RECORD" >&2
+    echo "could not write $TMP_RECORD" >&2
     exit 1
   fi
+  # 끊겨서 남아도 안의 사본이 git status 에 드러나지 않게 폴더가 자신을 무시한다.
+  printf '*\n' > "$TMP_DIR/.gitignore"
+}
+
+# finish_tmp — 사본을 모두 옮긴 임시 폴더와 기록을 지운다.
+finish_tmp() {
+  rm "$TMP_DIR/.gitignore"
+  rmdir "$TMP_DIR"
+  rm "$TMP_RECORD"
 }
 
 # stage_copy <item> — 임시 폴더에 사본을 만든다. 폴더 사본은 원본 권한에 소유자 쓰기를 더한다: macOS 는
@@ -322,8 +399,7 @@ if [ -n "$TMP_DIR" ]; then
     if [ -L "$WT/$item" ]; then rm "$WT/$item"; fi
     mv "$TMP_DIR/$item" "$WT/$item"
   done
-  rmdir "$TMP_DIR"
-  rm "$TMP_RECORD"
+  finish_tmp
 fi
 echo "[2] copied:${TO_COPY:- (none — all tracked/present/absent)}"
 if [ -n "$TO_CONVERT" ]; then echo "[2] converted:$TO_CONVERT"; fi
@@ -364,10 +440,16 @@ else
 fi
 
 # --- 4. env copy (격리, 값 변경 안전). .secrets 는 never-tracked → 있으면 copy ---
+# 2단계와 같은 임시 폴더에서 복사한 뒤 이름을 바꾼다: 일부만 복사된 .secrets 가 남으면 재실행이 건너뛴다.
 if [ -e "$WT/.secrets" ]; then
   echo "[4] .secrets exists — skip"
 elif [ -e "$MAIN/.secrets" ]; then
-  cp -R "$MAIN/.secrets" "$WT/.secrets"
+  make_tmp
+  cp -R "$MAIN/.secrets" "$TMP_DIR/.secrets"
+  # macOS 는 읽기 전용 폴더를 다른 폴더로 옮기지 못한다. 링크는 링크로 복사되므로 건드리지 않는다.
+  if [ -d "$TMP_DIR/.secrets" ] && [ ! -L "$TMP_DIR/.secrets" ]; then add_dir_write "$TMP_DIR/.secrets"; fi
+  mv "$TMP_DIR/.secrets" "$WT/.secrets"
+  finish_tmp
   echo "[4] .secrets copied"
 else
   echo "[4] no .secrets — skip"
@@ -415,60 +497,8 @@ fi
 #         공용 exclude 는 브랜치 독립·전 worktree 적용이라 커밋된 .gitignore 상태와
 #         무관하게 worktree status 를 clean 하게 유지한다. symlink 는 slash-less 패턴만
 #         매칭되므로 slash 없이 등록한다. 이번 실행에서 넣었는지는 보지 않는다. ---
-# main 의 .git 이 파일(연결된 worktree 등)이어도 git 이 읽는 공용 디렉토리를 쓴다.
-GIT_COMMON="$(cd "$MAIN" && git rev-parse --git-common-dir)" || exit 1
-GIT_COMMON="$(cd "$MAIN" && CDPATH= cd "$GIT_COMMON" && pwd)" || exit 1
-EXCLUDE="$GIT_COMMON/info/exclude"
-
-# in_main <item> — main 에 있으면 참. 복사 항목은 끊어진 링크도 2단계가 넣으므로 있는 것으로 본다.
-in_main() {
-  case " $COPY_ITEMS " in
-    *" $1 "*) exists "$MAIN/$1" ;;
-    *) [ -e "$MAIN/$1" ] ;;
-  esac
-}
-
-# is_exposed <item> — git 이 추적하지도 무시하지도 않는 경로가 있으면 참. git 실패는 직접 끝낸다.
-# --no-empty-directory: 안의 파일이 모두 무시되는 폴더(.claude/* 패턴 등)는 git status 에 없으므로 뺀다.
-is_exposed() {
-  local out
-  out="$(git -C "$WT" ls-files --others --exclude-standard --directory --no-empty-directory -- "$1")" ||
-    { echo "git ls-files --others failed for $1 in $WT" >&2; exit 1; }
-  [ -n "$out" ]
-}
-
-# add_excludes <item>... — 없는 줄만 더한다. 파일이 없으면 만들고, 마지막 줄에 개행이 없으면 먼저 붙인다.
-add_excludes() {
-  local item
-  if ! mkdir -p "$(dirname "$EXCLUDE")" || ! touch "$EXCLUDE" || [ ! -f "$EXCLUDE" ] || [ ! -r "$EXCLUDE" ]; then
-    echo "[6] could not create or read $EXCLUDE" >&2
-    exit 1
-  fi
-  for item in "$@"; do
-    if grep -qxF -- "$item" "$EXCLUDE"; then continue; fi
-    if [ -s "$EXCLUDE" ] && [ -n "$(tail -c 1 "$EXCLUDE")" ]; then printf '\n' >> "$EXCLUDE"; fi
-    printf '%s\n' "$item" >> "$EXCLUDE"
-  done
-}
-
-# 원본 저장소 형태에서는 1b 가 만드는 다섯 항목을 뺀다: 이름 패턴은 모든 깊이에 맞아 src/.claude 의
-# 새 파일까지 가린다. 이 항목들은 저장소의 .gitignore 가 맡는다.
-CANDIDATES="$COPY_ITEMS $LINK_ITEMS .harness .secrets"
-if [ -n "$SOURCE_REPO" ]; then CANDIDATES="$LINK_ITEMS .secrets"; fi
-EXC=""
-for item in $CANDIDATES; do
-  if ! in_main "$item"; then continue; fi
-  # 일부 파일만 추적하는 폴더도 뺀다: 등록하면 그 폴더의 새 파일이 git status 에서 사라진다.
-  if is_tracked "$item"; then continue; fi
-  if is_exposed "$item"; then EXC="$EXC $item"; fi
-done
-if [ -n "$EXC" ]; then
-  # shellcheck disable=SC2086  # 공백으로 나눈 고정 이름 목록
-  add_excludes $EXC
-  echo "[6] shared exclude ensured:$EXC"
-else
-  echo "[6] no injected items to exclude"
-fi
+REGISTER_TRIED="1"
+register_exposed
 
 # --- 7. 생성물 복원: node_modules 재생성 (package.json 있을 때만) ---
 # worktree 에서 git 이 추적하는 lockfile 로 패키지 관리자를 정하고 고정 설치한다(lockfile 을 쓰지 않음).

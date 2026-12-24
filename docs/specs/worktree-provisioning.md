@@ -38,7 +38,7 @@ src/.claude/skills/flow-worktree/
 | 1b. self-sync | 하네스 원본 저장소에서만 실행한다(아래 Behavior) |
 | 2. 복사와 링크 주입 | `.claude`·`.agents`·`AGENTS.md`·`CLAUDE.md`는 복사하고 `.codex`·`.mcp.json`·`.serena`는 main으로 링크한다. git이 추적하는 항목은 넣지 않는다. main을 가리키는 기존 링크는 복사본으로 바꾼다(아래 Behavior) |
 | 3. `.harness` 복사 | worktree에 없을 때만(끊어진 링크도 있는 것으로 본다) main에서 `.harness/runtime/.venv`를 빼고 복사한다. 임시 이름 `.harness.provision-tmp`로 복사한 뒤 이름을 바꾸므로, 끊긴 실행이 불완전한 `.harness`를 남기지 않는다. 남은 임시 사본은 다음 실행이 지운다 |
-| 4. `.secrets` 복사 | main에 있고 worktree에 없을 때 복사한다 |
+| 4. `.secrets` 복사 | main에 있고 worktree에 없을 때 복사한다. 2단계와 같은 방식의 임시 폴더에서 복사한 뒤 이름을 바꾸므로, 실패하거나 끊긴 실행이 불완전한 `.secrets`를 남기지 않는다 |
 | 5. `docs/_local` | per-worktree 실디렉토리. main의 로컬 토픽 폴더(`docs/_local/topics/<topic>/`, 리뷰 보고서 등)와 `dev-context.json`만 없을 때 복사한다. 스펙·계획·결정 기록(`docs/topics/<topic>/`)은 base 체크아웃이 제공하므로 복사하지 않는다. main에 로컬 토픽 폴더가 없으면 빈 `docs/_local/topics/`만 둔다. 사본이 있으면 실행마다 hub의 `dev-context.js scope-topic --topic=<topic>`으로 사본에 대상 토픽만 남기고 `current_topic`을 대상 토픽으로 둔다(`[5] state copy scoped to <topic>`). 사본에 대상 토픽이 없으면 종료 코드 3으로 멈추고 사본은 바꾸지 않는다. 쓰기 전에 worktree의 `docs`·`docs/_local`·`docs/_local/topics`·`docs/_local/topics/<topic>`·`docs/_local/dev-context.json`이 심볼릭 링크인지 확인하고, 하나라도 링크면 `[5] symlink found: <항목> — run teardown, then provision again`을 stderr에 내고 종료 코드 1로 끝난다(링크를 거쳐 main 상태 파일의 토픽을 지우지 않게 한다) |
 | 6. exclude | 주입 후보 가운데 지금 미추적으로 드러나는 항목을 main의 공용 `.git/info/exclude`에 등록한다(아래 Behavior) |
 | 7. 의존성 설치 | `package.json`이 있으면 worktree에서 git이 추적하는 lockfile로 패키지 관리자를 정해 고정 설치한다(아래 Behavior). 없으면 `[7] no package.json — install skip`. 이어서 worktree의 하네스 Python 환경을 설치한다(아래 Behavior) |
@@ -92,9 +92,9 @@ src/.claude/skills/flow-worktree/
 복사는 worktree 루트의 임시 폴더에서 한다. 기록 파일은 `<git-dir>/provision-tmp-path`이고 폴더 이름 한 줄을 담는다.
 
 1. 기록 파일이 있으면 적힌 이름이 `.provision-tmp.`로 시작하고 `/`가 없으며 링크가 아닌 폴더일 때만 그 폴더를 지운다. 지우기 전에 그 안의 폴더에 소유자 쓰기 권한을 준다. 그다음 기록 파일을 지운다. 기록되지 않은 `.provision-tmp.*`는 지우지 않는다.
-2. 복사하거나 바꿀 항목이 있으면 `mktemp -d`로 `.provision-tmp.<난수>`를 만들고 이름을 기록한다. 만들지 못하면 아무것도 바꾸지 않고 종료 코드 1로 끝난다.
+2. 복사하거나 바꿀 항목이 있으면 `mktemp -d`로 `.provision-tmp.<난수>`를 만들고 이름을 기록한다. 폴더 안에 `*` 한 줄을 담은 `.gitignore`를 두어, 끊겨서 남아도 사본이 `git status`에 드러나지 않게 한다. 폴더를 만들지 못하면 아무것도 바꾸지 않고 종료 코드 1로 끝난다.
 3. 모든 사본을 임시 폴더에 완성한 뒤, 항목마다 기존 링크를 지우고 최종 이름으로 바꾼다. 복사 중에 끊기면 기존 링크가 남고, 링크를 지운 뒤에 끊기면 다음 실행이 다시 복사한다.
-4. 빈 임시 폴더와 기록 파일을 지운다.
+4. 임시 폴더와 기록 파일을 지운다.
 
 git 추적 확인이 실패하거나 폴더 이름을 기록하지 못해도 종료 코드 1로 끝난다.
 
@@ -107,6 +107,8 @@ git 추적 확인이 실패하거나 폴더 이름을 기록하지 못해도 종
 1. main에 있다. 복사 항목 네 개는 끊어진 링크도 있는 것으로 본다.
 2. worktree에서 git이 추적하지 않는다(2단계와 같은 정의).
 3. worktree에서 `git ls-files --others --exclude-standard --directory --no-empty-directory -- <항목>`이 한 줄 이상 출력한다. `--no-empty-directory`가 없으면 안의 파일이 모두 무시되는 폴더(`.gitignore`의 `.claude/*` 등)도 출력돼, 등록한 뒤에는 `!.claude/settings.json`처럼 다시 포함한 파일이 가려진다.
+
+2단계부터 6단계 전까지 실패로 끝나면, 끝나기 전에 그때까지 넣은 후보를 같은 기준으로 등록한다. 출력은 stderr에 쓰고 종료 코드는 바꾸지 않는다. `kill -9`처럼 스크립트가 처리할 수 없는 종료는 재실행이 채운다.
 
 다음 항목은 `git status`에 남는다.
 
@@ -201,7 +203,7 @@ T3은 블록 안에서 `MAIN`을 다시 정한다. 그다음 main 상태 파일�
 
 | 픽스처 | 케이스 |
 |---|---|
-| 배포 대상 형태 | C(설정 base, 복사본·링크, 격리), C2(`.harness` 링크 회귀를 격리 확인이 드러냄), D(base 미설정이면 `develop`이 있어도 기본값 없이 종료 코드 3), S1–S4(다른 토픽 제거, 재실행 정리, 옛 `.harness` 사본에서도 hub CLI로 정리, 대상 토픽 없음 → 종료 코드 3·사본 불변), S5a·S5b(`docs/_local`·상태 사본이 main 링크 → 종료 코드 1·main 상태 파일 불변), E(`--base` 우선), E2·E3(잘못된 base 거부), L(`null` 거부), L2(줄바꿈 토픽 거부), R0–R10b(7단계: 관리자별 고정 설치 명령, lockfile 없음·복수·명령 없음·설치 실패 WARN, 추적되지 않는 lockfile 무시·보존, 같은 이름 디렉터리 제외, 8단계 출력 없음; 관리자 명령은 PATH 스텁), R11(zsh로 설치 함수를 실행해도 명령을 인자 목록으로 실행; zsh가 없으면 SKIP), V1–V11(가짜 uv로 하네스 Python 환경: `.venv`를 뺀 복사와 설치, 추적된 `.harness`, 복사 중단과 재실행, 링크, 옛 버전, uv 없음, 깨진 설치 출력, 끊긴 설치의 git 제외, 시작 안내의 경고 추출), X1–X20(2단계: 최초 복사와 권한, 없는 항목, 빼는 이름, 링크 변환과 표기, 추적 항목 유지, 끊긴 실행의 정리와 재복사, 잘못된 기록 파일, 기록되지 않은 임시 폴더 유지, `mktemp`·git 확인 실패, main의 항목이 링크이거나 끊어진 링크, 읽기 전용 폴더), Y1–Y9·Y12–Y14(6단계: 추적하는 `.harness`·`.secrets`, 등록 전 중단 뒤 재실행, main에 없는 후보, 추적 파일 수정 유지, 추적·무시 항목과 후보가 아닌 파일과 내용이 모두 무시되는 폴더, 일부 추적 폴더, 개행 없는 제외 목록, 없는 제외 목록과 `.git` 파일, 다시 포함한 항목, git·파일 실패의 종료 코드, 끊어진 링크) |
+| 배포 대상 형태 | C(설정 base, 복사본·링크, 격리), C2(`.harness` 링크 회귀를 격리 확인이 드러냄), D(base 미설정이면 `develop`이 있어도 기본값 없이 종료 코드 3), S1–S4(다른 토픽 제거, 재실행 정리, 옛 `.harness` 사본에서도 hub CLI로 정리, 대상 토픽 없음 → 종료 코드 3·사본 불변), S5a·S5b(`docs/_local`·상태 사본이 main 링크 → 종료 코드 1·main 상태 파일 불변), E(`--base` 우선), E2·E3(잘못된 base 거부), L(`null` 거부), L2(줄바꿈 토픽 거부), R0–R10b(7단계: 관리자별 고정 설치 명령, lockfile 없음·복수·명령 없음·설치 실패 WARN, 추적되지 않는 lockfile 무시·보존, 같은 이름 디렉터리 제외, 8단계 출력 없음; 관리자 명령은 PATH 스텁), R11(zsh로 설치 함수를 실행해도 명령을 인자 목록으로 실행; zsh가 없으면 SKIP), V1–V11(가짜 uv로 하네스 Python 환경: `.venv`를 뺀 복사와 설치, 추적된 `.harness`, 복사 중단과 재실행, 링크, 옛 버전, uv 없음, 깨진 설치 출력, 끊긴 설치의 git 제외, 시작 안내의 경고 추출), X1–X23(2·4단계: 최초 복사와 권한, 없는 항목, 빼는 이름, 링크 변환과 표기, 추적 항목 유지, 끊긴 실행의 정리와 재복사, 잘못된 기록 파일, 기록되지 않은 임시 폴더 유지, `mktemp`·git 확인 실패, main의 항목이 링크이거나 끊어진 링크, 읽기 전용 폴더, `.secrets` 복사 실패와 끊김), Y1–Y9·Y12–Y15(6단계: 추적하는 `.harness`·`.secrets`, 등록 전 중단 뒤 재실행, main에 없는 후보, 추적 파일 수정 유지, 추적·무시 항목과 후보가 아닌 파일과 내용이 모두 무시되는 폴더, 일부 추적 폴더, 개행 없는 제외 목록, 없는 제외 목록과 `.git` 파일, 다시 포함한 항목, git·파일 실패의 종료 코드, 끊어진 링크, 5단계에서 멈췄을 때의 등록) |
 | 하네스 원본 저장소 (이 저장소 HEAD의 `src/`·`scripts/`) | A(최초 프로비저닝), B(재실행 건너뜀), B2(기존 HEAD 유지), H(`DEV_CONTEXT_PATH` 미끼), I(`current_topic`이 대상 토픽, 대상 항목과 `config` 유지), F·J(링크 오류), G·G2(`settings.local.json` 교체), K·M(`CLAUDE.md` 추적 여부), N(표식 삭제 뒤 복원), W1–W4(self-sync의 환경 설치 1회, 하네스의 것이 아닌 `.venv`에서 중단과 재실행, uv 없음, 끊긴 설치의 git 제외), Y10(`.gitignore`가 다섯 항목을 무시하면 제외 목록 불변), Y11(무시하지 않아도 다섯 항목은 등록하지 않고 `.mcp.json`만 등록) |
 
 하네스 원본 저장소 케이스는 원본 저장소 밖에서 실행하면 SKIP한다.
@@ -214,10 +216,10 @@ T3은 블록 안에서 `MAIN`을 다시 정한다. 그다음 main 상태 파일�
 - 재실행 시 base는 요청 값을 출력할 뿐이고, 기존 worktree의 base와 비교하지 않는다.
 - teardown T3은 시작 때 쓴 `--base`가 아니라 설정값을 기준으로 머지 여부를 확인한다. 미머지는 경고만 내고 제거를 막지 않는다. 설정값이 base 규칙에 맞지 않으면 제거 전에 멈춘다.
 - 2단계의 복사본은 main 하네스의 이후 변경을 따라가지 않는다. 재실행도 이미 있는 복사본을 바꾸지 않는다.
-- worktree의 세션 로그(`.claude/sessions/`)는 worktree와 함께 지워진다.
+- worktree의 `.claude`·`.agents`·`AGENTS.md`·`CLAUDE.md` 사본에서 바꾼 내용은 main에 반영되지 않고 worktree와 함께 지워진다. 세션 로그(`.claude/sessions/`), `.claude/skills/learned/`에 만든 스킬, `settings.local.json`에 더한 권한이 해당한다. 제외 목록에 등록된 항목이라 teardown이 알리지 않으므로, 남길 것은 teardown 전에 main으로 옮긴다.
 - 같은 worktree에 대한 `provision.sh`의 동시 실행은 보장하지 않는다. 잠금이 없어 한 실행이 다른 실행의 임시 폴더를 지울 수 있다. 실행이 모두 끝난 뒤 한 번 더 실행한다.
 - `.codex`·`.mcp.json`·`.serena`는 링크라서, 세션이 셸로 읽으면 권한 창이 뜰 수 있다.
-- main에서 소유자 쓰기 권한이 없는 폴더(하위 폴더 포함)는 worktree의 사본에서 소유자 쓰기 권한이 더해진다.
+- 2단계와 4단계가 복사하는 폴더 가운데 main에서 소유자 쓰기 권한이 없는 폴더(하위 폴더 포함)는 worktree의 사본에서 소유자 쓰기 권한이 더해진다.
 - worktree 사본에서 대상 토픽이 이미 제거됐으면(`/flow-done` 뒤 재실행) 5단계가 종료 코드 3으로 멈춘다. 이때 worktree는 이미 있으므로 teardown으로 진행한다.
 - 7단계는 worktree 루트의 `package.json`만 본다(하위 디렉터리만 있는 모노레포는 대상이 아니다). Node 패키지 관리자가 아닌 도구(Deno 등)는 판별하지 않는다.
 - 고정 설치는 패키지의 라이프사이클 스크립트(`preinstall`·`postinstall`·`prepare` 등)를 실행한다. 신뢰하는 브랜치를 전제로 한다.
@@ -246,5 +248,7 @@ T3은 블록 안에서 `MAIN`을 다시 정한다. 그다음 main 상태 파일�
 | 세션 로그: 복사하지 않음 | 로그는 main 세션의 기록이고 크기가 계속 커진다. worktree의 로그는 worktree와 함께 지워진다 |
 | 등록 기준: 지금 드러나는 미추적 후보 | 끊긴 실행에서도 같은 결과가 나오고, 추적·무시 항목이 자동으로 빠진다 |
 | 임시 사본 위치: worktree 루트의 임시 폴더, 이름은 git 디렉토리에 기록 | worktree 안이라 이름 바꾸기가 항상 한 번에 끝난다. 기록된 이름만 지우므로 사용자 파일을 건드리지 않는다 |
+| 임시 폴더를 숨기는 방법: 폴더 안의 `.gitignore` | 공용 제외 목록에 줄을 더하지 않고, 강제 종료로 남은 폴더도 숨긴다 |
+| 6단계 전 실패: 종료 직전에 등록 | 사본에는 `settings.local.json`과 `.secrets`가 있어, 드러난 채로 두면 커밋될 수 있다 |
 | 원본 저장소 형태의 등록: 1b의 다섯 항목은 등록하지 않음 | 이름 패턴이 `src/.claude` 같은 하위 경로에도 맞아 새 파일을 가린다 |
 | 제외 목록 파일이 없을 때: 만든다 | 건너뛰면 `git status`가 깨끗하지 않아 시작 검증이 멈춘다 |
