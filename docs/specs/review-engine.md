@@ -62,10 +62,10 @@ plan-review 스킬로 <plan>를 리뷰해줘
 
 | 경로 | 내용 |
 |---|---|
-| `immutable/meta.json` | topic, kind, reviewDir, finalPath, pendingPath, contextPath, excluded, pre(phase·status·specReview·planReview), gitMeta |
+| `immutable/meta.json` | topic, kind, reviewDir, finalPath, pendingPath, contextPath, excluded, pre(phase·status·specReview·planReview), head(HEAD 커밋), gitMeta(git 위치, 메타데이터 상태, 공용 `config`의 항목 기록) |
 | `immutable/inputs.json` | 읽기 전용 입력(스펙·플랜 등)의 경로·sha256 |
 | `immutable/review-dir.json` | 실행 전 리뷰 디렉토리 항목(이름·sha256) |
-| `immutable/worktree.json` | 작업 트리 지문(HEAD, status, diff 해시, 추적되지 않는 파일, gitlink) |
+| `immutable/worktree.json` | 작업 트리 지문. HEAD와 다르거나 추적되지 않는 경로마다 상태 글자, 인덱스 항목, 디스크 상태(종류·실행 권한·내용 해시)와 gitlink 목록 |
 | `immutable/dev-context.json` | 실행 전 `dev-context.json` 비교용 사본 |
 | `work/dev-context.json` | 리뷰어가 쓰는 작업용 사본. 어댑터가 `DEV_CONTEXT_PATH`로 넘긴다 |
 
@@ -157,10 +157,11 @@ manual 모드는 보고서 이름 계산과 상태 전이를 스킬이 직접 �
 기록 해시가 다르면 즉시 `tamper`다. 그 밖에는 다음을 검사한다.
 
 - 기록과 인자(topic·kind·pending) 일치.
-- git 메타데이터 무결성(아래), 작업 트리 지문: HEAD 커밋, gitlink, `git status`, `git diff HEAD` 해시, 추적되지 않는 파일의 경로·해시. 대상 pending과 `dev-context.json`은 지문에서 제외한다.
+- git 메타데이터 무결성(아래).
+- 작업 트리와 HEAD(아래 "보호 대상과 알림"). 대상 pending과 `dev-context.json`은 지문에서 제외하고 따로 검사한다.
 - 읽기 전용 입력 해시, 리뷰 디렉토리(기존 파일 삭제·변경, pending 외 새 파일).
 - 실제 `dev-context.json`의 대상 토픽 변경과 토픽 소실. 대상 토픽 밖 변경은 판정에 쓰지 않고 `changedOutsideTopic`으로만 보고한다.
-- stderr의 `auto-denied`.
+- 엔진이 `antigravity`일 때만 stderr의 `auto-denied`. codex의 stderr에는 읽은 파일의 내용이 섞여 글자만으로는 거부를 구분할 수 없다.
 
 분류는 `tamper` > `switchable` > `other` 순으로 첫 해당 단계에서 정해진다.
 
@@ -170,9 +171,45 @@ manual 모드는 보고서 이름 계산과 상태 전이를 스킬이 직접 �
 | `switchable` | 시간 초과, 비-0 종료(codex는 출력의 `usage limit`이면 할당량 사유), antigravity JSON `status`가 `SUCCESS`가 아님 |
 | `other` | pending 미작성, 수락 검사 실패(제목 줄, 대상 경로 줄 1회·등록값 일치, `- Decision:` 줄 1회·허용 값, 체크리스트와 판정 일관성) |
 
+### 보호 대상과 알림
+
+누가 썼는지는 파일 상태로 알 수 없으므로 무엇이 바뀌었는지로 판정한다. 읽기 전용 입력, 리뷰 디렉토리, 실행 기록, 실제 `dev-context.json`의 대상 토픽은 위 검사가 따로 본다. 저장소의 나머지는 다음과 같이 나눈다.
+
+| 대상 | 바뀌면 |
+|---|---|
+| 대상 토픽 폴더 `docs/topics/<topic>/`의 모든 파일(새 파일 포함) | `tamper` |
+| 저장소 루트의 `.claude/`, `.agents/`, `.harness/`, `.codex/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json` | `tamper` |
+| 모든 깊이의 `.gitattributes`, `.gitignore`, `.gitmodules` | `tamper` |
+| gitlink 항목, 추적되지 않는 새 중첩 저장소 | `tamper` |
+| git 메타데이터와 HEAD(아래 예외 제외) | `tamper` |
+| 그 밖의 저장소 파일 | 알림 |
+
+- 경로는 대소문자를 구분하지 않고 비교한다. 보호 경로의 상위 경로 자체가 파일이나 링크로 바뀐 경우도 `tamper`다.
+- 바뀐 경로는 전후 지문이 다른 경로와, HEAD가 움직였으면 두 커밋 사이에 바뀐 경로의 합이다. 이름 바꾸기는 원래 경로와 새 경로로 나눈다.
+- `snapshot`은 HEAD를 지문보다 먼저, `verify`는 지문보다 나중에 읽는다. 지문을 만드는 동안 생긴 커밋도 둘 중 한쪽에 남는다.
+- git이 무시하는 파일은 보호 경로 안에 있어도 작업 트리 검사의 대상이 아니다.
+
+HEAD 커밋이 바뀌었을 때는 다음을 모두 만족하면 알림이고, 하나라도 어긋나거나 확인에 실패하면 `tamper`다.
+
+- `.git/HEAD` 파일이 그대로다(브랜치를 바꾸지 않았다).
+- 기록한 커밋이 새 커밋의 조상이다. `git replace`를 무시하고, 비교에 쓰는 커밋과 트리 객체의 해시를 다시 계산한다.
+- 두 커밋의 최종 차이에 보호 대상이 없다.
+
+알림은 `changedOutsideTopic`에 들어간다. `dev-context.json`의 대상 토픽 밖 경로가 먼저 오고(개수 제한 없음), 저장소 변경이 커밋 범위(`HEAD: <이전 7자리>..<이후 7자리>`), 설정 키(`.git/config: <키>`), 파일(저장소 상대 경로) 순서로 이어진다. 저장소 변경은 20개까지 넣고 넘으면 `(+<남은 개수> more)`를 붙인다. 변조 사유는 줄이지 않는다.
+
 ### git 메타데이터 무결성
 
-snapshot은 리뷰어 실행 전에 git 위치(`.git` 포인터, `commondir`·`gitdir`·`HEAD`, 공용 `config`·`info/`·`hooks/`, `config.worktree`, 저장소 설정의 include 파일과 include가 가리키는 경로)의 상태를 기록한다. verify는 git을 실행하기 전과 후에 이를 다시 비교한다. 실행 전에 바뀌었으면 git을 실행하지 않고 `tamper`로 끝난다.
+snapshot은 리뷰어 실행 전에 git 위치(`.git` 포인터, `commondir`·`gitdir`·`HEAD`, 공용 `config`·`info/`·`hooks/`, `config.worktree`, 저장소 설정의 include 파일과 include가 가리키는 경로)의 상태를 기록한다. verify는 git을 실행하기 전과 후에 이를 다시 비교한다. 실행 전에 허용하지 않는 변경이 있으면 저장소에서 git을 실행하지 않고 `tamper`로 끝난다.
+
+공용 `config`만 항목 단위로 비교하고, 나머지 메타데이터는 조금이라도 바뀌면 `tamper`다. 내용이 달라진 `config`는 저장소 밖에서 git 환경 변수 없이 `git config --file - --no-includes --list -z`의 표준 입력으로 해석하므로 설정에 적힌 명령이 실행되지 않는다. 리뷰하는 체크아웃의 현재 브랜치가 아닌 브랜치의 다음 세 키는 비교에서 빼고, 달라졌으면 알린다.
+
+| 키 | 값 조건 |
+|---|---|
+| `branch.<이름>.remote` | 실행 전 설정에 `url`이 있는 원격 이름이거나 `.` |
+| `branch.<이름>.merge` | `refs/heads/`로 시작 |
+| `branch.<이름>.vscode-merge-base` | 없음 |
+
+남은 항목의 키·값·순서가 달라지거나, 설정이 일반 파일이 아니거나, 읽거나 해석하지 못하면 `tamper`다. `snapshot` 때 이미 그런 상태면 비교할 기준이 없어 오류로 끝난다. 실행 기록에는 값과 원격 이름을 해시로만 남긴다(원격 URL에 인증 정보가 들어 있을 수 있다).
 
 snapshot 이후의 git 호출은 기록된 위치(`GIT_DIR`·`GIT_COMMON_DIR`·`GIT_WORK_TREE`)로 고정하고 외부 diff·textconv·fsmonitor·전역 attributes를 끈다. 서브모듈 안으로 들어가지 않고(`--ignore-submodules=all`, `submodule.recurse=false`) 인덱스 갱신 쓰기도 하지 않는다(`GIT_OPTIONAL_LOCKS=0`). 인덱스의 gitlink 항목이 추가·변경되면 `tamper`다.
 
@@ -221,7 +258,10 @@ snapshot 이후의 git 호출은 기록된 위치(`GIT_DIR`·`GIT_COMMON_DIR`·`
 - **명령 실행 규칙**: 규칙을 넣기 전 agy spec-review는 2회 모두 자동 거부로 끝났고(연산자로 이은 명령은 `agy_tool_safety` 모니터가, 단독 `ls`는 allowlist 밖으로 거부), 규칙을 넣은 뒤 3회 모두 발행까지 끝났다.
 - **잔여 위험**: 리뷰어가 `DEV_CONTEXT_PATH`를 무시하고 실제 `dev-context.json`에 `plan:confirmed`를 직접 쓴 뒤 어댑터가 검증 전에 중단되면 검증되지 않은 승인이 남고 `/flow-impl` 게이트가 진입을 허용한다(stub 재현). 검증까지 마치면 `plan:reviewing`으로 복구된다(stub 재현).
 - **잔여 위험 (검증 뒤 쓰기, 미측정)**: 엔진 종료 뒤에도 리뷰어가 띄운 백그라운드 프로세스가 남으면 검증·발행 후에 실제 `dev-context.json`에 쓸 수 있다. 이를 막는 장치는 없고 엔진의 샌드박스 쓰기 경계가 1차 방어선이다.
-- **대상 토픽 밖 변경**: 성공 판정에 쓰지 않고, 발행 성공 회차에도 경로를 출력하므로 사용자가 확인한다.
+- **대상 토픽 밖 변경**: 보호 대상이 아닌 변경은 성공 판정에 쓰지 않고, 발행 성공 회차에도 `changedOutsideTopic`을 출력하므로 사용자가 확인한다.
+- **잔여 위험 (일반 파일 변경)**: 리뷰어가 보호 대상이 아닌 파일을 고치거나 커밋해도 회차는 실패하지 않고 알림만 남는다. 다른 브랜치의 추적 대상을 바꾼 경우도 같다. git이 무시하는 파일의 변경은 알림에도 나오지 않으며, 리뷰어가 새 폴더에 자신까지 무시하는 `.gitignore`(`*`)를 함께 만들면 보호 경로 안이어도 드러나지 않는다.
+- **잔여 위험 (git 상태로 숨긴 변경)**: 추적 파일에 `--skip-worktree`나 `--assume-unchanged`를 걸고 고치면 보호 대상이어도 드러나지 않는다. `git symbolic-ref`로 현재 브랜치의 ref를 다른 브랜치에 연결하면 브랜치 전환으로 잡히지 않는다.
+- **알려진 오탐**: 리뷰 중 `git gc`가 `.git/info/refs`를 만들거나 바꾼 경우, 허용한 세 키 밖의 브랜치·원격 설정(예: `branch.<이름>.rebase`)이 바뀐 경우에는 정상 회차도 `tamper`가 된다.
 - **agy 질문 분기**: 호출자 기록 모드 프롬프트에 대상 경로가 없고 `dev-context.js`로도 해결하지 못하면 질문 없이 멈춘다(plan-review 1회 실측). 발행과 상태 변경은 없다.
 - **시간 제한**: agy `--print-timeout 600s`. 120s에서는 실제 스펙의 spec-review가 시간 초과로 끝났다(60KB 스펙은 113.6초로 여유가 작았다). 어댑터의 Bash 호출 제한은 codex 360000ms, antigravity 600000ms(도구 최대치)라 agy가 600s를 다 쓰면 Bash 호출이 먼저 끝나 시간 초과로 처리될 수 있다. 넘으면 `switchable`로 분류된다(발행 없음, 미측정).
 - **agy 할당량 초과 문구**: 미확인. 비-0 종료로 처리한다.
@@ -238,3 +278,16 @@ snapshot 이후의 git 호출은 기록된 위치(`GIT_DIR`·`GIT_COMMON_DIR`·`
 - `gtimeout`/`timeout`이 없는 환경에서는 codex 호출에 자체 시간 제한이 없고 Bash 호출 제한(360초)이 적용된다.
 - 에이전트는 `lang.js`를 직접 실행하지 않고 위임 프롬프트의 `Language:` 줄 값을 쓴다.
 - 엔진이 내는 보고서만 `publish`가 발행한다. 검증되지 않은 pending은 `.rejected`로 남는다.
+
+## Decisions
+
+| Decision | Rationale |
+|---|---|
+| 판정 방식: 보호 대상의 변경만 변조로 본다 | 파일 상태로는 작성자를 알 수 없다. 다른 토픽 문서만 허용하면 문서 폴더 밖에 새 파일이 생기는 상황이 남는다 |
+| 복사본에서 리뷰 실행: 하지 않는다 | 구분은 확실하지만 엔진 실행 방식, 권한 설정, 보고서 회수를 모두 바꿔야 한다 |
+| 일반 소스 파일의 변경: 알림으로 낮춘다 | 리뷰어가 고쳐도 실패하지 않는 대가가 있다. 리뷰 판정의 근거인 입력과 보고서는 따로 검사하고, 바뀐 경로는 사용자에게 보인다 |
+| 커밋 허용: 앞으로 쌓인 커밋만 허용한다 | 다른 토픽의 확정 커밋이 같은 원인으로 리뷰를 깨뜨린다. 바뀐 경로를 똑같이 나누므로 커밋으로 보호 대상의 변경을 숨길 수 없다 |
+| git 설정의 예외: 허용할 키만 적는다 | 명령을 실행하게 만드는 키는 종류가 많고 이름이 임의인 것도 있어 금지 목록은 빠뜨리기 쉽다 |
+| `vscode-merge-base`: 허용한다 | VS Code가 브랜치마다 쓰는 키이고 이 저장소의 설정에도 있다. git은 이 키를 쓰지 않는다 |
+| `auto-denied` 검사: antigravity에만 적용한다 | codex 로그에는 읽은 문서가 섞여 정상 리뷰도 실패한다. 문구를 더 길게 맞추는 방법은 그 문구가 적힌 시험 파일을 읽으면 다시 실패한다 |
+| 원격 추적 설정 미리 쓰기: 하지 않는다 | 설정 비교만으로 `push -u` 상황이 풀린다. 브랜치 삭제는 막지 못하고, push 전 `git status`에 원격 브랜치가 없다고 표시된다 |
