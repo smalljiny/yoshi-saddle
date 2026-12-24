@@ -236,6 +236,7 @@ refuse_linked_parents() { # <목록 파일...>
 ${links}Remove the links and deploy again."
 }
 
+# 아래 세 함수는 undeploy-harness.sh 에도 있다. 고칠 때 함께 고친다.
 # .harness-backups 가 링크이면 백업 전체가 링크가 가리키는 곳에 생긴다. mktemp -d 는 상위 폴더의 링크를
 # 막지 않으므로 백업하는 실행은 dry-run 에서도 중단한다. 링크가 대상 안을 가리키거나 끊어져 있어도 같다.
 # 자기 동기화와 --no-backup 은 백업하지 않으므로 검사하지 않는다.

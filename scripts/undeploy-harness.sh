@@ -11,7 +11,8 @@ Usage:
 
 Options:
   --apply       실제로 파일을 삭제한다. 없으면 dry-run으로 실행된다.
-  --no-backup   --apply와 함께 사용. 삭제 전 백업을 생성하지 않는다.
+  --no-backup   삭제 전 백업을 생성하지 않는다. .harness-backups가 링크이면 이 옵션 없이는
+                dry-run도 중단된다.
   --skip-gitignore
                 .gitignore의 harness ignore 블록을 제거하지 않는다.
   -h, --help    도움말 표시.
@@ -169,6 +170,8 @@ refuse_linked_parents() { # <목록 파일...>
 ${links}링크를 치우고 다시 실행하세요."
 }
 
+# 아래 세 함수는 deploy-harness.sh 에도 있다. 고칠 때 함께 고친다. 저장한 백업의 판정만 다르다
+# (배포는 폴더째 복사하므로 BACKUP_SAVED 를 쓴다).
 # .harness-backups 가 링크이면 백업 전체가 링크가 가리키는 곳에 생긴다. mktemp -d 는 상위 폴더의 링크를
 # 막지 않으므로 백업하는 실행은 dry-run 에서도 중단한다. 링크가 대상 안을 가리키거나 끊어져 있어도 같다.
 refuse_linked_backup_root() {

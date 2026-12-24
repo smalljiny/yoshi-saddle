@@ -555,6 +555,7 @@ t11() {
     fi
     [ "$kind" != readonly ] || chmod 700 "$T/.harness-backups"
     check "(11) backup folder cannot be made ($kind) -> exit 1" code "u11-$kind" 1
+    check "(11) backup folder cannot be made ($kind) -> reason" says "u11-$kind" '백업 폴더를 만들지 못했습니다. 아무것도 지우지 않았습니다'
     check "(11) backup folder cannot be made ($kind) -> .venv kept" test -d "$T/.harness/runtime/.venv"
     check "(11) backup folder cannot be made ($kind) -> nothing changed" test "$before" = "$(fx_tree "$T")"
   done
