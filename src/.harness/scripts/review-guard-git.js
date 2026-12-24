@@ -4,6 +4,7 @@
 import { readdirSync, readlinkSync, lstatSync } from 'node:fs'
 import { join, dirname, resolve, relative, isAbsolute } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { GuardError, tryOr, hashOrNull, isPlainObject, toPosix, pathExists } from './review-guard-lib.js'
 
@@ -14,11 +15,16 @@ import { GuardError, tryOr, hashOrNull, isPlainObject, toPosix, pathExists } fro
 // submodule은 들여다보지 않는다: 상위 status가 submodule 안에서 띄우는 자식 git은 위치 고정을 벗어나
 // 그 저장소의 설정(필터 등)을 실행한다. 대신 gitlink 항목(ls-files --stage)을 지문에 넣어 변경을 잡는다.
 // GIT_OPTIONAL_LOCKS=0: 우리 호출이 인덱스 갱신 쓰기를 하지 않게 한다.
+// core.commitGraph=false: .git/objects/info/commit-graph는 메타데이터 검사 대상이 아닌데, 파일을 꾸미면
+// 커밋의 부모를 속일 수 있다. GIT_NO_REPLACE_OBJECTS=1: `git replace`로 부모나 트리를 바꿔 보이지 못하게 한다.
 // 저장소 안 설정(config·include·info·hooks)의 필터 같은 나머지 경로는 gitMetaReasons가 git 실행 전후에 막는다
 const GIT_SAFE_CONFIG = Object.freeze(['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false',
   '-c', 'diff.external=', '-c', 'core.attributesFile=/dev/null', '-c', 'submodule.recurse=false',
-  '-c', 'diff.ignoreSubmodules=all', '-c', 'status.submoduleSummary=false'])
-const GIT_SAFE_ENV = Object.freeze({ GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0' })
+  '-c', 'diff.ignoreSubmodules=all', '-c', 'status.submoduleSummary=false',
+  '-c', 'core.commitGraph=false'])
+const GIT_SAFE_ENV = Object.freeze({
+  GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1',
+})
 const NO_SUBMODULES = '--ignore-submodules=all'
 
 // pin: { gitDir, commonDir } — 있으면 git 디렉토리를 다시 찾지 않고 기록한 위치만 쓴다
@@ -28,9 +34,10 @@ function gitEnv(repoRoot, pin) {
   return { ...process.env, ...GIT_SAFE_ENV, ...pinned }
 }
 
-export function runGit(repoRoot, args, pin) {
+// input: stdin으로 넘길 문자열(없으면 빈 입력)
+export function runGit(repoRoot, args, pin, input = '') {
   const r = spawnSync('git', [...GIT_SAFE_CONFIG, ...args], {
-    cwd: repoRoot, env: gitEnv(repoRoot, pin), maxBuffer: 256 * 1024 * 1024,
+    cwd: repoRoot, env: gitEnv(repoRoot, pin), input, maxBuffer: 256 * 1024 * 1024,
   })
   if (r.status !== 0) {
     throw new GuardError(`git ${args[0]} failed: ${String(r.stderr ?? r.error?.message ?? '').trim()}`)
@@ -163,22 +170,25 @@ function indexEntries(git) {
   })
 }
 
+const GITLINK_MODE = '160000'
+const TREE_MODE = '040000'
+
 // 인덱스의 gitlink(모드 160000) 항목 → ['<sha> <경로>'] 정렬
 function gitlinkEntries(index) {
-  return index.filter(({ entry }) => entry.startsWith('160000 '))
+  return index.filter(({ entry }) => entry.startsWith(`${GITLINK_MODE} `))
     .map(({ path, entry }) => `${entry.split(' ')[1]} ${path}`)
     .sort()
 }
 
 // 작업 트리 지문. excluded(저장소 상대 경로: pending·dev-context.json)는 따로 검사하므로 뺀다.
-// pin: 기록한 git 위치(gitMetaSnapshot 결과). head는 커밋으로 변경을 숨기는 경로를, gitlinks는 submodule 추가·변경을 잡는다.
+// pin: 기록한 git 위치(gitMetaSnapshot 결과). gitlinks는 submodule 추가·변경을 잡는다.
+// HEAD는 담지 않는다: 읽는 순서가 snapshot과 verify에서 반대라 호출자가 headCommit으로 따로 읽는다.
 // files: HEAD와 다르거나 추적되지 않는 경로마다 [{ path, status: 상태 글자[], index: 인덱스 항목[], state: 디스크 상태 }]
 // (경로 순). index가 없으면 이미 스테이징된 파일의 인덱스 내용만 바꾼 경우를 놓친다.
 // 이름 바꾸기는 --no-renames로 원래 경로의 삭제와 새 경로의 추가로 나눈다
 export function worktreeFingerprint(repoRoot, excluded, pin) {
   const git = args => runGit(repoRoot, args, pin)
   const skip = new Set(excluded)
-  const head = git(['rev-parse', '--verify', 'HEAD']).toString('utf8').trim()
   const index = indexEntries(git)
   const status = git(['status', NO_SUBMODULES, '--no-renames', '--porcelain=v1', '-uall', '-z']).toString('utf8')
   const indexByPath = groupByPath(index.map(({ path, entry }) => [path, entry]))
@@ -188,11 +198,85 @@ export function worktreeFingerprint(repoRoot, excluded, pin) {
       path, status: [...codes].sort(), index: indexByPath.get(path) ?? [], state: diskState(join(repoRoot, path)),
     }))
     .sort((a, b) => (a.path < b.path ? -1 : 1))
-  return { head, gitlinks: gitlinkEntries(index), files }
+  return { gitlinks: gitlinkEntries(index), files }
 }
 
 // 두 지문의 files에서 상태 글자·인덱스 항목·디스크 상태가 다른 경로. 반환: 경로[] (정렬)
 export function changedFiles(before, after) {
   const byPath = files => new Map(files.map(f => [f.path, JSON.stringify([f.status, f.index, f.state])]))
   return changedKeys(byPath(before), byPath(after))
+}
+
+// ---------- HEAD 비교 ----------
+
+// 지금 HEAD의 커밋 해시. 지문을 만드는 동안 생긴 커밋이 지문이나 HEAD 비교에 남도록
+// snapshot은 지문보다 먼저, verify는 지문보다 나중에 읽는다
+export function headCommit(repoRoot, pin) {
+  return runGit(repoRoot, ['rev-parse', '--verify', 'HEAD'], pin).toString('utf8').trim()
+}
+
+// 객체를 읽어 내용의 해시가 이름과 맞는지 확인한다. cat-file·diff-tree·merge-base는 이를 확인하지 않아, .git/objects의 파일을
+// 꾸미면 커밋의 부모나 트리를 속일 수 있다. 반환: Map(sha → 내용 Buffer). 없거나 어긋난 객체가 있으면 던진다
+function verifiedObjects(repoRoot, shas, pin) {
+  const wanted = [...new Set(shas)]
+  const out = runGit(repoRoot, ['cat-file', '--batch'], pin, wanted.map(sha => `${sha}\n`).join(''))
+  const objects = new Map()
+  let at = 0
+  for (const sha of wanted) {
+    // `<sha> <종류> <길이>\n<내용>\n`. 없는 객체는 길이가 없는 `<sha> missing\n`이다
+    const bodyAt = out.indexOf('\n', at) + 1
+    const [, type, size] = out.toString('latin1', at, bodyAt - 1).split(' ')
+    const body = out.subarray(bodyAt, bodyAt + Number(size))
+    const hash = createHash(sha.length === 64 ? 'sha256' : 'sha1').update(`${type} ${size}\0`).update(body).digest('hex')
+    if (hash !== sha) throw new GuardError(`git object does not match its name: ${sha}`)
+    objects.set(sha, body)
+    at = bodyAt + body.length + 1
+  }
+  return objects
+}
+
+// 커밋 객체의 트리와 부모. git처럼 맨 앞 tree 줄과 바로 뒤에 이어진 parent 줄만 읽는다. 형식이 다르면 던진다
+function parseCommit(commit) {
+  const [, tree, parents] = commit.toString('latin1').match(/^tree ([0-9a-f]+)\n((?:parent [0-9a-f]+\n)*)/)
+  return { tree, parents: parents.split('\n').filter(Boolean).map(line => line.slice('parent '.length)) }
+}
+
+// 검증한 커밋(Map)의 부모만 따라 to에서 from에 닿는가. 목록에 없는 커밋으로는 이어 가지 않는다
+function reaches(commits, from, to) {
+  const seen = new Set([to])
+  for (const sha of seen) {  // Set은 순회 중에 더한 값도 이어서 돈다
+    if (sha === from) return true
+    if (commits.has(sha)) parseCommit(commits.get(sha)).parents.forEach(parent => seen.add(parent))
+  }
+  return false
+}
+
+// diff-tree -t -z의 raw 출력(`:<이전 모드> <이후 모드> <이전 sha> <이후 sha> <상태>`, 경로가 번갈아 나온다)
+// → [{ path, modes, trees: 이 항목이 가리키는 트리 sha[] }]
+function parseRawDiffZ(text) {
+  return [...text.matchAll(/:(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) [^\0]*\0([^\0]+)\0/g)]
+    .map(([, oldMode, newMode, oldSha, newSha, path]) => ({
+      path,
+      modes: [oldMode, newMode],
+      trees: [[oldMode, oldSha], [newMode, newSha]].filter(([mode]) => mode === TREE_MODE).map(([, sha]) => sha),
+    }))
+}
+
+// 서로 다른 두 커밋 사이에 바뀐 경로. 반환: [{ path, gitlink: 어느 한쪽이 submodule 항목인가 }].
+// from이 to의 조상이 아니거나, 명령이 실패하거나, 비교에 쓴 객체가 꾸며졌으면 null이다.
+// 검증 대상은 두 커밋과 그 사이의 커밋, 양쪽 루트 트리, 바뀐 하위 트리다. 해시가 같은 하위 트리는 내용도 같다.
+// --ignore-submodules=none: 저장소의 ignore 설정이 gitlink 변경을 숨기지 못하게 한다
+export function committedChanges(repoRoot, from, to, pin) {
+  return tryOr(() => {
+    runGit(repoRoot, ['merge-base', '--is-ancestor', from, to], pin)
+    const between = runGit(repoRoot, ['rev-list', `${from}..${to}`], pin).toString('utf8').split('\n').filter(Boolean)
+    const commits = verifiedObjects(repoRoot, [from, to, ...between], pin)
+    if (!reaches(commits, from, to)) return null
+    const roots = [from, to].map(sha => parseCommit(commits.get(sha)).tree)
+    const changes = parseRawDiffZ(runGit(repoRoot,
+      ['diff-tree', '-r', '-t', '-z', '--no-renames', '--ignore-submodules=none', ...roots], pin).toString('utf8'))
+    verifiedObjects(repoRoot, [...roots, ...changes.flatMap(c => c.trees)], pin)
+    return changes.filter(c => c.trees.length === 0)
+      .map(({ path, modes }) => ({ path, gitlink: modes.includes(GITLINK_MODE) }))
+  }, null)
 }

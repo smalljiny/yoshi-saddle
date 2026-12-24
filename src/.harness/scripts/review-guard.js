@@ -16,7 +16,7 @@ import {
   assertRecordPath, restoreAndCleanup, removeRecord, stampEngine, moveNoClobber, decisionOf, pathExists,
 } from './review-guard-lib.js'
 import {
-  runGit, worktreeFingerprint, changedFiles, gitMetaSnapshot, gitMetaReasons, NESTED_REPO,
+  runGit, worktreeFingerprint, changedFiles, headCommit, committedChanges, gitMetaSnapshot, gitMetaReasons, NESTED_REPO,
 } from './review-guard-git.js'
 
 const ENGINES = new Set(['codex', 'antigravity'])
@@ -127,11 +127,14 @@ export function snapshot({ repoRoot, env, topic, kind, now }) {
   const pre = Object.fromEntries(['phase', 'status', ...Object.values(POINTER_FIELDS)]
     .map(field => [field, ownString(topicData, field) ?? '']))
   const reviewEntries = reviewDirEntries(repoRoot, reviewDir)
+  // HEAD를 지문보다 먼저 읽는다: 지문을 만드는 동안 생긴 커밋은 verify의 HEAD 비교에 남는다
+  const head = headCommit(repoRoot, gitMeta)
+  const worktree = worktreeFingerprint(repoRoot, excluded, gitMeta)
   const record = writeRecord(recordParent(env), {
-    'meta.json': { topic, kind, reviewDir, finalPath, pendingPath, contextPath, excluded, pre, gitMeta },
+    'meta.json': { topic, kind, reviewDir, finalPath, pendingPath, contextPath, excluded, pre, gitMeta, head },
     'inputs.json': inputs,
     'review-dir.json': reviewEntries,
-    'worktree.json': worktreeFingerprint(repoRoot, excluded, gitMeta),
+    'worktree.json': worktree,
   }, readFileSync(contextPath))
   return {
     topic, kind, record, recordHash: recordHash(record), reviewDir, finalPath, pendingPath,
@@ -193,11 +196,10 @@ function reviewDirReasons(repoRoot, meta, recorded) {
   ]
 }
 
-// 바뀐 gitlink(submodule) 항목의 경로. 반환: 경로[] (정렬)
+// 바뀐 gitlink(submodule) 항목의 경로. 반환: 경로[] (sha만 바뀐 항목은 두 번)
 function changedGitlinks(recorded, current) {
   const pathOf = entry => entry.slice(entry.indexOf(' ') + 1)
-  const changed = [...recorded.filter(e => !current.includes(e)), ...current.filter(e => !recorded.includes(e))].map(pathOf)
-  return [...new Set(changed)].sort()
+  return [...recorded.filter(e => !current.includes(e)), ...current.filter(e => !recorded.includes(e))].map(pathOf)
 }
 
 // 바뀌면 변조인 경로(스펙 3.1): 저장소 루트의 하네스·에이전트 설정, 대상 토픽 폴더, 모든 깊이의 git 속성·무시·submodule 파일
@@ -215,23 +217,44 @@ function isProtectedPath(path, topic) {
     .some(root => target === root || target.startsWith(`${root}/`) || root.startsWith(`${target}/`))
 }
 
-// 작업 트리 비교. 반환: { reasons(변조 사유), notices(보호 대상 밖에서 바뀐 경로, 정렬) }
+const sortedUnion = (...lists) => [...new Set(lists.flat())].sort()
+
+// 기록한 HEAD와 지금 HEAD 비교(스펙 3.4). 반환: { reasons, range(커밋 범위 알림), files, gitlinks(두 커밋 사이의 경로) }
+function headCheck(repoRoot, { head: recorded, excluded, gitMeta }, current) {
+  const none = { reasons: [], range: [], files: [], gitlinks: [] }
+  if (recorded === current) return none
+  const changes = committedChanges(repoRoot, recorded, current, gitMeta)
+  if (changes === null) return { ...none, reasons: ['HEAD commit changed'] }
+  const paths = isGitlink => changes.filter(c => c.gitlink === isGitlink).map(c => c.path)
+  return {
+    ...none,
+    range: [`HEAD: ${recorded.slice(0, 7)}..${current.slice(0, 7)}`],
+    files: paths(false).filter(path => !excluded.includes(path)),
+    gitlinks: paths(true),
+  }
+}
+
+// 작업 트리와 HEAD 비교. 바뀐 경로는 지문이 다른 경로와 두 커밋 사이에 바뀐 경로의 합이다.
+// 반환: { reasons(변조 사유), notices(커밋 범위, 그 뒤에 보호 대상 밖에서 바뀐 경로) } — 범위가 개수 제한에 잘리지 않게 앞에 둔다
 function worktreeCheck(repoRoot, rec) {
   const { topic, excluded, gitMeta } = rec.meta
+  // HEAD를 지문보다 나중에 읽는다: 지문을 만드는 동안 생긴 커밋이 HEAD 비교에 남는다
   const current = worktreeFingerprint(repoRoot, excluded, gitMeta)
-  const gitlinks = changedGitlinks(rec.worktree.gitlinks, current.gitlinks)
+  const head = headCheck(repoRoot, rec.meta, headCommit(repoRoot, gitMeta))
+  const gitlinks = sortedUnion(changedGitlinks(rec.worktree.gitlinks, current.gitlinks), head.gitlinks)
   const nestedRepos = files => files.filter(f => f.state === NESTED_REPO).map(f => f.path)
   const oldRepos = new Set(nestedRepos(rec.worktree.files))
   const newRepos = new Set(nestedRepos(current.files).filter(path => !oldRepos.has(path)))
-  const isTamper = path => isProtectedPath(path, topic) || newRepos.has(path)
-  const changed = changedFiles(rec.worktree.files, current.files)
+  const changed = sortedUnion(changedFiles(rec.worktree.files, current.files), head.files)
+  const tampered = new Set(changed.filter(path => isProtectedPath(path, topic) || newRepos.has(path)))
+  const reported = new Set([...tampered, ...gitlinks])
   return {
     reasons: [
-      ...(rec.worktree.head === current.head ? [] : ['HEAD commit changed']),
+      ...head.reasons,
       ...(gitlinks.length === 0 ? [] : [`gitlink entries changed: ${gitlinks.join(', ')}`]),
-      ...changed.filter(isTamper).map(path => `protected path changed: ${path}`),
+      ...[...tampered].map(path => `protected path changed: ${path}`),
     ],
-    notices: changed.filter(path => !isTamper(path) && !gitlinks.includes(path)),
+    notices: [...head.range, ...changed.filter(path => !reported.has(path))],
   }
 }
 

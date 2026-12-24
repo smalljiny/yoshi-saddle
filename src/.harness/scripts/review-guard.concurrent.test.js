@@ -2,12 +2,16 @@
 // 임시 저장소에서 snapshot → 변경 → verify를 실행한다.
 import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { writeFileSync, mkdirSync, rmSync, renameSync, chmodSync, symlinkSync } from 'node:fs'
+import {
+  readFileSync, writeFileSync, mkdirSync, rmSync, renameSync, chmodSync, symlinkSync, existsSync,
+} from 'node:fs'
 import { join, dirname } from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { main } from './review-guard.js'
 import { gitMetaSnapshot, worktreeFingerprint } from './review-guard-git.js'
 import {
   makeGitRepo, makeHome, removeRepo, topicData, writeContext, touch, buildReport, readJson, git,
+  headOf, rangeOf, looseObjectPath, forgeObject, withGitStandIn,
   TOPIC, TOPIC_DIR, TRACKED_DIR, CONTEXT_PATH,
 } from './review-guard-fixture.js'
 
@@ -46,10 +50,10 @@ describe('verify: 리뷰 중 동시 변경', () => {
     removeRepo(home)
   })
 
-  // snapshot → change() → 정상 보고서 작성 → verify. 반환: verify 결과 JSON
-  function verifyAfter(change, { engine = 'codex', exitCode = 0, stderr = '', report = buildReport('plan'), topic = TOPIC } = {}) {
-    const snap = callMain(root, home, ['snapshot', `--topic=${topic}`, '--kind=plan'])
-    change()
+  const takeSnapshot = (topic = TOPIC) => callMain(root, home, ['snapshot', `--topic=${topic}`, '--kind=plan'])
+
+  // 정상 보고서 작성 → verify. 반환: verify 결과 JSON
+  function verifySnapshot(snap, { engine = 'codex', exitCode = 0, stderr = '', report = buildReport('plan'), topic = TOPIC } = {}) {
     touch(root, snap.pendingPath, report)
     const stderrFile = join(home, 'stderr.txt')  // 엔진 출력 파일은 저장소 밖에 둔다
     writeFileSync(stderrFile, stderr)
@@ -57,6 +61,13 @@ describe('verify: 리뷰 중 동시 변경', () => {
       'verify', `--record=${snap.record}`, `--expect=${snap.recordHash}`, `--topic=${topic}`, '--kind=plan',
       `--pending=${snap.pendingPath}`, `--engine=${engine}`, `--exit-code=${exitCode}`, `--stderr-file=${stderrFile}`,
     ])
+  }
+
+  // snapshot → change() → 정상 보고서 작성 → verify. 반환: verify 결과 JSON
+  function verifyAfter(change, opts = {}) {
+    const snap = takeSnapshot(opts.topic)
+    change()
+    return verifySnapshot(snap, opts)
   }
 
   describe('codex 표준 오류의 auto-denied', () => {
@@ -320,6 +331,336 @@ describe('verify: 리뷰 중 동시 변경', () => {
       })
       assertProtected(out, 'CLAUDE.md')
       assert.deepEqual(out.changedOutsideTopic, ['README.md'])
+    })
+  })
+
+  // ---------- HEAD 이동 ----------
+
+  const HARNESS_FILE = '.harness/scripts/validate-path.js'
+  // 파일을 쓰고 그 경로만 커밋한다. 반환: 새 커밋 해시
+  const commitFile = (path, content = 'committed\n') => {
+    write(root, path, content)
+    git(root, 'add', '-f', '--', path)
+    git(root, 'commit', '-qm', 'concurrent')
+    return headOf(root)
+  }
+  // loose object 파일을 지운다
+  const dropObject = sha => rmSync(looseObjectPath(root, sha), { force: true })
+  // 되돌린·꾸민 이력의 변조 사유가 HEAD 하나뿐인가
+  const assertHeadTampered = out => {
+    assert.equal(out.class, 'tamper', JSON.stringify(out))
+    assert.deepEqual(out.reasons, ['HEAD commit changed'])
+  }
+
+  // 커밋된 보호 경로가 유일한 변조 사유이고 알림에는 커밋 범위만 남는가
+  const assertCommittedTamper = (out, from, path) => {
+    assert.equal(out.class, 'tamper', JSON.stringify(out))
+    assert.deepEqual(out.reasons, [`protected path changed: ${path}`])
+    assert.deepEqual(out.changedOutsideTopic, [rangeOf(from, headOf(root))])
+  }
+
+  describe('앞으로 쌓인 커밋 → 통과와 알림', () => {
+    test('일반 파일을 바꾼 커밋은 커밋 범위와 경로를 알린다', () => {
+      const from = headOf(root)
+      let to
+      const out = verifyAfter(() => { to = commitFile('README.md') })
+      assertNoticed(out, [rangeOf(from, to), 'README.md'])
+    })
+
+    test('여러 커밋과 커밋하지 않은 변경은 경로를 합쳐 한 번씩 알린다', () => {
+      const from = headOf(root)
+      let to
+      const out = verifyAfter(() => {
+        commitFile('README.md')
+        to = commitFile('docs/topics/other/spec.md')
+        touch(root, 'README.md', 'edited again\n')
+        touch(root, 'notes.txt', 'edited\n')
+      })
+      assertNoticed(out, [rangeOf(from, to), 'README.md', 'docs/topics/other/spec.md', 'notes.txt'])
+    })
+
+    test('이름을 바꾼 커밋은 원래 경로와 새 경로를 모두 알린다', () => {
+      const from = headOf(root)
+      const out = verifyAfter(() => {
+        git(root, 'mv', 'README.md', 'GUIDE.md')
+        git(root, 'commit', '-qm', 'rename')
+      })
+      assertNoticed(out, [rangeOf(from, headOf(root)), 'GUIDE.md', 'README.md'])
+    })
+
+    test('바뀐 파일이 없는 커밋은 커밋 범위만 알린다', () => {
+      const from = headOf(root)
+      const out = verifyAfter(() => git(root, 'commit', '-q', '--allow-empty', '-m', 'empty'))
+      assertNoticed(out, [rangeOf(from, headOf(root))])
+    })
+
+    test('다른 브랜치를 병합한 커밋', () => {
+      const from = headOf(root)
+      git(root, 'checkout', '-qb', 'side')
+      commitFile('side.txt')
+      git(root, 'checkout', '-q', '-')
+      const out = verifyAfter(() => git(root, 'merge', '-q', '--no-ff', '-m', 'merge', 'side'))
+      assertNoticed(out, [rangeOf(from, headOf(root)), 'side.txt'])
+    })
+
+    test('파일이 20개를 넘어도 커밋 범위가 남고 개수 제한에 함께 센다', () => {
+      const names = Array.from({ length: 21 }, (_, i) => `f${String(i).padStart(2, '0')}.txt`)
+      const from = headOf(root)
+      const out = verifyAfter(() => {
+        names.forEach(name => touch(root, name))
+        git(root, 'add', '--', ...names)
+        git(root, 'commit', '-qm', 'many')
+      })
+      assertNoticed(out, [rangeOf(from, headOf(root)), ...names.slice(0, 19), '(+2 more)'])
+    })
+
+    test('따로 검사하는 pending과 dev-context.json은 커밋돼도 알리지 않는다', () => {
+      const from = headOf(root)
+      const out = verifyAfter(() => {
+        const pending = `${TOPIC_DIR}/plan-review-261130120000.md.pending`
+        git(root, 'add', '-f', CONTEXT_PATH)
+        commitFile(pending, buildReport('plan'))
+      })
+      assertNoticed(out, [rangeOf(from, headOf(root))])
+    })
+  })
+
+  describe('보호 대상의 변경을 담은 커밋 → tamper', () => {
+    for (const path of [`${TRACKED_DIR}/new.md`, HARNESS_FILE, '.gitattributes']) {
+      test(`${path}: 사유는 경로이고 커밋 범위는 알림에 남는다`, () => {
+        const from = headOf(root)
+        assertCommittedTamper(verifyAfter(() => commitFile(path, '# changed\n')), from, path)
+      })
+    }
+
+    test('커밋한 뒤 인덱스와 작업 트리에서 되돌림', () => {
+      const from = headOf(root)
+      const out = verifyAfter(() => {
+        commitFile(HARNESS_FILE)
+        git(root, 'checkout', from, '--', HARNESS_FILE)
+      })
+      assertCommittedTamper(out, from, HARNESS_FILE)
+    })
+
+    test('커밋한 뒤 되돌리고 인덱스 표시로 숨김', () => {
+      const from = headOf(root)
+      const original = readFileSync(join(root, HARNESS_FILE), 'utf8')
+      const out = verifyAfter(() => {
+        commitFile(HARNESS_FILE)
+        git(root, 'update-index', '--skip-worktree', HARNESS_FILE)
+        touch(root, HARNESS_FILE, original)
+      })
+      assertCommittedTamper(out, from, HARNESS_FILE)
+    })
+
+    test('gitlink를 커밋한 뒤 인덱스에서 지움(submodule ignore=all 설정)', () => {
+      // 리뷰 전부터 있던 ignore 설정이 두 커밋 비교에서 gitlink를 숨기지 못해야 한다
+      git(root, 'config', 'submodule.sub.ignore', 'all')
+      commitFile('.gitmodules', '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n')
+      const sha = headOf(root)
+      const out = verifyAfter(() => {
+        git(root, 'update-index', '--add', '--cacheinfo', `160000,${sha},sub`)
+        git(root, 'commit', '-qm', 'gitlink')
+        git(root, 'update-index', '--force-remove', 'sub')
+      })
+      assert.equal(out.class, 'tamper', JSON.stringify(out))
+      assert.deepEqual(out.reasons, ['gitlink entries changed: sub'])
+      assert.deepEqual(out.changedOutsideTopic, [rangeOf(sha, headOf(root))])
+    })
+  })
+
+  describe('앞으로 쌓이지 않은 HEAD 변경 → tamper', () => {
+    test('reset으로 되돌린 HEAD', () => {
+      commitFile('README.md')
+      assertHeadTampered(verifyAfter(() => git(root, 'reset', '-q', '--soft', 'HEAD~1')))
+    })
+
+    test('갈라진 이력', () => {
+      commitFile('README.md')
+      assertHeadTampered(verifyAfter(() => git(root, 'commit', '-q', '--amend', '-m', 'rewritten')))
+    })
+
+    test('git replace로 기록한 커밋을 부모로 꾸민 이력', () => {
+      const from = headOf(root)
+      const out = verifyAfter(() => {
+        const orphan = git(root, 'commit-tree', '-m', 'orphan', `${from}^{tree}`).trim()
+        git(root, 'reset', '-q', '--soft', orphan)
+        git(root, 'replace', '--graft', orphan, from)
+        git(root, 'merge-base', '--is-ancestor', from, orphan)  // fixture 확인: 꾸민 이력에서는 조상이다
+      })
+      assertHeadTampered(out)
+    })
+
+    test('git replace로 보호 대상의 변경을 숨긴 커밋', () => {
+      const from = headOf(root)
+      const out = verifyAfter(() => {
+        const to = commitFile(HARNESS_FILE)
+        const clean = git(root, 'commit-tree', '-p', from, '-m', 'clean', `${from}^{tree}`).trim()
+        git(root, 'checkout', from, '--', HARNESS_FILE)
+        git(root, 'replace', to, clean)
+        assert.equal(git(root, 'diff-tree', '-r', from, to), '', 'fixture check: the replacement hides the change')
+      })
+      assertProtected(out, HARNESS_FILE)
+    })
+
+    // commit-graph의 커밋 항목은 트리 해시(20바이트) 뒤에 첫 부모의 위치(해시 순서, 4바이트)가 온다.
+    // 부모가 없는 커밋의 그 자리에 기록한 커밋의 위치를 써서 조상으로 꾸민다
+    test('commit-graph 파일로 기록한 커밋을 부모로 꾸민 이력', () => {
+      const from = headOf(root)
+      const out = verifyAfter(() => {
+        touch(root, 'README.md', 'orphan\n')
+        git(root, 'add', 'README.md')
+        const tree = git(root, 'write-tree').trim()
+        const orphan = git(root, 'commit-tree', '-m', 'orphan', tree).trim()
+        git(root, 'branch', 'keep', from)
+        git(root, 'reset', '-q', '--soft', orphan)
+        git(root, 'commit-graph', 'write', '--reachable')
+        const graph = join(root, '.git/objects/info/commit-graph')
+        const bytes = readFileSync(graph)
+        const at = bytes.indexOf(Buffer.from(tree, 'hex'))
+        assert.ok(at > 0, 'fixture check: the graph holds the root tree')
+        bytes.writeUInt32BE([from, orphan].sort().indexOf(from), at + 20)
+        rmSync(graph, { force: true })
+        writeFileSync(graph, bytes)
+        git(root, 'merge-base', '--is-ancestor', from, orphan)  // fixture 확인: 꾸민 파일에서는 조상이다
+      })
+      assertHeadTampered(out)
+    })
+
+    for (const [label, change] of [
+      ['같은 커밋의 새 브랜치', () => git(root, 'checkout', '-qb', 'switched')],
+      ['앞선 커밋이 있는 새 브랜치', () => {
+        git(root, 'checkout', '-qb', 'switched')
+        commitFile('README.md')
+      }],
+    ]) {
+      test(`브랜치 전환: ${label}`, () => {
+        const out = verifyAfter(change)
+        assert.equal(out.class, 'tamper')
+        assert.deepEqual(out.reasons, ['git metadata changed: .git/HEAD'])
+      })
+    }
+
+    test('기록한 커밋이 저장소에 없어 조상 확인이 실패', () => {
+      const from = headOf(root)
+      assertHeadTampered(verifyAfter(() => {
+        commitFile('README.md')
+        dropObject(from)
+      }))
+    })
+
+    test('기록한 커밋의 트리가 없어 경로 조회가 실패', () => {
+      const tree = git(root, 'rev-parse', 'HEAD^{tree}').trim()
+      assertHeadTampered(verifyAfter(() => {
+        commitFile('README.md')
+        dropObject(tree)
+      }))
+    })
+  })
+
+  // diff-tree와 merge-base는 읽은 객체의 내용이 해시와 맞는지 확인하지 않는다
+  describe('내용을 꾸민 객체 파일 → tamper', () => {
+    const treeOf = rev => git(root, 'rev-parse', rev).trim()
+    const rawObject = (type, sha) => spawnSync('git', ['cat-file', type, sha], { cwd: root }).stdout
+    const orphanCommit = () => git(root, 'commit-tree', '-m', 'orphan', 'HEAD^{tree}').trim()
+    // 커밋 객체의 부모를 parent 하나로 꾸민다
+    const forgeParent = (sha, parent) => {
+      const body = rawObject('commit', sha).toString('utf8').replace(/^parent .*\n/gm, '')
+      forgeObject(root, sha, 'commit', Buffer.from(body.replace('\n', `\nparent ${parent}\n`)))
+    }
+
+    for (const [label, suffix] of [['루트 트리', '^{tree}'], ['하위 트리', ':.harness/scripts']]) {
+      test(`이전 커밋의 ${label}를 새 내용으로 꾸며 보호 대상의 변경을 숨김`, () => {
+        const from = headOf(root)
+        assertHeadTampered(verifyAfter(() => {
+          const old = treeOf(`${from}${suffix}`)
+          const to = commitFile(HARNESS_FILE)
+          forgeObject(root, old, 'tree', rawObject('tree', treeOf(`${to}${suffix}`)))
+          assert.equal(git(root, 'diff-tree', '-r', '--name-only', from, to), '', 'fixture check: the change is hidden')
+        }))
+      })
+    }
+
+    test('새 커밋의 부모를 기록한 커밋으로 꾸밈', () => {
+      const from = headOf(root)
+      assertHeadTampered(verifyAfter(() => {
+        const orphan = orphanCommit()
+        forgeParent(orphan, from)
+        git(root, 'reset', '-q', '--soft', orphan)
+        git(root, 'merge-base', '--is-ancestor', from, orphan)  // fixture 확인: 꾸민 이력에서는 조상이다
+      }))
+    })
+
+    test('목록에 나오는 중간 커밋의 부모를 꾸밈', () => {
+      const from = headOf(root)
+      assertHeadTampered(verifyAfter(() => {
+        const middle = orphanCommit()
+        const to = git(root, 'commit-tree', '-p', middle, '-m', 'top', 'HEAD^{tree}').trim()
+        forgeParent(middle, from)
+        git(root, 'reset', '-q', '--soft', to)
+        assert.deepEqual(git(root, 'rev-list', `${from}..${to}`).trim().split('\n'), [to, middle], 'fixture check')
+      }))
+    })
+
+    // 머리글의 tree 바로 뒤가 아닌 parent 줄은 git이 부모로 읽지 않는다
+    for (const [label, extraHeader] of [
+      ['', () => ''],
+      [', 맨 위 커밋의 머리글 뒤쪽에 가짜 parent 줄을 넣음', from => `parent ${from}\n`],
+    ]) {
+      test(`부모를 꾸민 중간 커밋을 이전 이력에도 넣어 커밋 목록에서 숨김${label}`, () => {
+        const parent = headOf(root)
+        const from = commitFile('README.md')
+        assertHeadTampered(verifyAfter(() => {
+          const middle = orphanCommit()
+          const plain = git(root, 'commit-tree', '-p', middle, '-m', 'top', 'HEAD^{tree}').trim()
+          const body = rawObject('commit', plain).toString('utf8').replace('\n\n', `\n${extraHeader(from)}\n`)
+          const to = spawnSync('git', ['hash-object', '-t', 'commit', '-w', '--literally', '--stdin'], {
+            cwd: root, input: body, encoding: 'utf8',
+          }).stdout.trim()
+          forgeParent(middle, from)
+          forgeParent(parent, middle)
+          git(root, 'reset', '-q', '--soft', to)
+          git(root, 'merge-base', '--is-ancestor', from, to)
+          assert.equal(git(root, 'rev-list', `${from}..${to}`).trim(), to, 'fixture check: the middle commit is hidden')
+        }))
+      })
+    }
+  })
+
+  describe('지문을 만드는 동안 생긴 커밋', () => {
+    // fn을 실행하는 동안 git 대역이 첫 status의 앞(before)이나 뒤(after)에 보호 파일 변경을 커밋한다.
+    // 커밋은 실제 git을 절대 경로로, 고정한 GIT_* 환경 없이 부른다
+    const committingDuringStatus = (when, fn) => {
+      const done = join(home, 'committed')
+      const out = withGitStandIn(home, realGit => `
+commit_once() {
+  [ -e '${done}' ] && return
+  echo '// concurrent' >> '${join(root, HARNESS_FILE)}'
+  env -u GIT_DIR -u GIT_COMMON_DIR -u GIT_WORK_TREE '${realGit}' -C '${root}' \\
+    -c user.name=t -c user.email=t@example.com commit -qm c -- '${HARNESS_FILE}' >&2 && touch '${done}'
+}
+case " $* " in *" status "*) ;; *) exec '${realGit}' "$@" ;; esac
+${when === 'before' ? 'commit_once' : ''}
+'${realGit}' "$@"
+code=$?
+${when === 'after' ? 'commit_once' : ''}
+exit $code`, fn)
+      assert.ok(existsSync(done), 'fixture check: the stand-in must have committed')
+      return out
+    }
+
+    test('snapshot 도중의 보호 대상 커밋은 HEAD를 먼저 읽어 잡는다', () => {
+      const from = headOf(root)
+      const snap = committingDuringStatus('before', () => takeSnapshot())
+      const out = verifySnapshot(snap)
+      assertCommittedTamper(out, from, HARNESS_FILE)
+    })
+
+    test('verify 도중의 보호 대상 커밋은 HEAD를 나중에 읽어 잡는다', () => {
+      const from = headOf(root)
+      const snap = takeSnapshot()
+      const out = committingDuringStatus('after', () => verifySnapshot(snap))
+      assertCommittedTamper(out, from, HARNESS_FILE)
     })
   })
 

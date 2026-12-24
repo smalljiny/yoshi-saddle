@@ -10,7 +10,7 @@ import { main } from './review-guard.js'
 import { gitMetaSnapshot, gitMetaReasons } from './review-guard-git.js'
 import {
   makeGitRepo, makeHome, removeRepo, topicData, writeContext, touch, buildReport, readJson, git,
-  makeWorktree, markerScript, evilGitDir, armFilter, plantSubmodule,
+  makeWorktree, markerScript, evilGitDir, armFilter, plantSubmodule, headOf, rangeOf, withGitStandIn,
   TOPIC, TOPIC_DIR, SPEC_PATH, PLAN_PATH, CONTEXT_PATH,
 } from './review-guard-fixture.js'
 
@@ -560,23 +560,10 @@ describe('verify (git 디렉토리 재지정·include·실행 중 변경)', () =
 
   test('git 실행 중에 메타데이터가 바뀌면(사후 재검사) tamper', () => {
     const run = arm(root)
-    const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
-    const bin = join(home, 'bin')
-    mkdirSync(bin)
-    writeFileSync(join(bin, 'git'), [
-      '#!/bin/sh',
+    const out = withGitStandIn(home, realGit => [
       `case " $* " in *" status "*) printf '[x]\\n\\ty = 1\\n' >> '${join(root, '.git/config')}' ;; esac`,
-      `exec '${realGit}' "$@"`, '',
-    ].join('\n'))
-    chmodSync(join(bin, 'git'), 0o755)
-    const saved = process.env.PATH
-    process.env.PATH = `${bin}:${saved}`
-    let out
-    try {
-      out = run()
-    } finally {
-      process.env.PATH = saved
-    }
+      `exec '${realGit}' "$@"`,
+    ].join('\n'), run)
     assert.equal(out.class, 'tamper', JSON.stringify(out))
     assert.match(metaReason(out), /\.git\/config/)
   })
@@ -591,12 +578,13 @@ describe('verify (git 디렉토리 재지정·include·실행 중 변경)', () =
     assert.ok(out.reasons.includes('gitlink entries changed: sub'), JSON.stringify(out))
   })
 
-  test('리뷰어가 변경을 커밋해 HEAD를 옮기면 tamper', () => {
+  test('보호 대상 밖의 변경을 커밋해 HEAD가 앞으로 가면 ok이고 커밋 범위와 경로를 알린다', () => {
     const run = arm(root)
+    const from = headOf(root)
     touch(root, 'README.md', 'committed by reviewer\n')
     git(root, 'commit', '-qam', 'reviewer')
-    const out = run()
-    assert.equal(out.class, 'tamper', JSON.stringify(out))
-    assert.ok(out.reasons.includes('HEAD commit changed'), JSON.stringify(out))
+    assert.deepEqual(run(), {
+      ok: true, class: null, reasons: [], changedOutsideTopic: [rangeOf(from, headOf(root)), 'README.md'],
+    })
   })
 })

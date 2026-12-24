@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync, rmSync, realpathSync, copyFileSync, readFileS
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
+import { deflateSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 
 export const TOPIC = 'demo'
@@ -89,6 +90,36 @@ export function git(root, ...args) {
   })
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`)
   return r.stdout
+}
+
+export const headOf = root => git(root, 'rev-parse', 'HEAD').trim()
+
+// verify가 알리는 커밋 범위
+export const rangeOf = (from, to) => `HEAD: ${from.slice(0, 7)}..${to.slice(0, 7)}`
+
+export const looseObjectPath = (root, sha) => join(root, '.git/objects', sha.slice(0, 2), sha.slice(2))
+
+// sha의 loose object 파일을 다른 내용으로 덮어쓴다(이름과 내용의 해시가 어긋난 객체)
+export function forgeObject(root, sha, type, body) {
+  const file = looseObjectPath(root, sha)
+  rmSync(file, { force: true })
+  writeFileSync(file, deflateSync(Buffer.concat([Buffer.from(`${type} ${body.length}\0`), body])))
+}
+
+// fn을 실행하는 동안 PATH의 git을 대역 셸 스크립트로 바꾼다. scriptOf(실제 git 경로) → 스크립트 본문
+export function withGitStandIn(home, scriptOf, fn) {
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  const bin = join(home, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\n${scriptOf(realGit)}\n`)
+  chmodSync(join(bin, 'git'), 0o755)
+  const saved = process.env.PATH
+  process.env.PATH = `${bin}:${saved}`
+  try {
+    return fn()
+  } finally {
+    process.env.PATH = saved
+  }
 }
 
 // 임시 git 저장소: dev-context.js·validate-path.js 사본과 커밋된 README·.gitignore, 미추적 notes.txt.

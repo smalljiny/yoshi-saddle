@@ -45,38 +45,39 @@
   antigravity의 자동 거부 검사는 그대로 둔다.
   ```
 
-### [ ] Story 2: 작업 트리 변경을 경로별로 나눠 판정
+### [x] Story 2: 작업 트리 변경을 경로별로 나눠 판정
 - **Type**: tdd
 - **Goal**: 보호 대상의 변경은 변조로, 그 밖의 파일 변경은 알림으로 처리한다.
 - **Tasks**:
-  - [ ] T2.1 — 파일 변경의 통과·변조·알림 개수 시험을 추가한다
-  - [ ] T2.2 — worktreeFingerprint를 경로별 지문으로 바꾼다
+  - [x] T2.1 — 파일 변경의 통과·변조·알림 개수 시험을 추가한다
+  - [x] T2.2 — worktreeFingerprint를 경로별 지문으로 바꾼다
     - `src/.harness/scripts/review-guard-git.js`: 경로마다 상태 글자와 디스크 파일의 종류·실행 권한·내용 해시를 기록한다. 링크는 따라가지 않고 대상 문자열을 기록한다.
     - 이름 바꾸기는 원래 경로와 새 경로로 나눈다(`git status --no-renames`를 쓰면 삭제와 추가로 나온다).
     - `diffHash`와 `untracked`를 없앤다. `head`, `gitlinks`, `excluded` 처리는 유지한다.
-  - [ ] T2.3 — 스펙 3.1의 보호 대상을 판정하는 경로 분류를 추가한다
+  - [x] T2.3 — 스펙 3.1의 보호 대상을 판정하는 경로 분류를 추가한다
     - `src/.harness/scripts/review-guard.js`: 소문자로 바꿔 비교한다. 경로가 보호 경로와 같거나, 그 아래이거나, 그 상위 경로 자체이면 보호 대상이다.
     - 상태 출력에서 `/`로 끝나는 새 미추적 경로는 중첩 저장소이므로 변조다.
     - 변조 사유는 `protected path changed: <경로>` 형식으로 경로마다 넣는다.
-  - [ ] T2.4 — 알림을 changedOutsideTopic에 합치고 20개로 제한한다
+  - [x] T2.4 — 알림을 changedOutsideTopic에 합치고 20개로 제한한다
     - 기존 `dev-context.json` 알림은 개수에 넣지 않고 그대로 둔다. 넘으면 마지막에 `(+<남은 개수> more)`를 넣는다.
     - 변조·전환 가능·그 밖의 실패·성공 결과 모두에 같은 알림을 넣는다.
-  - [ ] T2.5 — 일반 파일 변경을 변조로 기대하던 기존 시험을 고친다
+  - [x] T2.5 — 일반 파일 변경을 변조로 기대하던 기존 시험을 고친다
     - `review-guard.verify.test.js`의 `(d)` notes.txt, `추적 파일 수정(git diff)`, 전역 외부 diff·textconv 시험(README.md 수정, 337행), `tmp/scratch.txt` 시험을 통과와 알림으로 바꾼다. 외부 diff·textconv가 실행되지 않는다는 확인은 유지한다.
     - `git commands must not run after metadata tamper` 확인은 없어진 사유 문구를 찾으므로, 알림에 `README.md`가 없다는 확인을 더한다.
 - **Completion Criteria**:
-  - [ ] 시험: 다른 토픽 폴더의 새 파일, 다른 토픽의 스펙 저장, 추적 파일 수정·삭제가 각각 `ok:true`이고 경로가 `changedOutsideTopic`에 있다
-  - [ ] 시험: 커밋하지 않은 대상 토픽 폴더의 새 파일, `.harness/` 파일 수정, `.gitattributes` 추가가 각각 `tamper`다
-  - [ ] 시험: 보호 대상 표의 나머지 루트 경로(`.claude/`, `.agents/`, `.codex/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`)와 하위 폴더의 `.gitignore`·`.gitmodules` 변경이 `tamper`다
-  - [ ] 시험: 소문자 `claude.md` 추가, 심볼릭 링크로 바뀐 `docs/topics`, 새 중첩 저장소가 각각 `tamper`다
-  - [ ] 시험: 보호 대상 파일을 밖으로 옮기고 인덱스에 올린 경우 `tamper`다
-  - [ ] 시험: 내용이 같고 실행 권한만 바뀐 일반 파일이 알림에 있다
-  - [ ] 시험: 일반 파일 21개 변경은 `ok:true`이고 알림이 20개와 `(+1 more)`다. 20개 변경에는 `more` 항목이 없다
-  - [ ] 시험: 일반 파일 21개와 `dev-context.json`의 대상 토픽 밖 값이 함께 바뀌면, 그 값의 알림은 20개 제한에 들어가지 않고 모두 나온다
-  - [ ] 시험: 일반 파일이 바뀌고 엔진이 비-0으로 끝난 회차도 알림에 경로가 있다
-  - [ ] 기존 변조 시험은 T2.5의 시험을 빼고 기대 결과를 바꾸지 않고 통과한다(HEAD 이동과 gitlink 시험 포함)
-  - [ ] `node --test "src/.harness/scripts/review-guard*.test.js"`가 통과한다
-  - [ ] `node --test "src/.harness/scripts/*.test.js" "src/.claude/scripts/hooks/*.test.js" "src/.claude/scripts/hooks/lib/*.test.js" "src/.claude/scripts/harness-audit.test.js"`가 통과한다
+  - [x] 시험: 다른 토픽 폴더의 새 파일, 다른 토픽의 스펙 저장, 추적 파일 수정·삭제가 각각 `ok:true`이고 경로가 `changedOutsideTopic`에 있다
+  - [x] 시험: 커밋하지 않은 대상 토픽 폴더의 새 파일, `.harness/` 파일 수정, `.gitattributes` 추가가 각각 `tamper`다
+  - [x] 시험: 보호 대상 표의 나머지 루트 경로(`.claude/`, `.agents/`, `.codex/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`)와 하위 폴더의 `.gitignore`·`.gitmodules` 변경이 `tamper`다
+  - [x] 시험: 소문자 `claude.md` 추가, 심볼릭 링크로 바뀐 `docs/topics`, 새 중첩 저장소가 각각 `tamper`다
+  - [x] 시험: 보호 대상 파일을 밖으로 옮기고 인덱스에 올린 경우 `tamper`다
+  - [x] 시험: 내용이 같고 실행 권한만 바뀐 일반 파일이 알림에 있다
+  - [x] 시험: 일반 파일 21개 변경은 `ok:true`이고 알림이 20개와 `(+1 more)`다. 20개 변경에는 `more` 항목이 없다
+  - [x] 시험: 일반 파일 21개와 `dev-context.json`의 대상 토픽 밖 값이 함께 바뀌면, 그 값의 알림은 20개 제한에 들어가지 않고 모두 나온다
+  - [x] 시험: 일반 파일이 바뀌고 엔진이 비-0으로 끝난 회차도 알림에 경로가 있다
+  - [x] 기존 변조 시험은 T2.5의 시험을 빼고 기대 결과를 바꾸지 않고 통과한다(HEAD 이동과 gitlink 시험 포함)
+  - [x] `node --test "src/.harness/scripts/review-guard*.test.js"`가 통과한다
+  - [x] `node --test "src/.harness/scripts/*.test.js" "src/.claude/scripts/hooks/*.test.js" "src/.claude/scripts/hooks/lib/*.test.js" "src/.claude/scripts/harness-audit.test.js"`가 통과한다
+- **Done**: 8abfa1f2255013502cb3e1684c1b30a801d74586
 - **Commit**: `fix(script): 리뷰 중 보호 대상 밖의 파일 변경을 알림으로 낮춘다`
   ```
   다른 세션이 파일을 쓰면 정상 리뷰가 변조로 실패했다.
