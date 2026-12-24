@@ -155,48 +155,49 @@ PROVISION="$OLD/provision.sh" bash src/.claude/skills/wf-worktree-context/script
   git이 추적하는 항목은 작업 트리에서 지워져 있어도 넣지 않는다. (#173)
   ```
 
-### [ ] Story 2: 6단계가 지금 드러나는 미추적 후보를 등록하게 한다
+### [x] Story 2: 6단계가 지금 드러나는 미추적 후보를 등록하게 한다
 - **Type**: infra
 - **Goal**: 준비가 끊긴 뒤 다시 실행해도 주입 후보가 제외 목록에 등록되고, 추적·무시 항목과 다른 파일은 등록되지 않게 한다.
 - **Tasks**:
-  - [ ] T2.1 — 배포 대상 형태의 등록 시험 Y1~Y9, Y12~Y14를 추가한다
+  - [x] T2.1 — 배포 대상 형태의 등록 시험 Y1~Y9, Y12~Y14를 추가한다
     - Story 1의 픽스처를 쓴다. 제외 목록에서 항목을 지울 때는 후보 이름과 전체가 같은 줄만 지운다.
     - Y1과 Y2는 각각 `.harness`, `.secrets`를 커밋한 픽스처를 쓴다. 두 폴더의 원본과 커밋 내용은 같게 둔다.
     - Y6의 `.gitignore`는 링크에도 맞도록 끝에 `/`가 없는 `.serena`로 쓴다.
     - Y13은 두 git 확인 명령을 하나씩 실패시키는 래퍼와, `<원본>/.git/info` 자리에 파일을 둔 픽스처, `info/`는 있고 `<원본>/.git/info/exclude` 자리에 폴더를 둔 픽스처로 만든다. 래퍼는 6단계에서만 실패해야 한다. 추적 확인은 2단계에서 부르지 않는 `.harness` 인자일 때, 미추적 확인은 `--others`가 있을 때 실패시킨다.
     - Y14는 X20의 픽스처(원본 `.claude`가 끊어진 링크)에서 준비한 뒤 제외 목록의 `.claude` 줄만 지우고 재실행한다.
     - 머리말의 케이스 목록에 Y1~Y14를 더한다.
-  - [ ] T2.2 — 원본 저장소 형태의 등록 시험 Y10, Y11을 추가한다
+  - [x] T2.2 — 원본 저장소 형태의 등록 시험 Y10, Y11을 추가한다
     - `new_source_fixture` 구간에 둔다. 두 케이스 모두 M처럼 루트 `CLAUDE.md`를 미추적으로 만든다.
     - Y10은 `.gitignore`에 `/CLAUDE.md`를 더해 다섯 항목을 모두 무시한다. Y11은 `/.claude/`, `/.agents/`, `/.harness/`, `AGENTS.md` 줄을 지우고 `/CLAUDE.md`도 넣지 않는다.
     - Y11의 main에 미추적 `.mcp.json`을 두어 나머지 네 후보는 등록되는지도 확인한다. 최초 준비 뒤 제외 목록에서 `.mcp.json` 줄만 지우고 재실행하는 확인을 더한다. 최초 준비의 등록은 기존 6단계도 하므로 RED는 이 재실행 확인(`Y11 .mcp.json re-registered on rerun`)에서만 본다. 다섯 항목 확인 두 개는 구현 전에도 통과한다.
-  - [ ] T2.3 — 구현 전 스크립트에서 RED 케이스가 실패하는지 확인한다
-  - [ ] T2.4 — 후보 9개의 등록 조건을 구현한다
+  - [x] T2.3 — 구현 전 스크립트에서 RED 케이스가 실패하는지 확인한다
+  - [x] T2.4 — 후보 9개의 등록 조건을 구현한다
     - 스펙 3.2의 세 조건을 순서대로 본다. "원본에 있음"은 복사 항목 네 개에 한해 `-e` 또는 `-L`로 판정해(T1.6과 같은 기준) 끊어진 원본 링크로 넣은 링크도 등록한다. 나머지 다섯 후보는 `-e`로 판정한다. 원본 저장소 형태이면 1b의 다섯 항목을 후보에서 뺀다. 1b와 같은 조건식을 한 번만 계산해 함께 쓰되 1b의 동작은 바꾸지 않는다.
     - git 확인 명령의 출력은 변수에 받고, 실패하면 git의 종료 코드와 무관하게 1로 끝낸다.
-  - [ ] T2.5 — 제외 목록 파일 생성과 개행 보정을 구현한다
+  - [x] T2.5 — 제외 목록 파일 생성과 개행 보정을 구현한다
     - 등록할 후보가 있을 때만 `info/`와 파일을 만든다. 실제로 줄을 더할 때만, 파일이 비어 있지 않고 마지막 글자가 개행이 아니면 개행을 먼저 붙인다.
     - 형식(끝에 `/`가 없는 이름 한 줄), 줄 전체 일치 중복 검사, 두 출력 문구는 유지한다.
-  - [ ] T2.6 — 쓰지 않게 된 변수와 6단계 주석을 정리한다
+  - [x] T2.6 — 쓰지 않게 된 변수와 6단계 주석을 정리한다
     - `HARNESS_COPIED`, `SECRETS_COPIED`를 지운다. `INJECTED`는 2단계 출력에만 쓴다. 파일 머리말의 "실제 주입한 항목에서만 파생" 설명도 고친다.
 - **Completion Criteria**:
-  - [ ] T2.4 전 코드에서 Y1, Y2, Y3, Y4, Y5, Y6, Y8, Y9, Y12, Y13, Y14에 각각 `FAIL`이 하나 이상 있고, Y11은 `Y11 .mcp.json re-registered on rerun`만 `FAIL`이다
-  - [ ] Y1: 추적하는 `.harness`를 통째로 지우고 재실행하면 원본에서 다시 복사되고 `git status --porcelain`이 비어 있으며, 제외 목록에 `.harness` 줄이 없다
-  - [ ] Y2: 추적하는 `.secrets`를 지우고 재실행하면 원본에서 다시 복사되고 `git status --porcelain`이 비어 있으며, 제외 목록에 `.secrets` 줄이 없다
-  - [ ] Y3: 준비 뒤 제외 목록에서 후보 줄을 모두 지우고 재실행하면 종료 코드 0, 9개 후보가 각각 한 줄씩 있고 `git status --porcelain`이 비어 있다. stdout에 `[6] shared exclude ensured:` 줄이 있다
-  - [ ] Y4: Y3의 조건에서 원본의 미추적 `CLAUDE.md`도 지우고 재실행하면 제외 목록에 `CLAUDE.md` 줄이 없고 `git status --porcelain`이 정확히 `?? CLAUDE.md`다
-  - [ ] Y5: Y3의 조건에서 worktree의 추적 파일 `README.md`를 수정해 두고 재실행하면 원본에 있는 후보가 모두 등록되고 `git status --porcelain`이 정확히 ` M README.md`이며 `README.md`가 재실행 전에 떠 둔 사본과 바이트 단위로 같다(`cmp`)
-  - [ ] Y6: 추적하는 `CLAUDE.md`, `.gitignore`가 무시하는 `.serena`, worktree에 만든 후보가 아닌 `other.txt`가 있는 상태에서 최초 준비와 재실행을 하면 세 이름이 모두 제외 목록에 없고 `?? other.txt`가 `git status`에 남는다. `other.txt`는 최초 준비 뒤와 재실행 뒤 모두 실행 전에 떠 둔 사본과 바이트 단위로 같다(`cmp`)
-  - [ ] Y7: `.claude/settings.json`만 추적하고 worktree의 `.claude/new.txt`가 미추적이면, 제외 목록에 `.claude` 줄이 없고 `?? .claude/new.txt`가 `git status`에 남는다
-  - [ ] Y8: 개행 없이 `*.local`로 끝나는 제외 목록에서 실행하면 `*.local` 줄이 그대로 있고 새 항목이 각각 별도 줄에 있다. 다시 실행한 뒤 파일이 바이트 단위로 같다
-  - [ ] Y9: `info/`까지 지우고 재실행하면 제외 목록 파일이 생기고 후보가 등록되며 `git status --porcelain`이 비어 있다. 등록할 후보가 없는 픽스처(원본의 후보를 모두 무시함)에서는 같은 상태에서 파일이 생기지 않고 stdout에 `[6] no injected items to exclude`가 있다
-  - [ ] Y10: 원본 저장소 형태에서 다섯 항목을 무시하면 제외 목록이 실행 전과 바이트 단위로 같고 `git status --porcelain`이 비어 있다
-  - [ ] Y11: 원본 저장소 형태에서 무시 패턴이 없으면 제외 목록에 다섯 항목의 줄이 없고 다섯 항목이 모두 `git status`에 `??`로 남는다. `.mcp.json`은 등록되고 `git status`에 없다. 제외 목록에서 `.mcp.json` 줄만 지우고 재실행하면 그 줄이 다시 한 줄 생기고 `git status`에 `.mcp.json`이 없으며, 다섯 항목의 줄은 여전히 없다
-  - [ ] Y12: `.gitignore`에 `!/.mcp.json`이 있을 때 제외 목록에서 `.mcp.json` 줄을 지우고 재실행하면 그 줄이 다시 생기고 `?? .mcp.json`이 `git status`에 남는다. 한 번 더 실행해도 그 줄은 하나다
-  - [ ] Y13: 추적 확인 실패, 미추적 확인 실패, `info/`를 만들 수 없음, `info/`는 있지만 `exclude` 파일을 만들 수 없음의 네 경우 모두 종료 코드가 정확히 1이다
-  - [ ] Y14: 재실행의 종료 코드가 0이고 제외 목록에 `.claude` 줄이 다시 한 줄 있으며 `git status --porcelain`이 비어 있다
-  - [ ] `grep -nE 'HARNESS_COPIED|SECRETS_COPIED' src/.claude/skills/wf-worktree-context/scripts/provision.sh`가 출력 없이 종료 코드 1로 끝난다
-  - [ ] X1~X20와 기존 케이스를 포함한 전체 시험이 통과한다. 기존 케이스의 기대값은 바꾸지 않았다
+  - [x] T2.4 전 코드에서 Y1, Y2, Y3, Y4, Y5, Y6, Y8, Y9, Y12, Y13, Y14에 각각 `FAIL`이 하나 이상 있고, Y11은 `Y11 .mcp.json re-registered on rerun`만 `FAIL`이다
+  - [x] Y1: 추적하는 `.harness`를 통째로 지우고 재실행하면 원본에서 다시 복사되고 `git status --porcelain`이 비어 있으며, 제외 목록에 `.harness` 줄이 없다
+  - [x] Y2: 추적하는 `.secrets`를 지우고 재실행하면 원본에서 다시 복사되고 `git status --porcelain`이 비어 있으며, 제외 목록에 `.secrets` 줄이 없다
+  - [x] Y3: 준비 뒤 제외 목록에서 후보 줄을 모두 지우고 재실행하면 종료 코드 0, 9개 후보가 각각 한 줄씩 있고 `git status --porcelain`이 비어 있다. stdout에 `[6] shared exclude ensured:` 줄이 있다
+  - [x] Y4: Y3의 조건에서 원본의 미추적 `CLAUDE.md`도 지우고 재실행하면 제외 목록에 `CLAUDE.md` 줄이 없고 `git status --porcelain`이 정확히 `?? CLAUDE.md`다
+  - [x] Y5: Y3의 조건에서 worktree의 추적 파일 `README.md`를 수정해 두고 재실행하면 원본에 있는 후보가 모두 등록되고 `git status --porcelain`이 정확히 ` M README.md`이며 `README.md`가 재실행 전에 떠 둔 사본과 바이트 단위로 같다(`cmp`)
+  - [x] Y6: 추적하는 `CLAUDE.md`, `.gitignore`가 무시하는 `.serena`, worktree에 만든 후보가 아닌 `other.txt`가 있는 상태에서 최초 준비와 재실행을 하면 세 이름이 모두 제외 목록에 없고 `?? other.txt`가 `git status`에 남는다. `other.txt`는 최초 준비 뒤와 재실행 뒤 모두 실행 전에 떠 둔 사본과 바이트 단위로 같다(`cmp`)
+  - [x] Y7: `.claude/settings.json`만 추적하고 worktree의 `.claude/new.txt`가 미추적이면, 제외 목록에 `.claude` 줄이 없고 `?? .claude/new.txt`가 `git status`에 남는다
+  - [x] Y8: 개행 없이 `*.local`로 끝나는 제외 목록에서 실행하면 `*.local` 줄이 그대로 있고 새 항목이 각각 별도 줄에 있다. 다시 실행한 뒤 파일이 바이트 단위로 같다
+  - [x] Y9: `info/`까지 지우고 재실행하면 제외 목록 파일이 생기고 후보가 등록되며 `git status --porcelain`이 비어 있다. 등록할 후보가 없는 픽스처(원본의 후보를 모두 무시함)에서는 같은 상태에서 파일이 생기지 않고 stdout에 `[6] no injected items to exclude`가 있다
+  - [x] Y10: 원본 저장소 형태에서 다섯 항목을 무시하면 제외 목록이 실행 전과 바이트 단위로 같고 `git status --porcelain`이 비어 있다
+  - [x] Y11: 원본 저장소 형태에서 무시 패턴이 없으면 제외 목록에 다섯 항목의 줄이 없고 다섯 항목이 모두 `git status`에 `??`로 남는다. `.mcp.json`은 등록되고 `git status`에 없다. 제외 목록에서 `.mcp.json` 줄만 지우고 재실행하면 그 줄이 다시 한 줄 생기고 `git status`에 `.mcp.json`이 없으며, 다섯 항목의 줄은 여전히 없다
+  - [x] Y12: `.gitignore`에 `!/.mcp.json`이 있을 때 제외 목록에서 `.mcp.json` 줄을 지우고 재실행하면 그 줄이 다시 생기고 `?? .mcp.json`이 `git status`에 남는다. 한 번 더 실행해도 그 줄은 하나다
+  - [x] Y13: 추적 확인 실패, 미추적 확인 실패, `info/`를 만들 수 없음, `info/`는 있지만 `exclude` 파일을 만들 수 없음의 네 경우 모두 종료 코드가 정확히 1이다
+  - [x] Y14: 재실행의 종료 코드가 0이고 제외 목록에 `.claude` 줄이 다시 한 줄 있으며 `git status --porcelain`이 비어 있다
+  - [x] `grep -nE 'HARNESS_COPIED|SECRETS_COPIED' src/.claude/skills/wf-worktree-context/scripts/provision.sh`가 출력 없이 종료 코드 1로 끝난다
+  - [x] X1~X20와 기존 케이스를 포함한 전체 시험이 통과한다. 기존 케이스의 기대값은 바꾸지 않았다
+- **Done**: b0527a188348d95fa8c8bc1d6089b226a6ee95a2
 - **Commit**: `fix(skill): 끊긴 worktree 준비를 재실행해도 제외 목록을 채운다`
   ```
   이번 실행에서 넣은 항목만 등록해서, 등록 전에 끊기면 재실행이 할 일이
