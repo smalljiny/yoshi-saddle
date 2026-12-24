@@ -278,7 +278,8 @@ export function verify({ repoRoot, env, args }) {
     ...inputReasons(repoRoot, rec.inputs),
     ...reviewDirReasons(repoRoot, rec.meta, rec.reviewDir),
     ...context.reasons,
-    ...(/auto-denied/.test(a.stderr) ? ['permission auto-denied (stderr auto-denied)'] : []),
+    // agy가 자동 거부할 때 내는 문구다. codex의 표준 오류에는 읽은 파일의 내용이 섞이므로 검사하지 않는다
+    ...(a.engine === 'antigravity' && /auto-denied/.test(a.stderr) ? ['permission auto-denied (stderr auto-denied)'] : []),
   ]
   const stages = [['tamper', () => tamper], ['switchable', () => switchableReasons(a)],
     ['other', () => otherReasons(repoRoot, a, getTopic(rec.context, a.topic))]]
