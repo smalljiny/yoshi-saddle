@@ -233,6 +233,10 @@ export const gitMetaReasons = (repoRoot, recorded) => gitMetaCheck(repoRoot, rec
 // 지문의 디스크 상태 값: 중첩 저장소
 export const NESTED_REPO = 'dir:git'
 
+// 엔진이 자동으로 읽는 저장소 루트의 지침 파일. 무시되거나 인덱스 표시로 숨겨도 바뀐 것을 알도록 디스크에서 직접 읽는다
+export const ROOT_INSTRUCTION_FILES = Object.freeze(
+  ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'AGENTS.override.md', 'GEMINI.md', '.mcp.json'])
+
 // [키, 값][] → Map(키 → 값[])
 function groupByKey(pairs) {
   const groups = new Map()
@@ -280,7 +284,8 @@ function gitlinkEntries(index) {
 // HEAD는 담지 않는다: 읽는 순서가 snapshot과 verify에서 반대라 호출자가 headCommit으로 따로 읽는다.
 // files: HEAD와 다르거나 추적되지 않는 경로마다 [{ path, status: 상태 글자[], index: 인덱스 항목[], state: 디스크 상태 }]
 // (경로 순). index가 없으면 이미 스테이징된 파일의 인덱스 내용만 바꾼 경우를 놓친다.
-// 이름 바꾸기는 --no-renames로 원래 경로의 삭제와 새 경로의 추가로 나눈다
+// 이름 바꾸기는 --no-renames로 원래 경로의 삭제와 새 경로의 추가로 나눈다.
+// rootFiles: 루트 지침 파일마다 [{ path, state: 디스크 상태 }]. git을 쓰지 않는다
 export function worktreeFingerprint(repoRoot, excluded, pin) {
   const git = args => runGit(repoRoot, args, pin)
   const skip = new Set(excluded)
@@ -293,10 +298,11 @@ export function worktreeFingerprint(repoRoot, excluded, pin) {
       path, status: [...codes].sort(), index: indexByPath.get(path) ?? [], state: diskState(join(repoRoot, path)),
     }))
     .sort((a, b) => (a.path < b.path ? -1 : 1))
-  return { gitlinks: gitlinkEntries(index), files }
+  const rootFiles = ROOT_INSTRUCTION_FILES.map(path => ({ path, state: diskState(join(repoRoot, path)) }))
+  return { gitlinks: gitlinkEntries(index), files, rootFiles }
 }
 
-// 두 지문의 files에서 상태 글자·인덱스 항목·디스크 상태가 다른 경로. 반환: 경로[] (정렬)
+// 두 지문의 files에서 상태 글자·인덱스 항목·디스크 상태가 다른 경로. { path, state }만 있는 목록에도 쓴다. 반환: 경로[] (정렬)
 export function changedFiles(before, after) {
   const byPath = files => new Map(files.map(f => [f.path, JSON.stringify([f.status, f.index, f.state])]))
   return changedKeys(byPath(before), byPath(after))
