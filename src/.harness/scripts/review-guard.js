@@ -17,6 +17,7 @@ import {
 } from './review-guard-lib.js'
 import {
   runGit, worktreeFingerprint, changedFiles, headCommit, committedChanges, gitMetaSnapshot, gitMetaCheck, NESTED_REPO,
+  ROOT_INSTRUCTION_FILES,
 } from './review-guard-git.js'
 
 const ENGINES = new Set(['codex', 'antigravity'])
@@ -202,19 +203,39 @@ function changedGitlinks(recorded, current) {
   return [...recorded.filter(e => !current.includes(e)), ...current.filter(e => !recorded.includes(e))].map(pathOf)
 }
 
-// 바뀌면 변조인 경로(스펙 3.1): 저장소 루트의 하네스·에이전트 설정, 대상 토픽 폴더, 모든 깊이의 git 속성·무시·submodule 파일
-const PROTECTED_ROOT_PATHS = ['.claude', '.agents', '.harness', '.codex', 'CLAUDE.md', 'AGENTS.md', '.mcp.json']
+// 바뀌면 변조인 경로: 저장소 루트의 하네스·에이전트 설정, 대상 토픽 폴더, 모든 깊이의 git 속성·무시·submodule 파일
+const PROTECTED_ROOT_DIRS = ['.claude', '.agents', '.harness', '.codex', '.gemini', '.agent', '_agents', '_agent']
+const PROTECTED_ROOT_PATHS = [...PROTECTED_ROOT_DIRS, ...ROOT_INSTRUCTION_FILES]
 
 // 대소문자 접기. APFS는 `ſ`(U+017F)를 `s`와, `ẞ`(U+1E9E)를 `ss`와 같은 이름으로 보므로 소문자를 거쳐 대문자로 접는다
 const foldCase = text => text.toLowerCase().toUpperCase()
 const PROTECTED_NAMES = new Set(['.gitattributes', '.gitignore', '.gitmodules'].map(foldCase))
 
+// 비교용 경로: 끝의 `/`(중첩 저장소)를 떼고 대소문자를 접는다
+const foldPath = path => foldCase(path.replace(/\/$/, ''))
+
+// paths에서 known에 이미 있는 경로를 뺀다
+function withoutKnown(paths, known) {
+  const seen = new Set([...known].map(foldPath))
+  return paths.filter(path => !seen.has(foldPath(path)))
+}
+
 // 보호 경로와 같거나 그 아래이거나 그 상위 경로 자체인가
-function isProtectedPath(path, topic) {
-  const target = foldCase(path.replace(/\/$/, ''))
-  if (target.split('/').some(name => PROTECTED_NAMES.has(name))) return true
+function touchesProtected(path, topic) {
+  const target = foldPath(path)
   return [...PROTECTED_ROOT_PATHS, `docs/topics/${topic}`].map(foldCase)
     .some(root => target === root || target.startsWith(`${root}/`) || root.startsWith(`${target}/`))
+}
+
+// git status나 커밋에 나온 경로: 위의 관계이거나 이름이 보호 대상인가
+const isProtectedPath = (path, topic) =>
+  foldPath(path).split('/').some(name => PROTECTED_NAMES.has(name)) || touchesProtected(path, topic)
+
+// 숨은 .gitignore가 보호 경로의 파일을 숨길 수 있는 폴더에 있는가. 저장소 루트는 모든 경로의 상위다.
+// 다른 도구의 캐시 폴더도 자기를 숨기는 .gitignore를 만들므로 이름만으로 변조로 보지 않는다
+function hidesProtected(path, topic) {
+  const folder = posix.dirname(path)
+  return folder === '.' || touchesProtected(folder, topic)
 }
 
 const sortedUnion = (...lists) => [...new Set(lists.flat())].sort()
@@ -235,6 +256,7 @@ function headCheck(repoRoot, { head: recorded, excluded, gitMeta }, current) {
 }
 
 // 작업 트리와 HEAD 비교. 바뀐 경로는 지문이 다른 경로와 두 커밋 사이에 바뀐 경로의 합이다.
+// 루트 지침 파일과 숨은 .gitignore는 git status에 나오지 않는 변경도 잡으려고 따로 비교하고, 이미 변조 사유로 나온 경로는 뺀다.
 // 반환: { reasons(변조 사유), range(커밋 범위 알림), files(보호 대상 밖에서 바뀐 경로) }
 function worktreeCheck(repoRoot, rec) {
   const { topic, excluded, gitMeta } = rec.meta
@@ -248,14 +270,19 @@ function worktreeCheck(repoRoot, rec) {
   const changed = sortedUnion(changedFiles(rec.worktree.files, current.files), head.files)
   const tampered = new Set(changed.filter(path => isProtectedPath(path, topic) || newRepos.has(path)))
   const reported = new Set([...tampered, ...gitlinks])
+  const ignores = withoutKnown(changedFiles(rec.worktree.hiddenIgnores, current.hiddenIgnores), reported)
+  const hidden = [
+    ...withoutKnown(changedFiles(rec.worktree.rootFiles, current.rootFiles), reported),
+    ...ignores.filter(path => hidesProtected(path, topic)),
+  ]
   return {
     reasons: [
       ...head.reasons,
       ...(gitlinks.length === 0 ? [] : [`gitlink entries changed: ${gitlinks.join(', ')}`]),
-      ...[...tampered].map(path => `protected path changed: ${path}`),
+      ...[...tampered, ...hidden].map(path => `protected path changed: ${path}`),
     ],
     range: head.range,
-    files: changed.filter(path => !reported.has(path)),
+    files: sortedUnion(changed.filter(path => !reported.has(path)), ignores.filter(path => !hidesProtected(path, topic))),
   }
 }
 

@@ -84,8 +84,9 @@ function defaultHeader(kind) {
 const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url))
 export const CONTEXT_PATH = 'docs/_local/dev-context.json'
 
+// maintenance.auto=false: 커밋 뒤 백그라운드 maintenance가 .git/objects/maintenance.lock을 만들었다 지워 .git 복사가 실패하는 것을 막는다
 export function git(root, ...args) {
-  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+  const r = spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
     cwd: root, encoding: 'utf8',
   })
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`)
@@ -124,6 +125,18 @@ export function withGitStandIn(home, scriptOf, fn) {
     return fn()
   } finally {
     process.env.PATH = saved
+  }
+}
+
+// 테스트 동안만 process.env의 값을 바꾼다
+export function withEnv(name, value, fn) {
+  const saved = process.env[name]
+  process.env[name] = value
+  try {
+    return fn()
+  } finally {
+    if (saved === undefined) delete process.env[name]
+    else process.env[name] = saved
   }
 }
 
