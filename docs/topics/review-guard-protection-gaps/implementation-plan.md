@@ -98,14 +98,14 @@
   Refs #204
   ```
 
-### [ ] Story 2: 숨은 .gitignore 비교
+### [x] Story 2: 숨은 .gitignore 비교
 
 - **Type**: infra
 - **Goal**: `git status`에 나오지 않는 `.gitignore`의 변경을 찾아 보호 경로의 안이나 상위 폴더이면 변조로, 무관한 폴더이면 알림으로 낸다.
 - **Tasks**:
-  - [ ] T2.1 — withEnv 테스트 도우미를 공용 fixture로 옮긴다
+  - [x] T2.1 — withEnv 테스트 도우미를 공용 fixture로 옮긴다
     - `review-guard.git.test.js`의 `withEnv`를 `review-guard-fixture.js`로 옮겨 내보내고 두 테스트 파일이 함께 쓴다. 동작은 바꾸지 않는다.
-  - [ ] T2.2 — 숨은 .gitignore 판정의 실패 테스트를 작성한다
+  - [x] T2.2 — 숨은 .gitignore 판정의 실패 테스트를 작성한다
     - `review-guard.protection.test.js`에 행 1–15를 넣는다.
     - 행 4: 추적되는 `.gitignore`를 지워 커밋하고 `docs/_local/` 규칙은 snapshot 전에 `.git/info/exclude`로 옮긴다. 사유에 `.gitignore`가 있는지 확인한다.
     - 행 5: 대소문자를 구분하는 파일 시스템이면 건너뛴다. 임시 저장소에 만든 파일을 대소문자만 다른 이름으로 조회해 판정한다.
@@ -116,7 +116,7 @@
     - 행 12, 13: 알림 배열 전체를 비교한다.
     - 행 15: 두 방향을 따로 시험한다. 사유는 한 개이고 알림에 그 경로가 없다.
     - 숨은 `.gitignore` 21개를 무관한 폴더에 만들면 알림이 정렬된 20개와 `(+1 more)`인 테스트(3.4)
-  - [ ] T2.3 — 지문의 hiddenIgnores와 git 호출 조건의 실패 테스트를 작성한다
+  - [x] T2.3 — 지문의 hiddenIgnores와 git 호출 조건의 실패 테스트를 작성한다
     - `src/.harness/scripts/review-guard.git.test.js`에 넣는다.
     - `hiddenIgnores`가 경로 순이고 `state`가 `diskState` 형식이다. `git status`에 보이는 `.gitignore`는 들어 있지 않다.
     - 저장소 루트의 숨은 `.gitignore`는 폴더를 묻지 않고 남는다.
@@ -125,31 +125,32 @@
     - 이름이 `:(top)x`처럼 pathspec 기호로 시작하는 폴더에 숨은 `.gitignore`가 있어도 지문이 만들어지고 그 경로가 들어 있다.
     - 무시되는 폴더 안에 강제로 추적한 파일이 있어도(`git add -f .claude/sessions/keep`) 그 폴더의 `.gitignore`는 빠진다(G2).
     - 네 환경 변수 `GIT_LITERAL_PATHSPECS`, `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS`, `GIT_ICASE_PATHSPECS`를 각각 `1`로 두어도 `hiddenIgnores`가 같다.
-  - [ ] T2.4 — 새 테스트를 실행해 숨은 .gitignore 테스트가 실패하는 것을 확인한다
+  - [x] T2.4 — 새 테스트를 실행해 숨은 .gitignore 테스트가 실패하는 것을 확인한다
     - 실패해야 하는 것은 행 1–8, 12, 13과 T2.3의 `hiddenIgnores` 테스트다. 행 9, 10, 11, 14, 15는 지금도 통과하는 회귀 테스트다. 행 5를 건너뛴 파일 시스템에서는 그 사유를 기록한다.
-  - [ ] T2.5 — runGit의 pathspec 환경을 고정하고 허용할 종료 코드를 인자로 받는다
+  - [x] T2.5 — runGit의 pathspec 환경을 고정하고 허용할 종료 코드를 인자로 받는다
     - `GIT_SAFE_ENV`에 위 네 변수를 모두 `'0'`으로 넣는다.
     - `runGit`에 허용할 종료 코드 인자를 더한다. 기본값은 0만 허용하고, `check-ignore` 호출만 0과 1을 허용한다.
-  - [ ] T2.6 — 작업 트리 지문에 hiddenIgnores를 더한다
+  - [x] T2.6 — 작업 트리 지문에 hiddenIgnores를 더한다
     - `review-guard-git.js`에 스펙 3.2의 1–4번을 하는 함수를 두고 `worktreeFingerprint`가 부른다. 빼는 기준인 `git status` 결과는 지문이 이미 읽은 것을 쓴다(`excluded`를 빼기 전).
     - `check-ignore`에는 폴더를 중복 없이 `./<폴더>`로 넘기고 결과에서 `./`를 뗀다. `:`로 시작하는 폴더 이름이 pathspec 기호로 해석되지 않게 하기 위해서다.
     - `check-ignore`에 `--no-index`를 붙인다. 이 옵션이 없으면 추적 파일이 든 폴더는 무시 규칙에 맞아도 무시되지 않는다고 답해 G2와 어긋난다. T2.3의 강제 추적 테스트로 확인한다.
-  - [ ] T2.7 — hiddenIgnores 변경을 변조와 알림으로 나누어 판정에 더한다
+  - [x] T2.7 — hiddenIgnores 변경을 변조와 알림으로 나누어 판정에 더한다
     - `review-guard.js`의 `isProtectedPath`에서 보호 경로와의 관계(같음, 안, 상위)를 보는 부분을 함수로 나누어 함께 쓴다. 이름 규칙(`PROTECTED_NAMES`)은 숨은 `.gitignore`에 적용하지 않는다.
     - 판정 기준은 `.gitignore`가 든 폴더다. 저장소 루트도 변조다.
     - 변조 사유의 중복은 T1.4의 방식으로 뺀다. 알림은 이미 변조 사유로 나온 경로를 빼고 기존 파일 알림과 합쳐 정렬한 뒤 기존 20개 제한을 적용한다.
-  - [ ] T2.8 — review-guard 테스트 전체를 실행하고 바꾼 함수의 주석을 동작에 맞춘다
+  - [x] T2.8 — review-guard 테스트 전체를 실행하고 바꾼 함수의 주석을 동작에 맞춘다
 - **Completion Criteria**:
-  - [ ] C2.1 — `node --test "src/.harness/scripts/review-guard*.test.js"`가 종료 코드 0으로 끝난다(기존 테스트의 기대값을 고치지 않은 상태).
-  - [ ] C2.2 — `review-guard.protection.test.js`에 행 1–8의 테스트가 있고, 각각 `tamper`와 해당 `.gitignore`의 사유를 확인한다(G1). macOS 기본 파일 시스템에서 행 5를 건너뛰지 않는다.
-  - [ ] C2.3 — 같은 파일의 행 9, 10, 11 테스트가 통과와 빈 알림을 확인하고, `review-guard.git.test.js`에 강제로 추적한 파일이 든 무시 폴더의 테스트가 있다(G2).
-  - [ ] C2.4 — 같은 파일의 행 12, 13 테스트가 통과와 그 경로 하나뿐인 알림을 확인하고, 21개 알림 테스트가 `(+1 more)`를 확인한다(G2).
-  - [ ] C2.5 — 같은 파일의 행 14와 행 15(양방향) 테스트가 `tamper`, 사유 한 개, 알림에 그 경로가 없음을 확인한다.
-  - [ ] C2.6 — `review-guard.git.test.js`에 T2.3에 적은 git 호출 조건마다 테스트가 있다.
-  - [ ] C2.7 — Story 보고서에 구현 전 실행에서 행 1–8, 12, 13과 `hiddenIgnores` 테스트가 실패한 결과가 있다. 행 5를 건너뛴 파일 시스템이면 실패 결과 대신 그 사유가 있다.
-  - [ ] C2.8 — `wc -l src/.harness/scripts/review-guard.js src/.harness/scripts/review-guard-git.js src/.harness/scripts/review-guard.protection.test.js src/.harness/scripts/review-guard.git.test.js`에서 각 파일이 800줄 이하다.
-  - [ ] C2.9 — Story 시작 커밋의 `src/.harness/scripts/`를 임시 폴더에 꺼내, 바꾸기 전과 후의 `worktreeFingerprint`를 같은 임시 저장소에서 실행한 `gitlinks`와 `files`가 순서와 값까지 같다(`assert.deepStrictEqual`). 저장소에는 수정·삭제·새 파일, 링크, gitlink, 숨은 `.gitignore`를 둔다. 비교 결과를 Story 보고서에 적고 비교용 코드는 커밋하지 않는다.
-  - [ ] C2.10 — Story 시작 커밋의 `review-guard.git.test.js`에 있던 `withEnv`와 `review-guard-fixture.js`로 옮긴 `withEnv`의 함수 본문이 같다(`diff`로 비교, `export`는 제외).
+  - [x] C2.1 — `node --test "src/.harness/scripts/review-guard*.test.js"`가 종료 코드 0으로 끝난다(기존 테스트의 기대값을 고치지 않은 상태).
+  - [x] C2.2 — `review-guard.protection.test.js`에 행 1–8의 테스트가 있고, 각각 `tamper`와 해당 `.gitignore`의 사유를 확인한다(G1). macOS 기본 파일 시스템에서 행 5를 건너뛰지 않는다.
+  - [x] C2.3 — 같은 파일의 행 9, 10, 11 테스트가 통과와 빈 알림을 확인하고, `review-guard.git.test.js`에 강제로 추적한 파일이 든 무시 폴더의 테스트가 있다(G2).
+  - [x] C2.4 — 같은 파일의 행 12, 13 테스트가 통과와 그 경로 하나뿐인 알림을 확인하고, 21개 알림 테스트가 `(+1 more)`를 확인한다(G2).
+  - [x] C2.5 — 같은 파일의 행 14와 행 15(양방향) 테스트가 `tamper`, 사유 한 개, 알림에 그 경로가 없음을 확인한다.
+  - [x] C2.6 — `review-guard.git.test.js`에 T2.3에 적은 git 호출 조건마다 테스트가 있다.
+  - [x] C2.7 — Story 보고서에 구현 전 실행에서 행 1–8, 12, 13과 `hiddenIgnores` 테스트가 실패한 결과가 있다. 행 5를 건너뛴 파일 시스템이면 실패 결과 대신 그 사유가 있다.
+  - [x] C2.8 — `wc -l src/.harness/scripts/review-guard.js src/.harness/scripts/review-guard-git.js src/.harness/scripts/review-guard.protection.test.js src/.harness/scripts/review-guard.git.test.js`에서 각 파일이 800줄 이하다.
+  - [x] C2.9 — Story 시작 커밋의 `src/.harness/scripts/`를 임시 폴더에 꺼내, 바꾸기 전과 후의 `worktreeFingerprint`를 같은 임시 저장소에서 실행한 `gitlinks`와 `files`가 순서와 값까지 같다(`assert.deepStrictEqual`). 저장소에는 수정·삭제·새 파일, 링크, gitlink, 숨은 `.gitignore`를 둔다. 비교 결과를 Story 보고서에 적고 비교용 코드는 커밋하지 않는다.
+  - [x] C2.10 — Story 시작 커밋의 `review-guard.git.test.js`에 있던 `withEnv`와 `review-guard-fixture.js`로 옮긴 `withEnv`의 함수 본문이 같다(`diff`로 비교, `export`는 제외).
+- **Done**: 376a6a2384454d4015f907dec7f8f3ba03c88d1a
 - **Commit**: `fix(script): 스스로를 숨긴 .gitignore로 보호 경로를 가리지 못하게 한다`
   ```
   내용이 *인 .gitignore는 자기 자신까지 무시해 git status에 나오지 않았다.

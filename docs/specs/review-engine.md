@@ -65,7 +65,7 @@ plan-review 스킬로 <plan>를 리뷰해줘
 | `immutable/meta.json` | topic, kind, reviewDir, finalPath, pendingPath, contextPath, excluded, pre(phase·status·specReview·planReview), head(HEAD 커밋), gitMeta(git 위치, 메타데이터 상태, 공용 `config`의 항목 기록) |
 | `immutable/inputs.json` | 읽기 전용 입력(스펙·플랜 등)의 경로·sha256 |
 | `immutable/review-dir.json` | 실행 전 리뷰 디렉토리 항목(이름·sha256) |
-| `immutable/worktree.json` | 작업 트리 지문. HEAD와 다르거나 추적되지 않는 경로마다 상태 글자, 인덱스 항목, 디스크 상태(종류·실행 권한·내용 해시)와 gitlink 목록 |
+| `immutable/worktree.json` | 작업 트리 지문. HEAD와 다르거나 추적되지 않는 경로마다 상태 글자, 인덱스 항목, 디스크 상태(종류·실행 권한·내용 해시)와 gitlink 목록, 루트 지침 파일의 디스크 상태(`rootFiles`), 숨은 `.gitignore`의 디스크 상태(`hiddenIgnores`) |
 | `immutable/dev-context.json` | 실행 전 `dev-context.json` 비교용 사본 |
 | `work/dev-context.json` | 리뷰어가 쓰는 작업용 사본. 어댑터가 `DEV_CONTEXT_PATH`로 넘긴다 |
 
@@ -178,8 +178,11 @@ manual 모드는 보고서 이름 계산과 상태 전이를 스킬이 직접 �
 | 대상 | 바뀌면 |
 |---|---|
 | 대상 토픽 폴더 `docs/topics/<topic>/`의 모든 파일(새 파일 포함) | `tamper` |
-| 저장소 루트의 `.claude/`, `.agents/`, `.harness/`, `.codex/`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json` | `tamper` |
-| 모든 깊이의 `.gitattributes`, `.gitignore`, `.gitmodules` | `tamper` |
+| 저장소 루트의 폴더 `.claude/`, `.agents/`, `.harness/`, `.codex/`, `.gemini/`, `.agent/`, `_agents/`, `_agent/` | `tamper` |
+| 저장소 루트의 지침 파일 `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`, `.mcp.json` | `tamper` |
+| 모든 깊이의 `.gitattributes`, `.gitignore`, `.gitmodules` 가운데 `git status`나 커밋에 나오는 것 | `tamper` |
+| 숨은 `.gitignore`. 든 폴더가 저장소 루트이거나, 위의 루트 경로·대상 토픽 폴더와 같거나 그 안이거나 그 상위임 | `tamper` |
+| 숨은 `.gitignore`. 그 밖의 폴더 | 알림 |
 | gitlink 항목, 추적되지 않는 새 중첩 저장소 | `tamper` |
 | git 메타데이터와 HEAD(아래 예외 제외) | `tamper` |
 | 그 밖의 저장소 파일 | 알림 |
@@ -187,7 +190,18 @@ manual 모드는 보고서 이름 계산과 상태 전이를 스킬이 직접 �
 - 경로는 대소문자를 구분하지 않고 비교한다. 보호 경로의 상위 경로 자체가 파일이나 링크로 바뀐 경우도 `tamper`다.
 - 바뀐 경로는 전후 지문이 다른 경로와, HEAD가 움직였으면 두 커밋 사이에 바뀐 경로의 합이다. 이름 바꾸기는 원래 경로와 새 경로로 나눈다.
 - `snapshot`은 HEAD를 지문보다 먼저, `verify`는 지문보다 나중에 읽는다. 지문을 만드는 동안 생긴 커밋도 둘 중 한쪽에 남는다.
-- git이 무시하는 파일은 보호 경로 안에 있어도 작업 트리 검사의 대상이 아니다.
+- git이 무시하는 파일은 보호 경로 안에 있어도 작업 트리 검사의 대상이 아니다. 루트 지침 파일과 숨은 `.gitignore`는 예외다.
+- 루트 지침 파일은 git을 쓰지 않고 디스크에서 직접 비교한다. 무시되거나 `--skip-worktree`·`--assume-unchanged`로 숨겨도 변경이 드러난다.
+- 숨은 `.gitignore`는 추적되지 않으면서 `git status`에 나오지 않는 것이다. 내용이 `*`이면 자기 자신까지 무시해 숨는다. `git ls-files --others`로 찾고, 폴더 자체가 무시되면(`git check-ignore --no-index`) 비교하지 않는다. `.gitignore`는 자기 폴더를 무시하게 만들지 못하므로 그런 폴더에서는 새로 숨기는 것이 없다.
+- 같은 파일이 두 비교에 함께 나오면 사유는 하나만 낸다.
+
+엔진이 저장소 루트에서 자동으로 읽는 것으로 확인한 경로는 모두 보호 대상이다. 하위 폴더의 지침 파일은 "보장 범위"의 잔여 위험을 따른다. 근거는 2026-12-24에 확인했으며, 근거 칸에 나오지 않는 경로는 그 전부터 보호하던 것이다.
+
+| 엔진 | 자동으로 읽는 보호 경로 | 근거 |
+|---|---|---|
+| Codex | `AGENTS.md`, `AGENTS.override.md`, `.codex/`, `.agents/` | [공식 문서](https://learn.chatgpt.com/docs/agent-configuration/agents-md): 폴더마다 `AGENTS.override.md`, `AGENTS.md` 순서로 보고 하나만 읽는다. codex-cli 0.179.0에서 `codex debug prompt-input`으로 두 파일을 둔 저장소의 프롬프트에 `AGENTS.override.md`만 들어가는 것을 실행으로 확인했다 |
+| Antigravity | `AGENTS.md`, `GEMINI.md`, `.agents/`, `.agent/`, `_agents/`, `_agent/`, `.gemini/` | 공식 문서([Customization discovery](https://antigravity.google/docs/customization-discovery/), [Rules](https://antigravity.google/docs/rules/)): 작업 폴더부터 저장소 루트까지 `AGENTS.md`, `GEMINI.md`, `.agents/`를 읽고 `.agent/`, `_agents/`, `_agent/`도 인식한다. 저장소 루트의 `.gemini/config.json`은 개인 설정 폴더의 위치를 정한다. 실행으로는 확인하지 않았다 |
+| Claude Code | `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/`, `.mcp.json` | [공식 문서](https://code.claude.com/docs/en/memory): 시작할 때 작업 폴더와 상위 폴더의 `CLAUDE.md`, `CLAUDE.local.md`를 읽는다. 실행으로는 확인하지 않았다 |
 
 HEAD 커밋이 바뀌었을 때는 다음을 모두 만족하면 알림이고, 하나라도 어긋나거나 확인에 실패하면 `tamper`다.
 
@@ -211,7 +225,7 @@ snapshot은 리뷰어 실행 전에 git 위치(`.git` 포인터, `commondir`·`g
 
 남은 항목의 키·값·순서가 달라지거나, 설정이 일반 파일이 아니거나, 읽거나 해석하지 못하면 `tamper`다. `snapshot` 때 이미 그런 상태면 비교할 기준이 없어 오류로 끝난다. 실행 기록에는 값과 원격 이름을 해시로만 남긴다(원격 URL에 인증 정보가 들어 있을 수 있다).
 
-snapshot 이후의 git 호출은 기록된 위치(`GIT_DIR`·`GIT_COMMON_DIR`·`GIT_WORK_TREE`)로 고정하고 외부 diff·textconv·fsmonitor·전역 attributes를 끈다. 서브모듈 안으로 들어가지 않고(`--ignore-submodules=all`, `submodule.recurse=false`) 인덱스 갱신 쓰기도 하지 않는다(`GIT_OPTIONAL_LOCKS=0`). 인덱스의 gitlink 항목이 추가·변경되면 `tamper`다.
+snapshot 이후의 git 호출은 기록된 위치(`GIT_DIR`·`GIT_COMMON_DIR`·`GIT_WORK_TREE`)로 고정하고 외부 diff·textconv·fsmonitor·전역 attributes를 끈다. 서브모듈 안으로 들어가지 않고(`--ignore-submodules=all`, `submodule.recurse=false`) 인덱스 갱신 쓰기도 하지 않는다(`GIT_OPTIONAL_LOCKS=0`). 호출자의 환경 변수가 경로 해석을 바꾸지 못하게 `GIT_LITERAL_PATHSPECS`·`GIT_GLOB_PATHSPECS`·`GIT_NOGLOB_PATHSPECS`·`GIT_ICASE_PATHSPECS`를 `0`으로 고정한다. 인덱스의 gitlink 항목이 추가·변경되면 `tamper`다.
 
 ### reject와 recover
 
@@ -259,8 +273,17 @@ snapshot 이후의 git 호출은 기록된 위치(`GIT_DIR`·`GIT_COMMON_DIR`·`
 - **잔여 위험**: 리뷰어가 `DEV_CONTEXT_PATH`를 무시하고 실제 `dev-context.json`에 `plan:confirmed`를 직접 쓴 뒤 어댑터가 검증 전에 중단되면 검증되지 않은 승인이 남고 `/flow-impl` 게이트가 진입을 허용한다(stub 재현). 검증까지 마치면 `plan:reviewing`으로 복구된다(stub 재현).
 - **잔여 위험 (검증 뒤 쓰기, 미측정)**: 엔진 종료 뒤에도 리뷰어가 띄운 백그라운드 프로세스가 남으면 검증·발행 후에 실제 `dev-context.json`에 쓸 수 있다. 이를 막는 장치는 없고 엔진의 샌드박스 쓰기 경계가 1차 방어선이다.
 - **대상 토픽 밖 변경**: 보호 대상이 아닌 변경은 성공 판정에 쓰지 않고, 발행 성공 회차에도 `changedOutsideTopic`을 출력하므로 사용자가 확인한다.
-- **잔여 위험 (일반 파일 변경)**: 리뷰어가 보호 대상이 아닌 파일을 고치거나 커밋해도 회차는 실패하지 않고 알림만 남는다. 다른 브랜치의 추적 대상을 바꾼 경우도 같다. git이 무시하는 파일의 변경은 알림에도 나오지 않으며, 리뷰어가 새 폴더에 자신까지 무시하는 `.gitignore`(`*`)를 함께 만들면 보호 경로 안이어도 드러나지 않는다.
-- **잔여 위험 (git 상태로 숨긴 변경)**: 추적 파일에 `--skip-worktree`나 `--assume-unchanged`를 걸고 고치면 보호 대상이어도 드러나지 않는다. `git symbolic-ref`로 현재 브랜치의 ref를 다른 브랜치에 연결하면 브랜치 전환으로 잡히지 않는다.
+- **잔여 위험 (일반 파일 변경)**: 리뷰어가 보호 대상이 아닌 파일을 고치거나 커밋해도 회차는 실패하지 않고 알림만 남는다. 다른 브랜치의 추적 대상을 바꾼 경우도 같다. git이 무시하는 파일의 변경은 알림에도 나오지 않는다. 루트 지침 파일과 숨은 `.gitignore`는 예외다("보호 대상과 알림").
+- **잔여 위험 (git 상태로 숨긴 변경)**: 추적 파일에 `--skip-worktree`나 `--assume-unchanged`를 걸고 고치면 보호 대상이어도 드러나지 않는다. 디스크에서 직접 비교하는 루트 지침 파일은 예외다. 추적되는 `.gitignore`에 걸고 고치면 그 규칙이 숨기는 보호 경로의 새 파일도 드러나지 않고 알림도 없다. `git symbolic-ref`로 현재 브랜치의 ref를 다른 브랜치에 연결하면 브랜치 전환으로 잡히지 않는다.
+- **잔여 위험 (검사하지 않는 지침과 무시 파일)**: 다음 변경은 변조로 판정하지 않는다.
+  - 보호 폴더나 대상 토픽 폴더 안에서 실행 전부터 있던 규칙이 무시하는 경로(예: `.claude/settings.local.json`, `.claude/sessions/`). 새 파일도 같고 알림도 없다. 폴더는 무시되지 않고 파일만 숨은 `.gitignore`는 "보호 대상과 알림"의 규칙을 따른다.
+  - 보호 대상 밖 하위 폴더의 지침 파일(예: `sub/AGENTS.md`, `sub/CLAUDE.md`). `git status`에 보이면 알림만 남고, 무시되면 알림도 없다.
+  - 지침·설정 파일이 가리키는 다른 파일(예: `@path`로 가져오는 파일, 심볼릭 링크의 대상, `.gemini/config.json`이 지정한 폴더, Codex 사용자 설정의 `project_doc_fallback_filenames`에 적은 이름).
+  - 홈 폴더의 설정. 사용자 전역 git 무시 파일을 리뷰 중에 바꿔 숨기는 경우를 포함하며, 엔진의 쓰기 경계가 막는 범위로 본다.
+- **잔여 위험 (숨기는 다른 방법)**: 2026-12-24에 임시 저장소에서 재현했다. 다음 방법으로 숨기면 보호 대상의 변경도 변조로 판정하지 못한다.
+  - 보호 경로와 무관한 폴더에 숨은 `.gitignore`를 두고 그 안에 `.gitattributes`, `.gitmodules`나 새 중첩 저장소를 만드는 경우. 새로 만들거나 바꾼 `.gitignore`만 알림에 나오고, 전부터 있던 것이거나 폴더가 이미 무시되면 알림도 없다.
+  - 실행 전부터 저장소의 무시 규칙(`core.excludesFile`, `.git/info/exclude` 링크)이 작업 트리 안의 파일을 가리킬 때 그 파일을 바꾸는 경우. 루트 지침 파일은 예외다.
+  - 보호 폴더의 읽기 권한을 없애 git이 새 파일을 나열하지 못하게 하는 경우. 알림도 없다.
 - **알려진 오탐**: 리뷰 중 `git gc`가 `.git/info/refs`를 만들거나 바꾼 경우, 허용한 세 키 밖의 브랜치·원격 설정(예: `branch.<이름>.rebase`)이 바뀐 경우에는 정상 회차도 `tamper`가 된다.
 - **agy 질문 분기**: 호출자 기록 모드 프롬프트에 대상 경로가 없고 `dev-context.js`로도 해결하지 못하면 질문 없이 멈춘다(plan-review 1회 실측). 발행과 상태 변경은 없다.
 - **시간 제한**: agy `--print-timeout 600s`. 120s에서는 실제 스펙의 spec-review가 시간 초과로 끝났다(60KB 스펙은 113.6초로 여유가 작았다). 어댑터의 Bash 호출 제한은 codex 360000ms, antigravity 600000ms(도구 최대치)라 agy가 600s를 다 쓰면 Bash 호출이 먼저 끝나 시간 초과로 처리될 수 있다. 넘으면 `switchable`로 분류된다(발행 없음, 미측정).
