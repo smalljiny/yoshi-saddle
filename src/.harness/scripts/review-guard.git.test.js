@@ -144,9 +144,11 @@ describe('숨은 .gitignore (hiddenIgnores)', () => {
     assert.throws(() => runGit(root, ['config', '--get', 'no.such']), isGuardError(/^git config failed/))
   })
 
+  // :(bogus)는 git이 거부하는 기호라, 폴더를 ./ 없이 넘기면 check-ignore가 오류로 끝난다
   test('pathspec 기호로 시작하는 폴더', () => {
     write(':(top)x/.gitignore', '*\n')
-    assert.deepEqual(hiddenPaths(), [':(top)x/.gitignore'])
+    write(':(bogus)x/.gitignore', '*\n')
+    assert.deepEqual(hiddenPaths(), [':(bogus)x/.gitignore', ':(top)x/.gitignore'])
   })
 
   test('무시되는 폴더는 강제로 추적한 파일이 들어 있어도 뺀다', () => {
