@@ -7,7 +7,7 @@
 #
 # 모든 픽스처 저장소는 mktemp -d 아래에 만들고 끝날 때 지운다.
 # 배포 대상 형태(src/ 없음, 무시되는 .claude·.harness):
-#   (C) config.git.baseBranch=integ, --base 생략   → base=integ, .claude 링크, .harness 복사본,
+#   (C) config.git.baseBranch=integ, --base 생략   → base=integ, .claude·.harness 복사본,
 #                                                    격리 확인이 대상 토픽, main current_topic 불변,
 #                                                    main·worktree 상태 파일의 토픽 baseBranch=integ
 #   (C2) C 뒤 worktree .harness 를 main 링크로 바꿔 재실행 → 격리 확인이 main current_topic(blocker-2 검출)
@@ -56,6 +56,23 @@
 #   (R10a) package-lock.json/example 디렉터리와 yarn.lock 추적 → yarn 만 선택
 #   (R10b) package-lock.json/example 만 추적 → 설치 없음, R5 와 같은 WARN
 #   (R11) zsh 로 detect_lockfiles·install_deps 실행 → npm ci 를 인자 목록으로 한 번 (zsh 가 없으면 SKIP R11)
+# 하네스 배포물 주입(2단계, 배포 대상 형태, .gitignore 는 docs/_local/ 만 무시):
+#   (X1)  최초 준비                        → 네 항목 복사, 세 항목 링크, status clean. 재실행은 넣은 것 없음
+#   (X2)  main 에 AGENTS.md 없음           → worktree 에도 없음
+#   (X3)  .claude 복사                     → sessions/·checkpoints.log·worktrees/ 제외, settings.local.json 포함
+#   (X4)  main 으로 가는 옛 링크 재실행     → 복사본으로 바뀜(상대 경로·다른 표기 포함), main 불변
+#   (X5)  다른 곳·끊어진 링크, 추적 항목    → 그대로
+#   (X6·X7) 추적하는 CLAUDE.md·.mcp.json 을 지우고 재실행 → 넣지 않음, status 는 삭제만
+#   (X8)  복사 중 강제 종료                → 재실행이 기록된 임시 폴더(읽기 전용 하위 폴더 포함)를 지우고 완료
+#   (X9)  기록이 밖·링크·다른 이름을 가리킴 → 대상은 그대로, 기록 파일만 지움
+#   (X10) 준비가 끝난 뒤                   → 임시 폴더와 기록 파일 없음
+#   (X11) 링크를 지운 뒤 강제 종료          → 재실행이 다시 복사. 복사 중에 끊기면 링크가 그대로
+#   (X12) 기록되지 않은 .provision-tmp.keep → 재실행 뒤에도 그대로
+#   (X13) mktemp·추적 확인 실패            → 종료 코드 1, 아무것도 바꾸지 않음
+#   (X14·X15) main 의 항목이 링크          → 링크를 넣고, 실행마다 [2] WARN 한 줄(stderr)
+#   (X16·X19) 이름을 바꾼 직후 강제 종료    → 권한이 이미 완성돼 있고, 처음부터 있던 폴더의 권한은 그대로
+#   (X17·X18) main 의 폴더가 555           → 사본은 755, main 불변, git worktree remove 로 지워짐
+#   (X20) main 의 .claude 가 끊어진 링크    → 링크를 넣고 [2] WARN, status clean
 # 하네스 원본 저장소 형태(src/·scripts/ 커밋, 루트 하네스는 self-sync, config.git.baseBranch=integ,
 # main current_topic=other). 이 저장소 밖(배포 대상)에서 실행하면 SKIP 한다:
 #   (A)  최초 프로비저닝                 → 네 항목 실파일·base 의 src/ 내용, main 불변, 공용 exclude 불변,
@@ -260,7 +277,8 @@ check "C base=integ" stdout_has "$WORK/c/out" "[wf-worktree-context] base=integ 
 link_to() { [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]; }
 same_file_c() { cmp -s "$1" "$2"; }
 real_dir() { [ -d "$1" ] && [ ! -L "$1" ]; }
-check "C .claude is a symlink to main" link_to "$WT/.claude" "$FIX/.claude"
+check "C .claude is a real directory" real_dir "$WT/.claude"
+check "C .claude content equals main" test "$(tree_of "$FIX/.claude")" = "$(tree_of "$WT/.claude")"
 check "C .harness is a real directory" real_dir "$WT/.harness"
 check "C isolation probe is the target topic" probe_is "$WORK/c/out" "$TOPIC"
 check "C main current_topic unchanged" main_topic_is "$FIX" other
@@ -947,6 +965,349 @@ else
     '=== isolation probe (x) ===' t '=== worktree git status (x) ===' '?? 한글' '' '[wf-worktree-context] provisioned: /w'; } > "$WORK/v11b.log"
   check "V11 values are read from a log with invalid bytes" test "$(LC_ALL=en_US.UTF-8 read_log_values "$WORK/v11b.log")" = '/w|develop|t|?? 한글'
 fi
+
+# ===================== 하네스 배포물 주입(2단계): 배포 대상 형태 =====================
+# 후보가 git status 에 드러나도록 .gitignore 는 docs/_local/ 만 무시한다.
+COPY_FOUR=".claude .agents AGENTS.md CLAUDE.md"
+LINK_THREE=".codex .mcp.json .serena"
+
+# make_inject_fixture <case> [추적할 항목...] — FIX·WT·OUT 을 정하고 후보를 모두 가진 main 과 integ 를 만든다.
+make_inject_fixture() {
+  local c="$1" item; shift
+  FIX="$WORK/$c/repo"; WT="$(wt_of "$FIX" "$TOPIC")"; OUT="$WORK/$c/out"
+  make_deployed_fixture "$FIX" integ other
+  printf 'docs/_local/\n' > "$FIX/.gitignore"
+  mkdir -p "$OUT" "$FIX/.claude/skills/x/sessions" "$FIX/.claude/sessions" "$FIX/.claude/worktrees/w" \
+    "$FIX/.agents/skills" "$FIX/.codex" "$FIX/.serena" "$FIX/.secrets"
+  printf 'skill\n' > "$FIX/.claude/skills/x/SKILL.md"
+  # 이름이 같아도 최상위가 아니면 복사된다.
+  printf 'nested\n' > "$FIX/.claude/skills/x/sessions/keep.md"
+  printf '{"local":true}\n' > "$FIX/.claude/settings.local.json"; chmod 640 "$FIX/.claude/settings.local.json"
+  printf 'log\n' > "$FIX/.claude/sessions/a.jsonl"
+  printf 'cp\n' > "$FIX/.claude/checkpoints.log"
+  printf 'w\n' > "$FIX/.claude/worktrees/w/f"
+  printf 'agent skill\n' > "$FIX/.agents/skills/a.md"
+  printf 'private\n' > "$FIX/.agents/private.md"; chmod 600 "$FIX/.agents/private.md"
+  # umask 022 가 깎는 권한
+  printf 'group\n' > "$FIX/.claude/skills/x/group.md"; chmod 664 "$FIX/.claude/skills/x/group.md"
+  mkdir "$FIX/.agents/shared"; printf 'shared\n' > "$FIX/.agents/shared/f"; chmod 775 "$FIX/.agents/shared"
+  printf 'agents doc\n' > "$FIX/AGENTS.md"
+  printf 'claude doc\n' > "$FIX/CLAUDE.md"
+  printf 'x = 1\n' > "$FIX/.codex/config.toml"
+  printf '{}\n' > "$FIX/.mcp.json"
+  printf 'p: 1\n' > "$FIX/.serena/project.yml"
+  printf 'secret fixture\n' > "$FIX/.secrets/key"
+  git -C "$FIX" add .gitignore
+  for item in "$@"; do git -C "$FIX" add "$item"; done
+  git_q -C "$FIX" commit -q -m inject
+  git -C "$FIX" branch integ
+}
+# add_worktree — provision.sh 를 거치지 않고 WT 를 만든다(처음부터 있던 항목을 둘 때).
+add_worktree() { git_q -C "$FIX" worktree add "$WT" -b "feature/$TOPIC" integ; }
+# link_four — worktree 의 네 복사 항목을 옛 방식의 main 링크로 되돌린다.
+link_four() {
+  local item
+  for item in $COPY_FOUR; do rm -rf "${WT:?}/$item"; ln -s "$FIX/$item" "$WT/$item"; done
+}
+mode_of() { stat -f %Lp "$1"; }
+mode_is() { [ "$(mode_of "$1")" = "$2" ]; }
+real_file() { [ -f "$1" ] && [ ! -L "$1" ]; }
+status_is() { [ "$(git -C "$1" status --porcelain)" = "$2" ]; }
+# claude_tree <dir> — .claude 의 요약에서 복사하지 않는 최상위 세 이름을 뺀 것.
+claude_tree() { tree_of "$1" | grep -vE '^(.*  )?\./(sessions|worktrees|checkpoints\.log)(/.*)?$'; }
+same_claude() { real_dir "$2" && [ "$(claude_tree "$1")" = "$(tree_of "$2")" ]; }
+same_dir() { real_dir "$2" && [ "$(tree_of "$1")" = "$(tree_of "$2")" ]; }
+same_doc() { real_file "$2" && cmp -s "$1" "$2"; }
+four_copied() {
+  same_claude "$FIX/.claude" "$WT/.claude" && same_dir "$FIX/.agents" "$WT/.agents" &&
+    same_doc "$FIX/AGENTS.md" "$WT/AGENTS.md" && same_doc "$FIX/CLAUDE.md" "$WT/CLAUDE.md"
+}
+three_linked() { local item; for item in $LINK_THREE; do link_to "$WT/$item" "$FIX/$item" || return 1; done; }
+four_linked() { local item; for item in $COPY_FOUR; do link_to "$WT/$item" "$FIX/$item" || return 1; done; }
+main_four() { tree_of "$FIX/.claude"; tree_of "$FIX/.agents"; shasum -a 256 "$FIX/AGENTS.md" "$FIX/CLAUDE.md"; }
+# line_has <file> <prefix> <item...> — 접두로 시작하는 줄이 하나이고 모든 항목을 단어로 담는다.
+line_has() {
+  local file="$1" prefix="$2" line item; shift 2
+  [ "$(grep -cF -- "$prefix" "$file")" = 1 ] || return 1
+  line="$(grep -F -- "$prefix" "$file") "
+  for item in "$@"; do case "$line" in *" $item "*) ;; *) return 1 ;; esac; done
+}
+no_line() { ! grep -qF -- "$2" "$1/stdout" && ! grep -qF -- "$2" "$1/stderr"; }
+# warned_once <out> <item> — [2] WARN 은 stderr 에만 한 줄이고 그 항목을 담는다.
+warned_once() { line_has "$1/stderr" '[2] WARN' "$2" && ! grep -qF '[2] WARN' "$1/stdout"; }
+record_of() { printf '%s/provision-tmp-path' "$(git -C "$1" rev-parse --absolute-git-dir)"; }
+no_temp() { absent "$(record_of "$1")" && [ -z "$(find "$1" -maxdepth 1 -name '.provision-tmp.*')" ]; }
+# recorded_tmp <worktree> — 기록된 임시 폴더의 경로. 기록이 없거나 폴더가 없으면 실패한다.
+recorded_tmp() {
+  local name
+  name="$(cat "$(record_of "$1")" 2>/dev/null)" || return 1
+  case "$name" in .provision-tmp.*) ;; *) return 1 ;; esac
+  [ -d "$1/$name" ] && printf '%s/%s' "$1" "$name"
+}
+# run_killed <mv 대상 이름|cp> <before|after> — 그 이름으로 바꾸는 mv 의 앞이나 뒤, 또는 .claude 를
+# 복사하는 cp 에서 provision.sh 를 강제 종료한다. 결과는 $OUT/killed 에 둔다.
+run_killed() {
+  local bin="$OUT/bin"
+  rm -rf "${OUT:?}/bin" "${OUT:?}/kill-count"
+  mkdir -p "$bin"
+  if [ "$1" = cp ]; then
+    cat > "$bin/cp" <<EOF_KILL
+#!/bin/bash
+case "\$*" in *"$FIX/.claude/"*) ;; *) exec /bin/cp "\$@" ;; esac
+/bin/cp "\$@"
+echo x >> "$OUT/kill-count"
+kill -9 \$PPID
+EOF_KILL
+    chmod +x "$bin/cp"
+  else
+    cat > "$bin/mv" <<EOF_KILL
+#!/bin/bash
+for last in "\$@"; do :; done
+case "\$last" in */$1) ;; *) exec /bin/mv "\$@" ;; esac
+[ "$2" = before ] || /bin/mv "\$@"
+echo x >> "$OUT/kill-count"
+kill -9 \$PPID
+EOF_KILL
+    chmod +x "$bin/mv"
+  fi
+  PATH="$bin:$PATH" run_prov "$OUT/killed" "$TOPIC" "$FIX" 2>/dev/null
+}
+was_killed() { [ -s "$OUT/kill-count" ] && rc_is "$OUT/killed" 137; }
+
+# --- (X1) 최초 준비, (X3) .claude 에서 뺀 이름, (X10) 남은 임시 항목 없음 ---
+make_inject_fixture x1
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "X1 exit code 0" rc_is "$OUT" 0
+check "X1 four items are copies equal to main" four_copied
+check "X1 three items are links to main" three_linked
+check "X1 worktree status clean" status_is "$WT" ""
+check "X1 folder permissions equal main" test "$(mode_of "$WT/.claude") $(mode_of "$WT/.agents")" = "$(mode_of "$FIX/.claude") $(mode_of "$FIX/.agents")"
+check "X1 file permissions kept" test "$(mode_of "$WT/.claude/settings.local.json") $(mode_of "$WT/.agents/private.md")" = "640 600"
+check "X1 permissions cut by umask kept" test "$(mode_of "$WT/.claude/skills/x/group.md") $(mode_of "$WT/.agents/shared")" = "664 775"
+check "X1 copied line has the four items" line_has "$OUT/stdout" "[2] copied:" $COPY_FOUR
+check "X1 link line has the three items" line_has "$OUT/stdout" "[2] symlinks injected:" $LINK_THREE
+check "X3 .claude is a real directory" real_dir "$WT/.claude"
+check "X3 sessions, checkpoints.log and worktrees not copied" test ! -e "$WT/.claude/sessions" -a ! -e "$WT/.claude/checkpoints.log" -a ! -e "$WT/.claude/worktrees"
+check "X3 settings.local.json copied" same_doc "$FIX/.claude/settings.local.json" "$WT/.claude/settings.local.json"
+check "X10 no temporary folder or record" no_temp "$WT"
+run_prov "$OUT/again" "$TOPIC" "$FIX"
+check "X1 rerun exit code 0" rc_is "$OUT/again" 0
+check "X1 rerun copied line is empty" line_has "$OUT/again/stdout" "[2] copied: (none"
+check "X1 rerun link line is empty" line_has "$OUT/again/stdout" "[2] symlinks injected: (none"
+check "X1 rerun no converted line" no_line "$OUT/again" "[2] converted:"
+
+# --- (X12) 기록되지 않은 .provision-tmp.keep 은 두 번 재실행해도 그대로 (두 번째는 임시 폴더를 쓰는 실행) ---
+mkdir "$WT/.provision-tmp.keep"; printf 'keep\n' > "$WT/.provision-tmp.keep/f"
+run_prov "$OUT/keep1" "$TOPIC" "$FIX"
+rm -rf "${WT:?}/.agents"; ln -s "$FIX/.agents" "$WT/.agents"
+run_prov "$OUT/keep2" "$TOPIC" "$FIX"
+check "X12 reruns exit code 0" test "$(cat "$OUT/keep1/rc" "$OUT/keep2/rc" | tr '\n' ' ')" = "0 0 "
+check "X12 unrecorded folder kept" test "$(cat "$WT/.provision-tmp.keep/f" 2>/dev/null)" = keep
+
+# --- (X2) main 에 AGENTS.md 없음 ---
+make_inject_fixture x2
+rm "${FIX:?}/AGENTS.md"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "X2 exit code 0" rc_is "$OUT" 0
+check "X2 no AGENTS.md in the worktree" absent "$WT/AGENTS.md"
+
+# --- (X4) 옛 방식의 링크가 있는 worktree 재실행 → 복사본으로 바뀜 ---
+make_inject_fixture x4
+run_prov "$OUT/first" "$TOPIC" "$FIX"
+link_four
+MAIN_BEFORE="$(main_four)"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "X4 exit code 0" rc_is "$OUT" 0
+check "X4 four links became copies" four_copied
+check "X4 converted line has the four items" line_has "$OUT/stdout" "[2] converted:" $COPY_FOUR
+check "X4 main unchanged" test "$MAIN_BEFORE" = "$(main_four)"
+rm -rf "${WT:?}/.claude" "${WT:?}/.agents"
+ln -s "../../repo/.claude" "$WT/.claude"; ln -s "$FIX/./.agents" "$WT/.agents"
+check "X4 fixture: relative link reaches main" test "$WT/.claude" -ef "$FIX/.claude"
+run_prov "$OUT/variants" "$TOPIC" "$FIX"
+check "X4 variants exit code 0" rc_is "$OUT/variants" 0
+check "X4 variants became copies" four_copied
+check "X4 variants converted line" line_has "$OUT/variants/stdout" "[2] converted:" .claude .agents
+check "X4 variants main unchanged" test "$MAIN_BEFORE" = "$(main_four)"
+
+# --- (X5) 다른 곳을 가리키는 링크·끊어진 링크·추적 항목은 그대로 ---
+make_inject_fixture x5 CLAUDE.md
+add_worktree
+mkdir "$WORK/x5/elsewhere"
+ln -s "$WORK/x5/elsewhere" "$WT/.claude"; ln -s "$WORK/x5/nowhere" "$WT/.agents"
+printf 'main edit\n' >> "$FIX/CLAUDE.md"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "X5 exit code 0" rc_is "$OUT" 0
+check "X5 link to another place kept" link_to "$WT/.claude" "$WORK/x5/elsewhere"
+check "X5 broken link kept" link_to "$WT/.agents" "$WORK/x5/nowhere"
+check "X5 tracked CLAUDE.md is the committed file" test "$(git -C "$WT" show HEAD:CLAUDE.md)" = "$(cat "$WT/CLAUDE.md")" -a ! -L "$WT/CLAUDE.md"
+
+# --- (X6·X7) 추적 항목을 작업 트리에서 지우고 재실행 → 넣지 않음 ---
+for spec in 6:CLAUDE.md 7:.mcp.json; do
+  item="${spec#*:}"; name="X${spec%%:*}"
+  make_inject_fixture "x${spec%%:*}" "$item"
+  run_prov "$OUT/first" "$TOPIC" "$FIX"
+  rm "${WT:?}/$item"
+  run_prov "$OUT" "$TOPIC" "$FIX"
+  check "$name exit code 0" rc_is "$OUT" 0
+  check "$name $item not injected" absent "$WT/$item"
+  check "$name status shows only the deletion" status_is "$WT" " D $item"
+done
+
+# --- (X8) .claude 복사 중 강제 종료 → 재실행이 임시 폴더를 지우고 완료 ---
+make_inject_fixture x8
+run_killed cp
+check "X8 killed at the intended call" was_killed
+check "X8 killed: recorded temporary folder exists" test -n "$(recorded_tmp "$WT")"
+# 읽기 전용 폴더를 복사하다 끊긴 상태를 더한다.
+if KILLED_TMP="$(recorded_tmp "$WT")"; then
+  mkdir "$KILLED_TMP/ro"; : > "$KILLED_TMP/ro/f"; chmod 555 "$KILLED_TMP/ro"
+fi
+run_prov "$OUT/rerun" "$TOPIC" "$FIX"
+check "X8 rerun exit code 0" rc_is "$OUT/rerun" 0
+check "X8 rerun no temporary folder or record" no_temp "$WT"
+check "X8 rerun four items are copies equal to main" four_copied
+
+# --- (X9) 기록 파일이 지우면 안 되는 곳을 가리킴 → 기록 파일만 지움 ---
+make_inject_fixture x9
+run_prov "$OUT/first" "$TOPIC" "$FIX"
+OUTSIDE="$(dirname "$WT")/outside"
+mkdir "$OUTSIDE" "$WT/.provision-tmp.x"
+printf 'outside\n' > "$OUTSIDE/f"; printf 'x\n' > "$WT/.provision-tmp.x/f"
+ln -s "$OUTSIDE" "$WT/.provision-tmp.link"
+DOCS_BEFORE="$(tree_of "$WT/docs/topics")"
+for value in ../outside .provision-tmp.x/../../outside .provision-tmp.link docs; do
+  check "X9 fixture: $value holds files" test -n "$(ls "$WT/$value/")"
+  printf '%s\n' "$value" > "$(record_of "$WT")"
+  run_prov "$OUT/rerun" "$TOPIC" "$FIX"
+  check "X9 $value: exit code 0" rc_is "$OUT/rerun" 0
+  check "X9 $value: record removed" absent "$(record_of "$WT")"
+  check "X9 $value: outside folder kept" test "$(cat "$OUTSIDE/f" 2>/dev/null)" = outside
+  check "X9 $value: link and folders kept" test -L "$WT/.provision-tmp.link" -a -f "$WT/.provision-tmp.x/f" -a "$DOCS_BEFORE" = "$(tree_of "$WT/docs/topics")"
+done
+
+# --- (X11) 링크를 지운 뒤 이름을 바꾸기 전에 강제 종료 → 재실행이 다시 복사 ---
+make_inject_fixture x11
+run_prov "$OUT/first" "$TOPIC" "$FIX"
+link_four
+run_killed cp
+check "X11 killed while copying" was_killed
+check "X11 killed while copying: four links kept" four_linked
+run_killed .claude before
+check "X11 killed at the intended call" was_killed
+check "X11 killed: no .claude in the worktree" absent "$WT/.claude"
+run_prov "$OUT/rerun" "$TOPIC" "$FIX"
+check "X11 rerun exit code 0" rc_is "$OUT/rerun" 0
+check "X11 rerun four items are copies equal to main" four_copied
+check "X11 rerun no temporary folder or record" no_temp "$WT"
+
+# --- (X13) 임시 폴더를 만들지 못함 → 아무것도 바꾸지 않고 종료 코드 1 ---
+make_inject_fixture x13
+run_prov "$OUT/first" "$TOPIC" "$FIX"
+link_four
+rm "${WT:?}/.serena"
+mkdir "$WT/.provision-tmp.keep" "$OUT/bin"; printf 'keep\n' > "$WT/.provision-tmp.keep/f"
+printf '#!/bin/bash\ncase "$*" in *.provision-tmp.*) exit 9 ;; esac\nexec /usr/bin/mktemp "$@"\n' > "$OUT/bin/mktemp"
+chmod +x "$OUT/bin/mktemp"
+PATH="$OUT/bin:$PATH" run_prov "$OUT" "$TOPIC" "$FIX"
+check "X13 exit code 1" rc_is "$OUT" 1
+check "X13 no record" absent "$(record_of "$WT")"
+check "X13 four links kept" four_linked
+check "X13 unrecorded folder kept" test "$(cat "$WT/.provision-tmp.keep/f" 2>/dev/null)" = keep
+check "X13 .serena not injected" absent "$WT/.serena"
+# 추적 확인(git ls-files)이 실패해도 추적하지 않는 것으로 보지 않고 멈춘다.
+printf '#!/bin/bash\ncase "$*" in *"ls-files -- .claude") exit 9 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$OUT/bin/git"
+rm "${OUT:?}/bin/mktemp"; chmod +x "$OUT/bin/git"
+PATH="$OUT/bin:$PATH" run_prov "$OUT/lsfiles" "$TOPIC" "$FIX"
+check "X13 failed tracked check: exit code 1" rc_is "$OUT/lsfiles" 1
+check "X13 failed tracked check: no record" absent "$(record_of "$WT")"
+check "X13 failed tracked check: four links kept" four_linked
+
+# --- (X14) main 의 .claude 가 링크, 최초 준비 / (X15) 재실행 ---
+make_inject_fixture x14
+mv "$FIX/.claude" "$WORK/x14/shared"; ln -s "$WORK/x14/shared" "$FIX/.claude"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "X14 exit code 0" rc_is "$OUT" 0
+check "X14 .claude is a link to main" link_to "$WT/.claude" "$FIX/.claude"
+check "X14 one WARN on stderr only" warned_once "$OUT" .claude
+run_prov "$OUT/again" "$TOPIC" "$FIX"
+check "X15 exit code 0" rc_is "$OUT/again" 0
+check "X15 link kept" link_to "$WT/.claude" "$FIX/.claude"
+check "X15 one WARN on stderr only" warned_once "$OUT/again" .claude
+
+# --- (X16) .claude 의 이름을 바꾼 직후 강제 종료 → 권한이 이미 완성돼 있음 ---
+make_inject_fixture x16
+chmod 750 "$FIX/.claude"
+add_worktree
+mkdir "$WT/.agents"; printf 'own\n' > "$WT/.agents/own"; chmod 700 "$WT/.agents"
+run_killed .claude after
+check "X16 killed at the intended call" was_killed
+check "X16 killed: .claude is a real directory with 750" test ! -L "$WT/.claude" -a "$(mode_of "$WT/.claude" 2>/dev/null)" = 750
+check "X16 killed: record exists" test -f "$(record_of "$WT")"
+check "X16 killed: existing .agents still 700" mode_is "$WT/.agents" 700
+run_prov "$OUT/rerun" "$TOPIC" "$FIX"
+check "X16 rerun exit code 0" rc_is "$OUT/rerun" 0
+check "X16 rerun .claude 750" mode_is "$WT/.claude" 750
+check "X16 rerun existing .agents still 700" mode_is "$WT/.agents" 700
+check "X16 rerun no temporary folder or record" no_temp "$WT"
+
+# --- (X17) 읽기 전용 하위 폴더를 복사한 뒤 이름을 바꾸기 전에 강제 종료 ---
+make_inject_fixture x17
+mkdir "$FIX/.agents/ro"; printf 'ro\n' > "$FIX/.agents/ro/f"; chmod 555 "$FIX/.agents/ro"
+AGENTS_BEFORE="$(tree_of "$FIX/.agents")"
+run_killed .agents before
+check "X17 killed at the intended call" was_killed
+check "X17 killed: copied ro/ in the recorded folder" test -f "$(recorded_tmp "$WT")/.agents/ro/f"
+run_prov "$OUT/rerun" "$TOPIC" "$FIX"
+check "X17 rerun exit code 0" rc_is "$OUT/rerun" 0
+check "X17 rerun no temporary folder or record" no_temp "$WT"
+check "X17 .agents is a copy equal to main" same_dir "$FIX/.agents" "$WT/.agents"
+check "X17 copied ro/ is 755" mode_is "$WT/.agents/ro" 755
+check "X17 main unchanged" test "$AGENTS_BEFORE" = "$(tree_of "$FIX/.agents")" -a "$(mode_of "$FIX/.agents/ro")" = 555
+check "X17 git worktree remove works" git_q -C "$FIX" worktree remove --force "$WT"
+check "X17 worktree folder removed" absent "$WT"
+chmod 755 "$FIX/.agents/ro"
+
+# --- (X18) main 의 .agents 가 555 ---
+make_inject_fixture x18
+chmod 555 "$FIX/.agents"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "X18 exit code 0" rc_is "$OUT" 0
+check "X18 .agents is a copy equal to main" same_dir "$FIX/.agents" "$WT/.agents"
+check "X18 copy is 755" mode_is "$WT/.agents" 755
+check "X18 main .agents still 555" mode_is "$FIX/.agents" 555
+check "X18 no temporary folder or record" no_temp "$WT"
+chmod 755 "$FIX/.agents"; [ -L "$WT/.agents" ] || chmod 755 "$WT/.agents"
+
+# --- (X19) 555 인 .agents 의 이름을 바꾼 직후 강제 종료 ---
+make_inject_fixture x19
+chmod 555 "$FIX/.agents"
+add_worktree
+mkdir "$WT/.claude"; printf 'own\n' > "$WT/.claude/own"; chmod 700 "$WT/.claude"
+CLAUDE_BEFORE="$(tree_of "$WT/.claude")"
+run_killed .agents after
+check "X19 killed at the intended call" was_killed
+check "X19 killed: .agents is a real directory with 755" test ! -L "$WT/.agents" -a "$(mode_of "$WT/.agents" 2>/dev/null)" = 755
+check "X19 killed: existing .claude still 700" mode_is "$WT/.claude" 700
+run_prov "$OUT/rerun" "$TOPIC" "$FIX"
+check "X19 rerun exit code 0" rc_is "$OUT/rerun" 0
+check "X19 rerun .agents 755 and equal to main" test "$(mode_of "$WT/.agents")" = 755 -a "$(tree_of "$FIX/.agents")" = "$(tree_of "$WT/.agents")"
+check "X19 rerun no temporary folder or record" no_temp "$WT"
+check "X19 rerun existing .claude unchanged" test "$(mode_of "$WT/.claude")" = 700 -a "$CLAUDE_BEFORE" = "$(tree_of "$WT/.claude")"
+chmod 755 "$FIX/.agents"; [ -L "$WT/.agents" ] || chmod 755 "$WT/.agents"
+
+# --- (X20) main 의 .claude 가 끊어진 링크 ---
+make_inject_fixture x20
+rm -rf "${FIX:?}/.claude"; ln -s "$WORK/x20/nowhere" "$FIX/.claude"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "X20 exit code 0" rc_is "$OUT" 0
+check "X20 .claude is a link to main" link_to "$WT/.claude" "$FIX/.claude"
+check "X20 one WARN on stderr only" warned_once "$OUT" .claude
+check "X20 worktree status clean" status_is "$WT" ""
+run_prov "$OUT/again" "$TOPIC" "$FIX"
+check "X20 rerun exit code 0" rc_is "$OUT/again" 0
+check "X20 rerun link kept" link_to "$WT/.claude" "$FIX/.claude"
+check "X20 rerun one WARN on stderr only" warned_once "$OUT/again" .claude
 
 # ===================== 하네스 원본 저장소 형태 =====================
 REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
