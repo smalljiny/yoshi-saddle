@@ -1096,6 +1096,13 @@ kill -$signal \$PPID
 EOF_KILL
     chmod +x "$bin/mv"
   fi
+  # 시험을 백그라운드로 띄우면 INT 를 무시한 채 시작하고 bash 는 그런 신호를 trap 하지 못한다. 기본값으로 되돌린다.
+  cat > "$bin/bash" <<EOF_BASH
+#!/usr/bin/perl
+\$SIG{\$_} = 'DEFAULT' for qw(HUP INT TERM);
+exec '$(command -v bash)', @ARGV or die;
+EOF_BASH
+  chmod +x "$bin/bash"
   PATH="$bin:$PATH" run_prov "$OUT/killed" "$TOPIC" "$FIX" 2>/dev/null
 }
 was_killed() { [ -s "$OUT/kill-count" ] && rc_is "$OUT/killed" 137; }
