@@ -23,11 +23,11 @@
 
 ## Story List
 
-### [ ] Story 1: 링크를 링크 그대로 백업한다
+### [x] Story 1: 링크를 링크 그대로 백업한다
 - **Type**: infra
 - **Goal**: 매니페스트의 파일이나 매니페스트 자체가 링크일 때 가리키는 내용이 아니라 링크 자체를 백업하고, 폴더·장치를 가리키거나 끊어진 링크여도 해제를 끝까지 마친다.
 - **Tasks**:
-  - [ ] T1.1 — 링크 백업 시험 t12를 추가하고 고치기 전 코드에서 실패를 확인한다
+  - [x] T1.1 — 링크 백업 시험 t12를 추가하고 고치기 전 코드에서 실패를 확인한다
     - `scripts/undeploy-harness.test.sh`에 `t12`를 추가하고 `fx_parallel` 목록과 파일 머리의 시험 목록에 `(12)`를 넣는다. 대상은 기존 헬퍼 `plain`으로 만들고 이름은 `p12-*`, `u12-*`를 쓴다.
     - `manifest`가 아닌 경우에 링크로 바꾸는 파일은 `.claude/rules/a.md`다.
 
@@ -51,24 +51,25 @@
     - 바깥 내용이 없는지는 두 단계로 확인한다. 먼저 `find "$T/.harness-backups" -type f`로 목록을 파일에 저장하고, 종료 코드가 0이며 목록이 비어 있지 않은지 본다. 그다음 목록의 각 파일에 `grep -qF -- <표식> <파일>`을 실행해 종료 코드가 1(없음)일 때만 통과시킨다. 0(발견)과 2 이상(읽기 오류)은 실패다. `find`는 링크를 따라가지 않으므로 `grep -r`의 링크 처리 차이를 피한다.
     - `manifest`가 아닌 경우에도 매니페스트가 일반 파일로 백업되고, `manifest`에서는 나머지 파일이 일반 파일로 백업되므로 목록은 비지 않는다.
     - 매니페스트의 표식은 JSON 키 `"files"`를 쓴다. `plain`은 각 파일에 자기 경로를 적으므로, 파일 경로를 표식으로 쓰면 일반 파일의 백업에서도 발견된다.
-  - [ ] T1.2 — backup_file이 언제나 cp -pP로 복사하게 고친다
+  - [x] T1.2 — backup_file이 언제나 cp -pP로 복사하게 고친다
     - `[ -e "$source" ]` 분기와 "끊어진 링크" 분기를 없애고 `cp -pP "$source" "$dest_parent/"` 한 줄만 남긴다. 링크를 따라가지 않는 이유를 한국어 주석으로 적는다.
     - `remove_empty_backup`은 바꾸지 않는다. 링크도 폴더가 아닌 항목이므로 링크만 든 백업이 남는다.
-  - [ ] T1.3 — 전체 시험을 실행해 기존 시험이 그대로 통과하는지 확인한다
+  - [x] T1.3 — 전체 시험을 실행해 기존 시험이 그대로 통과하는지 확인한다
 - **Completion Criteria**:
-  - [ ] T1.2 전의 실행에서 `file`, `relative`, `manifest`, `folder`, `zero`의 `(12)` 검사에 `FAIL`이 있고, 시험이 스스로 끝난다
-  - [ ] `bash scripts/undeploy-harness.test.sh`가 종료 코드 0으로 끝나고 마지막 줄이 `all passed`다
-  - [ ] G1: 출력에 `file`(두 실행), `relative`, `manifest`마다 다음 검사의 `PASS (12)` 줄이 있다 — 종료 코드 0, 백업의 `readlink` 값이 원래 링크와 같음, 백업의 일반 파일에 바깥 표식이 없음, 바깥 폴더의 `fx_tree`가 실행 전과 같음
-  - [ ] G2: 출력에 `folder`, `dangling`, `zero`마다 종료 코드 0, 백업의 `readlink` 값이 같음, 대상의 링크가 지워짐의 `PASS (12)` 줄이 있다. `folder`는 바깥 폴더가 그대로인 검사도 있다
-  - [ ] G2의 예외: 기존 시험 `(8) setup-dir-link, apply -> exit 1`과 `(8) setup-dir-link, apply -> nothing changed`가 `PASS`다
-  - [ ] G5: `file`의 `--skip-gitignore` 실행에서도 링크 백업 검사가 `PASS`다
-  - [ ] G6: 기존 시험 `(11) success -> the folder holds the backup`과 `(11) success -> file mode is kept`가 `PASS`다
-  - [ ] `grep -nE '^ *cp ' scripts/undeploy-harness.sh`가 `cp -pP` 한 줄만 출력한다
-  - [ ] 3.1: `remove_empty_backup`이 바뀌지 않았다. 커밋 전에 아래 명령이 아무것도 출력하지 않고 종료 코드 0으로 끝난다(`HEAD`가 Story 시작 커밋이다)
+  - [x] T1.2 전의 실행에서 `file`, `relative`, `manifest`, `folder`, `zero`의 `(12)` 검사에 `FAIL`이 있고, 시험이 스스로 끝난다
+  - [x] `bash scripts/undeploy-harness.test.sh`가 종료 코드 0으로 끝나고 마지막 줄이 `all passed`다
+  - [x] G1: 출력에 `file`(두 실행), `relative`, `manifest`마다 다음 검사의 `PASS (12)` 줄이 있다 — 종료 코드 0, 백업의 `readlink` 값이 원래 링크와 같음, 백업의 일반 파일에 바깥 표식이 없음, 바깥 폴더의 `fx_tree`가 실행 전과 같음
+  - [x] G2: 출력에 `folder`, `dangling`, `zero`마다 종료 코드 0, 백업의 `readlink` 값이 같음, 대상의 링크가 지워짐의 `PASS (12)` 줄이 있다. `folder`는 바깥 폴더가 그대로인 검사도 있다
+  - [x] G2의 예외: 기존 시험 `(8) setup-dir-link, apply -> exit 1`과 `(8) setup-dir-link, apply -> nothing changed`가 `PASS`다
+  - [x] G5: `file`의 `--skip-gitignore` 실행에서도 링크 백업 검사가 `PASS`다
+  - [x] G6: 기존 시험 `(11) success -> the folder holds the backup`과 `(11) success -> file mode is kept`가 `PASS`다
+  - [x] `grep -nE '^ *cp ' scripts/undeploy-harness.sh`가 `cp -pP` 한 줄만 출력한다
+  - [x] 3.1: `remove_empty_backup`이 바뀌지 않았다. 커밋 전에 아래 명령이 아무것도 출력하지 않고 종료 코드 0으로 끝난다(`HEAD`가 Story 시작 커밋이다)
     ```bash
     diff <(git show HEAD:scripts/undeploy-harness.sh | sed -n '/^remove_empty_backup()/,/^}/p') \
          <(sed -n '/^remove_empty_backup()/,/^}/p' scripts/undeploy-harness.sh)
     ```
+- **Done**: 91ba9f962eb4f6fefe33d5516c0fa6b11495a69e
 - **Commit**: `fix(script): 배포 해제가 링크를 따라가지 않고 링크 그대로 백업한다`
   ```
   링크가 가리키는 대상 밖 파일의 내용이 백업에 복사되지 않게 한다.

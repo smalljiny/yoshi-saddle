@@ -432,7 +432,10 @@ if [ "$UPDATE_GITIGNORE" -eq 1 ]; then
   gitignore_path="$TARGET_DIR/.gitignore"
   if [ -f "$gitignore_path" ]; then
     if grep -Fq "# BEGIN harness local ignores" "$gitignore_path"; then
-      if [ "$DRY_RUN" -eq 1 ]; then
+      if [ -L "$gitignore_path" ]; then
+        # 블록을 지우려면 대상 밖 파일을 고치거나 그 내용을 대상 안에 써야 하므로 링크와 블록을 남긴다.
+        info "kept (링크): .gitignore. 하네스 블록이 남아 있습니다. 링크가 가리키는 파일에서 블록을 직접 지우세요: $gitignore_path"
+      elif [ "$DRY_RUN" -eq 1 ]; then
         info "would remove harness ignore block from .gitignore"
       else
         backup_file ".gitignore"

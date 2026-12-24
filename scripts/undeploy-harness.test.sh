@@ -10,6 +10,7 @@
 #   (9) CDPATH 와 상대 경로         (10) 루트 헬퍼의 상태
 #   (11) 백업 폴더: 미리 놓인 링크, 만들 수 없는 경우, 빈 폴더 정리
 #   (12) 링크인 파일의 백업
+#   (13) 링크인 .gitignore
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -644,5 +645,59 @@ t12() {
   done
 }
 
-fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12
+# ---------- (13) 링크인 .gitignore ----------
+# harness_block — 배포가 .gitignore 끝에 덧붙이는 블록
+harness_block() {
+  printf '\n# BEGIN harness local ignores\n'
+  printf '%s\n' .harness-backups/ .claude/sessions/ .claude/checkpoints.log .claude/settings.local.json .harness/.deploy-manifest.json docs/_local/
+  printf '# END harness local ignores\n'
+}
+t13() {
+  local case name link before
+  # 블록이 있는 파일을 가리키는 링크는 백업하지도 바꾸지도 않고 안내한다
+  for case in dry-run apply no-backup; do
+    plain "p13-$case"; name="u13-$case"; link="$OUT/ignore"
+    { echo OUTSIDE-SECRET-13; harness_block; } > "$link"; ln -s "$link" "$T/.gitignore"; before="$(state8)"
+    case "$case" in
+      dry-run) undeploy "$name" "$T"
+        check '(13) dry-run -> nothing changed' test "$before" = "$(state8)"
+        check '(13) dry-run -> does not say the block would be removed' silent "$name" 'would remove harness ignore block' ;;
+      apply) before="$(fx_tree "$OUT")"; undeploy "$name" --apply "$T"
+        check '(13) apply -> this backup exists without .gitignore' test -d "$(backup_of "$name")/.claude" -a -z "$(find "$T/.harness-backups"/*/ -name .gitignore)" ;;
+      no-backup) before="$(fx_tree "$OUT")"; undeploy "$name" --apply --no-backup "$T" ;;
+    esac
+    check "(13) $case -> exit 0" ok "$name"
+    check "(13) $case -> link kept" test "$(readlink "$T/.gitignore")" = "$link"
+    [ "$case" = dry-run ] || check "(13) $case -> outside folder unchanged" test "$before" = "$(fx_tree "$OUT")"
+    check "(13) $case -> says the link is kept" says "$name" 'kept (링크): .gitignore'
+    check "(13) $case -> says to remove the block by hand" says "$name" '직접 지우세요'
+  done
+  # 그 밖의 상태는 안내 없이 지나간다
+  for case in no-block dangling folder zero absent; do
+    plain "p13-$case"; name="u13-$case"
+    case "$case" in
+      no-block) link="$OUT/ignore"; echo mine > "$link" ;;
+      dangling) link="$WORK/nowhere13" ;;
+      folder) link="$OUT/dir"; mkdir "$link" ;;
+      zero) link=/dev/zero ;;
+      absent) link='' ;;
+    esac
+    [ -z "$link" ] || ln -s "$link" "$T/.gitignore"
+    before="$(fx_tree "$OUT")"
+    # 장치를 읽는 회귀가 시험을 멈추지 않게 CPU 시간을 제한한다
+    (ulimit -t 10 || exit 1; undeploy "$name" --apply "$T")
+    check "(13) $case -> exit 0" ok "$name"
+    [ "$case" = no-block ] || check "(13) $case -> .gitignore is not read" silent "$name" 'harness block not found'
+    check "(13) $case -> no link message" silent "$name" 'kept (링크): .gitignore'
+    if [ -n "$link" ]; then
+      check "(13) $case -> link kept" test "$(readlink "$T/.gitignore")" = "$link"
+    else
+      check "(13) $case -> no .gitignore is made" gone "$T/.gitignore"
+    fi
+    check "(13) $case -> outside folder unchanged" test "$before" = "$(fx_tree "$OUT")"
+  done
+  check '(13) no-block -> says there is no block' says u13-no-block 'harness block not found'
+}
+
+fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13
 fx_finish
