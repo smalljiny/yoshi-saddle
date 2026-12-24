@@ -78,28 +78,29 @@
   Refs #207
   ```
 
-### [ ] Story 2: 링크인 .gitignore를 남기고 안내한다
+### [x] Story 2: 링크인 .gitignore를 남기고 안내한다
 - **Type**: infra
 - **Goal**: 하네스 블록이 있는 파일을 가리키는 링크인 `.gitignore`를 백업하지도 바꾸지도 않고, 블록을 직접 지우라고 알린다.
 - **Tasks**:
-  - [ ] T2.1 — 링크인 .gitignore 시험 t13을 추가하고 실패를 확인한다
+  - [x] T2.1 — 링크인 .gitignore 시험 t13을 추가하고 실패를 확인한다
     - `t13`을 `fx_parallel` 목록과 파일 머리의 시험 목록에 넣는다. 이름은 `p13-*`, `u13-*`를 쓴다.
     - 블록이 있는 경우: `$OUT/ignore`에 표식 줄과 하네스 블록을 적고 `$T/.gitignore`를 그 파일의 링크로 만든다. dry-run, `--apply`, `--apply --no-backup`을 각각 새 대상에서 실행한다.
     - 지금과 같은 경우(회귀 확인): 블록 없는 파일, 없는 경로, 폴더, `/dev/zero`를 가리키는 링크와 `.gitignore`가 없는 대상에서 `--apply`를 실행한다. `/dev/zero`는 `[ -f ]`에서 걸러져 읽지 않는다.
-  - [ ] T2.2 — .gitignore 단계에 링크 분기를 추가한다
+  - [x] T2.2 — .gitignore 단계에 링크 분기를 추가한다
     - 하네스 블록을 찾은 뒤 dry-run 판정보다 먼저 `[ -L "$gitignore_path" ]`를 확인한다. 그래서 dry-run과 `--apply`가 같은 안내를 낸다. `backup_file`과 `strip-gitignore-block`은 부르지 않는다.
     - 안내: `kept (링크): .gitignore. 하네스 블록이 남아 있습니다. 링크가 가리키는 파일에서 블록을 직접 지우세요: <대상>/.gitignore`
     - `src/.harness/scripts/deploy-manifest.js`는 고치지 않는다. 배포도 같은 명령을 쓰므로 바꾸면 Non-goals인 배포의 동작이 달라진다.
-  - [ ] T2.3 — 전체 시험을 실행해 기존 시험이 그대로 통과하는지 확인한다
+  - [x] T2.3 — 전체 시험을 실행해 기존 시험이 그대로 통과하는지 확인한다
 - **Completion Criteria**:
-  - [ ] T2.2 전의 실행에서 블록이 있는 링크의 `(13)` 검사에 `FAIL`이 있다
-  - [ ] `bash scripts/undeploy-harness.test.sh`가 종료 코드 0으로 끝나고 마지막 줄이 `all passed`다
-  - [ ] G3 `--apply`: 종료 코드 0, `.gitignore`의 `readlink` 값이 같음, 바깥 폴더의 `fx_tree`가 같음, 출력에 `kept (링크): .gitignore`와 `직접 지우세요`가 있음, 이번 백업 폴더에 `.gitignore`가 없음의 `PASS (13)` 줄이 있다
-  - [ ] G3 dry-run: 종료 코드 0, 대상과 바깥 폴더가 그대로임, 같은 안내가 있음, `would remove harness ignore block`이 없음의 `PASS (13)` 줄이 있다
-  - [ ] `--apply --no-backup`에서도 링크와 바깥 파일이 그대로이고 안내가 나오는 `PASS (13)` 줄이 있다
-  - [ ] 3.2의 표 "그 밖": 블록 없는 파일을 가리키는 링크는 `harness block not found`를 출력하고, 끊어진 링크와 폴더·장치를 가리키는 링크, 파일 없음은 `kept (링크): .gitignore`를 출력하지 않는다. 모두 종료 코드 0이고 링크가 있던 경우는 그대로인 `PASS (13)` 줄이 있다
-  - [ ] 3.2의 표 "일반 파일, 블록 있음": 기존 시험 `(11) .gitignore link in the old folder -> backup equals the .gitignore before the run`이 `PASS`다
-  - [ ] 배포와 함께 쓰는 헬퍼가 바뀌지 않았다. 커밋 전에 `git diff --exit-code HEAD -- src/.harness/scripts/deploy-manifest.js`가 아무것도 출력하지 않고 종료 코드 0으로 끝난다
+  - [x] T2.2 전의 실행에서 블록이 있는 링크의 `(13)` 검사에 `FAIL`이 있다
+  - [x] `bash scripts/undeploy-harness.test.sh`가 종료 코드 0으로 끝나고 마지막 줄이 `all passed`다
+  - [x] G3 `--apply`: 종료 코드 0, `.gitignore`의 `readlink` 값이 같음, 바깥 폴더의 `fx_tree`가 같음, 출력에 `kept (링크): .gitignore`와 `직접 지우세요`가 있음, 이번 백업 폴더에 `.gitignore`가 없음의 `PASS (13)` 줄이 있다
+  - [x] G3 dry-run: 종료 코드 0, 대상과 바깥 폴더가 그대로임, 같은 안내가 있음, `would remove harness ignore block`이 없음의 `PASS (13)` 줄이 있다
+  - [x] `--apply --no-backup`에서도 링크와 바깥 파일이 그대로이고 안내가 나오는 `PASS (13)` 줄이 있다
+  - [x] 3.2의 표 "그 밖": 블록 없는 파일을 가리키는 링크는 `harness block not found`를 출력하고, 끊어진 링크와 폴더·장치를 가리키는 링크, 파일 없음은 `kept (링크): .gitignore`를 출력하지 않는다. 모두 종료 코드 0이고 링크가 있던 경우는 그대로인 `PASS (13)` 줄이 있다
+  - [x] 3.2의 표 "일반 파일, 블록 있음": 기존 시험 `(11) .gitignore link in the old folder -> backup equals the .gitignore before the run`이 `PASS`다
+  - [x] 배포와 함께 쓰는 헬퍼가 바뀌지 않았다. 커밋 전에 `git diff --exit-code HEAD -- src/.harness/scripts/deploy-manifest.js`가 아무것도 출력하지 않고 종료 코드 0으로 끝난다
+- **Done**: 976063518dedb8f7b9b0c8a08721c23e88f5c38b
 - **Commit**: `fix(script): 배포 해제가 링크인 .gitignore를 바꾸지 않고 안내한다`
   ```
   블록을 지우면서 링크가 일반 파일로 바뀌고 대상 밖 파일의 내용이
