@@ -278,8 +278,6 @@ fi
 RI="$WORK/repoi"; mkdir -p "$RI"
 cp -R "$REPO_DIR/scripts" "$RI/scripts"
 cp -R "$REPO_DIR/src" "$RI/src"
-# undeploy 는 저장소 루트 .harness 의 헬퍼를 쓴다 (self-sync 결과와 같은 위치).
-cp -R "$RI/src/.harness" "$RI/.harness"
 mkdir -p "$RI/src/.claude/sessions"
 printf '{}\n' > "$RI/src/.claude/sessions/src-only.jsonl"
 printf 'local\n' > "$RI/src/.claude/checkpoints.log"

@@ -69,7 +69,6 @@
 - **worktree 기능 Windows 미지원**: cmux 의존, Git Bash의 `ln -s`가 링크 대신 복사본을 만드는 문제로 안내 문구만 둔다.
 - **Windows symlink 테스트**: 개발자 모드가 꺼져 있으면 symlink 생성이 EPERM이라 해당 테스트는 SKIP된다. SKIP은 통과 증거가 아니며 macOS 실행으로 판정한다. 디렉토리 링크 케이스는 junction(권한 불필요)으로 Windows에서도 검증한다.
 - **external deploy 대상 경로 형식**: Git Bash에서는 `/c/...` 형식으로 넘긴다. `C:/...`는 상대 경로로 취급되어 실패한다.
-- **`undeploy-harness.sh`**: manifest helper를 아직 루트 `.harness/`에서 읽어 clone 직후에는 실패한다 (별도 작업).
 - **cp 대체 경로와 rsync의 차이**: 대상에 파일↔디렉토리 타입 충돌이나 디렉토리 symlink가 있으면 동작이 다르다. dry-run 출력은 전체 복사 목록이다. 상세는 [`infrastructure/deploy-manifest.md`](infrastructure/deploy-manifest.md#제약사항).
 - **줄바꿈 정책**: `*.sh`만 `eol=lf`로 고정한다. 다른 확장자는 `core.autocrlf` 설정을 따른다.
 - **CI·WSL**: 범위 밖.
