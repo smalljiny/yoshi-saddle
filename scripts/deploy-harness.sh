@@ -236,6 +236,49 @@ refuse_linked_parents() { # <목록 파일...>
 ${links}Remove the links and deploy again."
 }
 
+# .harness-backups 가 링크이면 백업 전체가 링크가 가리키는 곳에 생긴다. mktemp -d 는 상위 폴더의 링크를
+# 막지 않으므로 백업하는 실행은 dry-run 에서도 중단한다. 링크가 대상 안을 가리키거나 끊어져 있어도 같다.
+# 자기 동기화와 --no-backup 은 백업하지 않으므로 검사하지 않는다.
+refuse_linked_backup_root() {
+  [ "$BACKUP_ENABLED" -eq 1 ] || return 0
+  [ ! -L "$BACKUP_ROOT" ] ||
+    die "$BACKUP_ROOT is a symbolic link; nothing was changed. Remove the link or use --no-backup, then deploy again."
+}
+
+# 이번 실행의 백업 폴더를 새로 만든다. 이름을 미리 알 수 없어, 같은 자리에 미리 놓인 링크를 따라가지 않는다.
+# 대상의 기존 파일을 처음 바꾸기 전에 부른다. 만들지 못하면 기존 파일을 바꾸지 않고 끝난다.
+create_backup_dir() {
+  if [ ! -e "$BACKUP_ROOT" ] && [ ! -L "$BACKUP_ROOT" ]; then
+    mkdir "$BACKUP_ROOT" || die "could not create the backup folder; nothing was changed: $BACKUP_ROOT"
+    BACKUP_ROOT_CREATED=1
+  fi
+  BACKUP_DIR="$(mktemp -d "$BACKUP_ROOT/harness-deploy-$TIMESTAMP.XXXXXX")" ||
+    die "could not create the backup folder; nothing was changed: $BACKUP_ROOT"
+}
+
+# 저장한 백업이 없으면 이번 백업 폴더를 지운다. 백업은 빈 폴더만 담을 수도 있으므로, 복사가 한 번이라도
+# 성공했으면(BACKUP_SAVED) 손대지 않는다. 그 밖에는 폴더가 아닌 항목이 하나도 없을 때만 빈 폴더를 지운다.
+# .harness-backups 는 이번 실행이 만들었고 비어 있을 때만 지운다. rmdir 만 쓰므로 내용이 있는 폴더는 남는다.
+remove_empty_backup() {
+  if [ "$BACKUP_SAVED" -eq 0 ] && [ -n "$BACKUP_DIR" ] && [ -d "$BACKUP_DIR" ] && [ ! -L "$BACKUP_DIR" ]; then
+    if [ -z "$(find "$BACKUP_DIR" ! -type d 2>/dev/null | head -n 1)" ]; then
+      find "$BACKUP_DIR" -depth -type d -exec rmdir {} \; 2>/dev/null
+    fi
+  fi
+  [ "$BACKUP_ROOT_CREATED" -eq 0 ] || rmdir "$BACKUP_ROOT" 2>/dev/null
+  return 0
+}
+
+# 끝날 때(실패 포함) 임시 파일, stage, 빈 백업 폴더를 정리한다. 정리가 실패해도 원래 종료 코드를 지킨다.
+on_exit() {
+  local code=$?
+  rm -f "$CURRENT_FILES_LIST" "$THIS_DEPLOY_SKIPPED_LIST" "$MANIFEST_FILES_LIST" "$PREV_FILES_LIST" "$OBSOLETE_LIST" "$SETUP_LOG" || true
+  rm -rf "$TEMP_HELPER_DIR" || true
+  [ -z "$STAGE_DIR" ] || rm -rf "$STAGE_DIR" || true
+  remove_empty_backup || true
+  exit "$code"
+}
+
 shell_quote() {
   printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
@@ -301,11 +344,13 @@ backup_existing() {
     copy_to_stage "$source"
     apply_excludes "$STAGE_DIR"
     cp -af "$STAGE_DIR/$(basename "$source")" "$dest_parent/"
+    BACKUP_SAVED=1
     rm -rf "$STAGE_DIR"
     STAGE_DIR=""
     return 0
   fi
   rsync "${COMMON_RSYNC_OPTS[@]}" "$source" "$dest_parent/"
+  BACKUP_SAVED=1
 }
 
 # 하네스가 .agents/skills 에 배포하는 리뷰 스킬 이름 (예약 이름).
@@ -503,7 +548,13 @@ TEMP_HELPER_DIR="$(mktemp -d)"
 TEMP_WRITE_HELPER="$TEMP_HELPER_DIR/deploy-manifest.js"
 # cp 경로의 stage 디렉토리 (copy_item_cp 가 사용 직후 지우며, 중간 실패 시 EXIT trap 이 정리).
 STAGE_DIR=""
-trap 'rm -f "$CURRENT_FILES_LIST" "$THIS_DEPLOY_SKIPPED_LIST" "$MANIFEST_FILES_LIST" "$PREV_FILES_LIST" "$OBSOLETE_LIST" "$SETUP_LOG"; rm -rf "$TEMP_HELPER_DIR"; [ -z "$STAGE_DIR" ] || rm -rf "$STAGE_DIR"' EXIT
+# 백업 폴더의 상태 (create_backup_dir 가 정하고 EXIT trap 이 읽는다).
+# BACKUP_DIR 는 만든 뒤에만 값이 있다. BACKUP_SAVED 는 백업 복사가 한 번이라도 성공하면 1 이다.
+BACKUP_ROOT=""
+BACKUP_DIR=""
+BACKUP_ROOT_CREATED=0
+BACKUP_SAVED=0
+trap on_exit EXIT
 
 [ -f "$HELPER" ] \
   || die "deploy-manifest.js helper missing at $HELPER"
@@ -551,7 +602,7 @@ else
 fi
 
 TIMESTAMP="$(date +%Y%m%d%H%M%S)"
-BACKUP_DIR="$TARGET_DIR/.harness-backups/harness-deploy-$TIMESTAMP"
+BACKUP_ROOT="$TARGET_DIR/.harness-backups"
 
 # 제외 패턴은 deploy-manifest.js 의 EXCLUDE_PATTERNS 와 같아야 한다 (매니페스트가 복사하지 않은 경로를
 # 기록하지 않도록). deploy-harness.test.sh 가 두 목록의 일치를 검사한다.
@@ -607,12 +658,15 @@ fi
 
 # 대상을 바꾸지 않는 검사를 모두 마친 뒤, 처음 쓰거나 지우기 전에 확인한다.
 refuse_linked_parents "$PREV_FILES_LIST" "$CURRENT_FILES_LIST"
+refuse_linked_backup_root
 
 if [ "$DRY_RUN" -eq 1 ]; then
   info "dry run: no files will be written"
 else
   mkdir -p "$TARGET_DIR"
   if [ "$BACKUP_ENABLED" -eq 1 ]; then
+    # 옛 파일을 지우기 전에 만든다. 백업할 것이 없으면 EXIT trap 이 빈 폴더를 지운다.
+    create_backup_dir
     info "backup: $BACKUP_DIR"
   else
     info "backup: disabled"

@@ -123,7 +123,7 @@ prep_repo() {
 }
 
 # 정규화 스냅샷: "<상대경로> <cksum> <size>" 정렬 목록.
-#   - 백업 디렉토리 이름의 시각은 BACKUP 으로 바꾼다.
+#   - 백업 디렉토리 이름의 시각과 접미사(harness-deploy-<시각>.<접미사>)는 BACKUP 으로 바꾼다.
 #   - 하네스 가상환경은 설치 결과가 경로마다 다르므로 뺀다.
 #   - .deploy-manifest.json 은 files 배열만 "<경로> MANIFEST <항목>" 으로 남긴다.
 snapshot() {
@@ -142,7 +142,7 @@ snapshot() {
       node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
         for (const f of [...d.files].sort()) console.log(process.argv[1] + " MANIFEST " + f)' "$manifest"
     done
-  ) | sed -e 's#^\./##' -e 's#\.harness-backups/harness-deploy-[0-9][0-9]*/#.harness-backups/BACKUP/#' | LC_ALL=C sort
+  ) | sed -e 's#^\./##' -e 's#\.harness-backups/harness-deploy-[0-9][0-9]*\.[^/]*/#.harness-backups/BACKUP/#' | LC_ALL=C sort
 }
 
 # 원본 하네스와 대상 하네스가 manifest 를 빼고 같은지 비교한다.

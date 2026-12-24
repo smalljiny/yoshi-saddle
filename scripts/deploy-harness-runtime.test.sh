@@ -9,6 +9,7 @@
 #   (4) 매니페스트 기록 뒤 설치         (5) 설치 실패와 uv 없음      (6) 섞이거나 바뀐 정의
 #   (7) 옛 배포본으로 되돌린 뒤 재배포  (8) dry-run                  (9) 끊긴 설치와 git status
 #   (10) 하네스 파일의 상위 폴더인 링크   (11) CDPATH 와 상대 경로 (verify-deploy-parity.sh 포함)
+#   (12) 백업 폴더: 미리 놓인 링크, 만들 수 없는 경우, 빈 폴더와 임시 파일 정리
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -472,6 +473,231 @@ t10e() {
   done
 }
 
+# ---------- (12) 백업 폴더 ----------
+FIXED_TIME=20200102030405
+mkdir "$WORK/datebin" "$WORK/mktempbin12" "$WORK/rmdirbin12"
+# 시각을 고정하는 가짜 date. 옛 백업 이름을 미리 알아야 하는 호출의 PATH 앞에만 넣는다.
+cat > "$WORK/datebin/date" <<EOF_DATE
+#!/bin/bash
+if [ "\$#" = 1 ] && [ "\$1" = '+%Y%m%d%H%M%S' ]; then echo $FIXED_TIME; exit 0; fi
+exec /bin/date "\$@"
+EOF_DATE
+# 만든 경로를 MKTEMP_LOG 에 적는 mktemp. 인자에 MKTEMP_FAIL 이 들어 있으면 실패한다.
+cat > "$WORK/mktempbin12/mktemp" <<'EOF_MKTEMP'
+#!/bin/bash
+if [ -n "${MKTEMP_FAIL:-}" ]; then
+  case "$*" in *"$MKTEMP_FAIL"*) echo 'mktemp: failed' >&2; exit 1 ;; esac
+fi
+out="$(/usr/bin/mktemp "$@")" || exit $?
+[ -z "${MKTEMP_LOG:-}" ] || printf '%s\n' "$out" >> "$MKTEMP_LOG"
+printf '%s\n' "$out"
+EOF_MKTEMP
+# .harness-backups 와 그 아래 경로에서만 실패하는 rmdir
+cat > "$WORK/rmdirbin12/rmdir" <<'EOF_RMDIR'
+#!/bin/bash
+for a in "$@"; do
+  case "$a" in */.harness-backups|*/.harness-backups/*) : > "$RMDIR_MARK"; exit 9 ;; esac
+done
+exec /bin/rmdir "$@"
+EOF_RMDIR
+chmod +x "$WORK/datebin/date" "$WORK/mktempbin12/mktemp" "$WORK/rmdirbin12/rmdir"
+# run12 <name> <tool> <repo> [배포 인자...] — run10 처럼 도구별 PATH 를 정하고 deploy 를 직접 부른다.
+# external 을 거치지 않아 저장소 사본과 --skip-gitignore 를 호출마다 고른다. mktemp 가 만든 경로는 <name>.mktemp 에 남는다.
+run12() {
+  local name="$1" tool="$2" repo="$3" path; shift 3
+  if [ "$tool" = cp ]; then path="$NORSYNC"; else path="$BIN:$PATH"; fi
+  DEPLOY_PATH="$WORK/mktempbin12:${PATH10:+$PATH10:}$path" MKTEMP_LOG="$WORK/$name.mktemp" deploy "$name" "$repo" "$@"
+  check "(12) $name -> copy tool" says "$name" "copy tool: $tool"
+}
+# backup_of <name> — 출력의 backup: 줄이 알린 경로
+backup_of() { sed -n 's/^\[deploy-harness\] backup: //p' "$WORK/$1.out"; }
+# new_backup <name> — 알린 경로가 대상 T 안에서 고정 시각 뒤에 접미사가 붙은 실제 폴더다
+new_backup() {
+  local b; b="$(backup_of "$1")"
+  case "$b" in "$T/.harness-backups/harness-deploy-$FIXED_TIME."?*) ;; *) show "$1"; return 1 ;; esac
+  { [ -d "$b" ] && [ ! -L "$b" ]; } || show "$1"
+}
+# kept_in_backup <name> <rel> <원본 사본> — 알린 폴더의 백업이 원본과 내용이 같다
+kept_in_backup() { cmp -s "$3" "$(backup_of "$1")/$2" || show "$1"; }
+mode_of() { /usr/bin/stat -f %Lp "$1"; }
+# temps_gone <name> — 이 실행이 mktemp 로 만든 경로 중 백업 폴더가 아닌 것은 하나도 남지 않았다
+temps_gone() {
+  local p
+  [ -s "$WORK/$1.mktemp" ] || { echo '    no mktemp record'; return 1; }
+  while IFS= read -r p; do
+    case "$p" in */.harness-backups/*) continue ;; esac
+    gone "$p" || { echo "    left: $p"; return 1; }
+  done < "$WORK/$1.mktemp"
+}
+# stage_after_backup <name> — mktemp 기록에서 백업 폴더 다음에 만든 경로가 있다
+stage_after_backup() { awk '/\/\.harness-backups\// { b = NR } END { exit !(b && NR > b) }' "$WORK/$1.mktemp"; }
+dest_state() { if [ -d "$1" ]; then tree "$1"; else echo absent; fi; }
+
+# 옛 이름(harness-deploy-<시각>)의 자리에 링크가 미리 있어도 따라가지 않는다. 성공한 실행은 실제 경로를 알린다
+t12() {
+  local tool old before before_old name
+  for tool in $TOOLS10; do
+    plain "p12-oldlink-$tool"; old="$T/.harness-backups/harness-deploy-$FIXED_TIME"; name="d12-oldlink-$tool"
+    mkdir "$T/.harness-backups"; echo keep > "$OUT/keep"; ln -s "$OUT" "$old"
+    cp "$T/.claude/rules/old.md" "$WORK/$name.orig"; before="$(tree "$OUT")"
+    PATH10="$WORK/datebin" run12 "$name" "$tool" "$REPO" --skip-gitignore "$T"
+    check "(12) old name is a link, $tool -> exit 0" ok "$name"
+    check "(12) old name is a link, $tool -> outside folder unchanged" test "$before" = "$(tree "$OUT")"
+    check "(12) old name is a link, $tool -> backup is in a new real folder" new_backup "$name"
+    check "(12) old name is a link, $tool -> backup has the original content" kept_in_backup "$name" .claude/rules/old.md "$WORK/$name.orig"
+
+    # 하네스 블록이 없는 .gitignore 는 블록을 덧붙이기 전에 백업한다
+    plain "p12-oldfile-$tool"; old="$T/.harness-backups/harness-deploy-$FIXED_TIME"; name="d12-oldfile-$tool"
+    printf 'mine\n' > "$T/.gitignore"; cp "$T/.gitignore" "$WORK/$name.orig"
+    mkdir -p "$old"; echo outside > "$OUT/victim"; ln -s "$OUT/victim" "$old/.gitignore"
+    before="$(tree "$OUT")"; before_old="$(tree "$old")"
+    PATH10="$WORK/datebin" run12 "$name" "$tool" "$REPO" "$T"
+    check "(12) .gitignore link in the old folder, $tool -> exit 0" ok "$name"
+    check "(12) .gitignore link in the old folder, $tool -> outside file unchanged" test "$before" = "$(tree "$OUT")"
+    check "(12) .gitignore link in the old folder, $tool -> the old folder unchanged" test "$before_old" = "$(tree "$old")"
+    check "(12) .gitignore link in the old folder, $tool -> backup is in a new real folder" new_backup "$name"
+    check "(12) .gitignore link in the old folder, $tool -> backup equals the .gitignore before the run" kept_in_backup "$name" .gitignore "$WORK/$name.orig"
+
+    plain "p12-perm-$tool"; name="d12-perm-$tool"
+    chmod 640 "$T/.claude/rules/old.md"; cp "$T/.claude/rules/old.md" "$WORK/$name.orig"
+    PATH10="$WORK/datebin" run12 "$name" "$tool" "$REPO" --skip-gitignore "$T"
+    check "(12) success, $tool -> exit 0" ok "$name"
+    check "(12) success, $tool -> one backup: line" once "$name" '[deploy-harness] backup: '
+    check "(12) success, $tool -> the line names a new real folder" new_backup "$name"
+    check "(12) success, $tool -> the folder holds the backup" kept_in_backup "$name" .claude/rules/old.md "$WORK/$name.orig"
+    check "(12) success, $tool -> folder mode is 0700" test "$(mode_of "$(backup_of "$name")")" = 700
+    check "(12) success, $tool -> file mode is kept" test "$(mode_of "$(backup_of "$name")/.claude/rules/old.md")" = 640
+  done
+}
+# .harness-backups 자체가 링크이면 백업하는 실행은 dry-run 도 중단한다. 자기 동기화는 검사하지 않는다
+t12b() {
+  local tool kind dest before mode name R="$WORK/self12"
+  for tool in $TOOLS10; do
+    for kind in outside inside dangling; do
+      plain "p12-$kind-$tool"
+      case "$kind" in
+        outside) dest="$OUT" ;;
+        inside) dest="$T/shared"; mkdir "$dest" ;;
+        dangling) dest="$WORK/nowhere12" ;;
+      esac
+      [ "$kind" = dangling ] || echo keep > "$dest/keep"
+      ln -s "$dest" "$T/.harness-backups"; before="$(tree "$T"; tree "$OUT")"
+      for mode in dry-run real; do
+        name="d12-$kind-$tool-$mode"
+        if [ "$mode" = real ]; then run12 "$name" "$tool" "$REPO" --skip-gitignore "$T"; else run12 "$name" "$tool" "$REPO" --skip-gitignore --dry-run "$T"; fi
+        check "(12) .harness-backups link ($kind), $tool, $mode -> exit 1" code "$name" 1
+        check "(12) .harness-backups link ($kind), $tool, $mode -> link path" says "$name" "$T/.harness-backups is a symbolic link"
+        check "(12) .harness-backups link ($kind), $tool, $mode -> says nothing was changed" says "$name" 'nothing was changed'
+        check "(12) .harness-backups link ($kind), $tool, $mode -> says to remove the link" says "$name" 'Remove the link'
+        check "(12) .harness-backups link ($kind), $tool, $mode -> mentions --no-backup" says "$name" '--no-backup'
+        check "(12) .harness-backups link ($kind), $tool, $mode -> nothing changed" test "$before" = "$(tree "$T"; tree "$OUT")"
+        check "(12) .harness-backups link ($kind), $tool, $mode -> no temporary files left" temps_gone "$name"
+      done
+      before="$(dest_state "$dest")"; name="d12-$kind-$tool-nobackup"
+      run12 "$name" "$tool" "$REPO" --skip-gitignore --no-backup "$T"
+      check "(12) .harness-backups link ($kind), $tool, --no-backup -> exit 0" ok "$name"
+      check "(12) .harness-backups link ($kind), $tool, --no-backup -> link kept" test "$(readlink "$T/.harness-backups")" = "$dest"
+      check "(12) .harness-backups link ($kind), $tool, --no-backup -> link target unchanged" test "$before" = "$(dest_state "$dest")"
+    done
+  done
+  copy_repo "$R"; mkdir "$WORK/self12-out"; ln -s "$WORK/self12-out" "$R/.harness-backups"
+  deploy d12-self "$R"
+  check '(12) self-sync, .harness-backups link -> mode' says d12-self 'mode: self-sync'
+  check '(12) self-sync, .harness-backups link -> exit 0' ok d12-self
+  check '(12) self-sync, .harness-backups link -> link target unchanged' test -z "$(ls -A "$WORK/self12-out")"
+}
+# 백업 폴더를 만들 수 없으면 기존 파일을 바꾸지 않는다
+t12c() {
+  local tool kind before name
+  for tool in $TOOLS10; do
+    for kind in file readonly mktemp; do
+      plain "p12-$kind-$tool"; name="d12-$kind-$tool"
+      case "$kind" in
+        file) : > "$T/.harness-backups" ;;
+        readonly) mkdir "$T/.harness-backups"; chmod 500 "$T/.harness-backups" ;;
+      esac
+      before="$(tree "$T")"
+      if [ "$kind" = mktemp ]; then
+        MKTEMP_FAIL=harness-deploy- run12 "$name" "$tool" "$REPO" --skip-gitignore "$T"
+      else
+        run12 "$name" "$tool" "$REPO" --skip-gitignore "$T"
+      fi
+      [ "$kind" != readonly ] || chmod 700 "$T/.harness-backups"
+      check "(12) backup folder cannot be made ($kind), $tool -> exit 1" code "$name" 1
+      check "(12) backup folder cannot be made ($kind), $tool -> reason" says "$name" 'could not create the backup folder; nothing was changed'
+      check "(12) backup folder cannot be made ($kind), $tool -> nothing changed" test "$before" = "$(tree "$T")"
+      check "(12) backup folder cannot be made ($kind), $tool -> no temporary files left" temps_gone "$name"
+      [ "$kind" != mktemp ] || check "(12) backup folder cannot be made (mktemp), $tool -> no .harness-backups left" gone "$T/.harness-backups"
+    done
+  done
+}
+# 빈 백업 폴더는 남기지 않고, 저장한 백업은 실패한 실행 뒤에도 남긴다
+t12d() {
+  local tool T name R="$WORK/repo12"
+  # src/.agents 가 없는 저장소 사본: .claude 까지 복사한 뒤 실패한다
+  copy_repo "$R"; rm -rf "${R:?}/src/.agents"
+  for tool in $TOOLS10; do
+    T="$WORK/p12-first-$tool"; mkdir "$T"; name="d12-first-$tool"
+    run12 "$name" "$tool" "$REPO" --skip-gitignore "$T"
+    check "(12) first deploy, $tool -> exit 0" ok "$name"
+    check "(12) first deploy, $tool -> no .harness-backups left" gone "$T/.harness-backups"
+
+    T="$WORK/p12-keep-$tool"; mkdir -p "$T/.harness-backups"; name="d12-keep-$tool"
+    run12 "$name" "$tool" "$REPO" --skip-gitignore "$T"
+    check "(12) existing empty .harness-backups, $tool -> exit 0" ok "$name"
+    check "(12) existing empty .harness-backups, $tool -> kept and empty" test -d "$T/.harness-backups" -a -z "$(ls -A "$T/.harness-backups" 2>&1)"
+
+    T="$WORK/p12-nosave-$tool"; mkdir "$T"; name="d12-nosave-$tool"
+    run12 "$name" "$tool" "$R" --skip-gitignore "$T"
+    check "(12) failure without a saved backup, $tool -> exit 1" code "$name" 1
+    check "(12) failure without a saved backup, $tool -> reason" says "$name" 'source item is missing: .agents'
+    check "(12) failure without a saved backup, $tool -> no .harness-backups left" gone "$T/.harness-backups"
+    check "(12) failure without a saved backup, $tool -> no temporary files left" temps_gone "$name"
+
+    T="$WORK/p12-rmdir-first-$tool"; mkdir "$T"; name="d12-rmdir-first-$tool"
+    PATH10="$WORK/rmdirbin12" RMDIR_MARK="$WORK/$name.mark" run12 "$name" "$tool" "$REPO" --skip-gitignore "$T"
+    check "(12) cleanup rmdir fails, first deploy, $tool -> rmdir was called on the backup folder" test -e "$WORK/$name.mark"
+    check "(12) cleanup rmdir fails, first deploy, $tool -> exit 0" code "$name" 0
+    T="$WORK/p12-rmdir-nosave-$tool"; mkdir "$T"; name="d12-rmdir-nosave-$tool"
+    PATH10="$WORK/rmdirbin12" RMDIR_MARK="$WORK/$name.mark" run12 "$name" "$tool" "$R" --skip-gitignore "$T"
+    check "(12) cleanup rmdir fails, failure without a saved backup, $tool -> rmdir was called on the backup folder" test -e "$WORK/$name.mark"
+    check "(12) cleanup rmdir fails, failure without a saved backup, $tool -> exit 1" code "$name" 1
+    check "(12) cleanup rmdir fails, failure without a saved backup, $tool -> no temporary files left" temps_gone "$name"
+  done
+}
+# 백업을 저장한 뒤 매니페스트를 쓰지 못한 실행: 매니페스트 자리에 폴더를 둔다
+t12e() {
+  local tool name
+  for tool in $TOOLS10; do
+    plain "p12-saved-$tool" .claude/rules/old.md; name="d12-saved-$tool"
+    rm "${T:?}/.harness/.deploy-manifest.json"; mkdir -p "$T/.harness/.deploy-manifest.json/x"
+    cp "$T/.claude/rules/old.md" "$WORK/$name.orig"
+    run12 "$name" "$tool" "$REPO" --skip-gitignore "$T"
+    check "(12) manifest cannot be written, $tool -> failure" failed "$name"
+    check "(12) manifest cannot be written, $tool -> files were copied first" says "$name" 'copying .harness'
+    check "(12) manifest cannot be written, $tool -> manifest not written" silent "$name" 'wrote manifest:'
+    check "(12) manifest cannot be written, $tool -> the saved backup is kept" kept_in_backup "$name" .claude/rules/old.md "$WORK/$name.orig"
+    check "(12) manifest cannot be written, $tool -> no temporary files left" temps_gone "$name"
+
+    # 파일 없이 폴더만 있는 대상: 폴더만 든 백업도 저장한 백업이다
+    T="$WORK/p12-dirs-$tool"; name="d12-dirs-$tool"
+    mkdir -p "$T/.claude/rules" "$T/.harness/.deploy-manifest.json/x"; chmod 750 "$T/.claude/rules"
+    run12 "$name" "$tool" "$REPO" --skip-gitignore "$T"
+    check "(12) folders only, manifest cannot be written, $tool -> failure" failed "$name"
+    check "(12) folders only, manifest cannot be written, $tool -> manifest not written" silent "$name" 'wrote manifest:'
+    check "(12) folders only, manifest cannot be written, $tool -> .claude/rules kept in the backup" test -d "$(backup_of "$name")/.claude/rules"
+    check "(12) folders only, manifest cannot be written, $tool -> folder mode is kept" test "$(mode_of "$(backup_of "$name")/.claude/rules")" = 750
+    check "(12) folders only, manifest cannot be written, $tool -> no temporary files left" temps_gone "$name"
+  done
+  # cp 가 stage 로 복사하다 실패하면 EXIT trap 이 stage 를 지운다. 읽을 수 없는 파일은 복사가 실패한다
+  plain p12-stage .claude/rules/old.md; chmod 000 "$T/.claude/rules/old.md"
+  run12 d12-stage cp "$REPO" --skip-gitignore "$T"
+  chmod 644 "$T/.claude/rules/old.md"
+  check '(12) cp stage copy fails -> failure' failed d12-stage
+  check '(12) cp stage copy fails -> the stage folder was made after the backup folder' stage_after_backup d12-stage
+  check '(12) cp stage copy fails -> no temporary files left' temps_gone d12-stage
+}
+
 # ---------- (11) CDPATH 와 상대 경로 ----------
 t11() {
   local W="$WORK/cd11" decoy="$WORK/decoy11" before
@@ -492,5 +718,5 @@ t11() {
   check '(11) verify-deploy-parity.sh -> own repository' test "$(cat "$WORK/d11-parity.out")" = "REPO_DIR=$W/repo"
 }
 
-fx_parallel t1 t2 t3 t3b t4 t5 t5b t6 t7 t8 t9 t10 t10b t10c t10d t10e t11
+fx_parallel t1 t2 t3 t3b t4 t5 t5b t6 t7 t8 t9 t10 t10b t10c t10d t10e t11 t12 t12b t12c t12d t12e
 fx_finish
