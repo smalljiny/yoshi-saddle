@@ -1,27 +1,18 @@
 // review-guard.git.test.js — git 실행 강화·git 디렉토리 고정·메타데이터 무결성(review-guard-git.js) 단위 테스트
 import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync, appendFileSync, existsSync, rmSync, renameSync, symlinkSync } from 'node:fs'
-import { join } from 'node:path'
+import {
+  readFileSync, writeFileSync, appendFileSync, existsSync, rmSync, renameSync, symlinkSync, mkdirSync,
+} from 'node:fs'
+import { join, dirname } from 'node:path'
+import { GuardError } from './review-guard-lib.js'
 import { runGit, gitMetaSnapshot, gitMetaReasons, gitMetaCheck, worktreeFingerprint } from './review-guard-git.js'
 import {
   makeGitRepo, makeHome, removeRepo, makeWorktree, markerScript, evilGitDir, armFilter, plantSubmodule, git, withGitStandIn,
-  branchConfig as branch, currentBranch,
+  branchConfig as branch, currentBranch, withEnv,
 } from './review-guard-fixture.js'
 
 const STATUS = ['status', '--porcelain=v1', '-uall', '-z']
-
-// 테스트 동안만 process.env의 값을 바꾼다
-function withEnv(name, value, fn) {
-  const saved = process.env[name]
-  process.env[name] = value
-  try {
-    return fn()
-  } finally {
-    if (saved === undefined) delete process.env[name]
-    else process.env[name] = saved
-  }
-}
 
 describe('runGit 강화', () => {
   let root
@@ -99,6 +90,83 @@ describe('submodule (gitlink)', () => {
     const sha = plantSubmodule(root, '/bin/cat')
     assert.deepEqual(worktreeFingerprint(root, [], pin).gitlinks, [`${sha} sub`])
   })
+})
+
+describe('숨은 .gitignore (hiddenIgnores)', () => {
+  let root
+  let home
+  beforeEach(() => {
+    root = makeGitRepo()
+    home = makeHome()
+  })
+  afterEach(() => {
+    removeRepo(root)
+    removeRepo(home)
+  })
+
+  function write(relPath, content) {
+    mkdirSync(dirname(join(root, relPath)), { recursive: true })
+    writeFileSync(join(root, relPath), content)
+  }
+  const hiddenIgnores = () => worktreeFingerprint(root, [], gitMetaSnapshot(root)).hiddenIgnores
+  const hiddenPaths = () => hiddenIgnores().map(f => f.path)
+  const isGuardError = re => err => err instanceof GuardError && re.test(err.message)
+  // check-ignore만 종료 코드 2를 내는 git으로 fn을 실행한다
+  const withFailingCheckIgnore = fn => withGitStandIn(home, realGit =>
+    `case " $* " in *" check-ignore "*) echo 'stand-in failure' >&2; exit 2 ;; esac\nexec '${realGit}' "$@"`, fn)
+
+  test('git status에 나오지 않는 것만 경로 순으로 디스크 상태와 함께 담는다', () => {
+    write('b/.gitignore', '*\n')
+    write('a/x/.gitignore', '*\n')
+    write('visible/.gitignore', 'foo\n')
+    const list = hiddenIgnores()
+    assert.deepEqual(list.map(f => f.path), ['a/x/.gitignore', 'b/.gitignore'])
+    for (const f of list) {
+      assert.deepEqual(Object.keys(f), ['path', 'state'])
+      assert.match(f.state, /^file:[0-9a-f]{64}$/)
+    }
+  })
+
+  test('저장소 루트의 숨은 .gitignore는 묻지 않고 남기며, 물을 폴더가 없으면 check-ignore를 실행하지 않는다', () => {
+    git(root, 'rm', '-q', '.gitignore')
+    git(root, 'commit', '-qm', 'no ignore')
+    write('.gitignore', '*\n')
+    assert.deepEqual(withFailingCheckIgnore(hiddenPaths), ['.gitignore'])
+  })
+
+  test('check-ignore의 종료 코드 1은 빈 결과, 그 밖의 비-0은 오류다', () => {
+    write('a/.gitignore', '*\n')
+    assert.deepEqual(hiddenPaths(), ['a/.gitignore'])  // 무시되는 폴더가 없어 종료 코드 1이다
+    assert.throws(() => withFailingCheckIgnore(hiddenIgnores), isGuardError(/^git check-ignore failed: stand-in failure$/))
+  })
+
+  test('다른 명령의 종료 코드 1은 오류다', () => {
+    assert.throws(() => runGit(root, ['config', '--get', 'no.such']), isGuardError(/^git config failed/))
+  })
+
+  test('pathspec 기호로 시작하는 폴더', () => {
+    write(':(top)x/.gitignore', '*\n')
+    assert.deepEqual(hiddenPaths(), [':(top)x/.gitignore'])
+  })
+
+  test('무시되는 폴더는 강제로 추적한 파일이 들어 있어도 뺀다', () => {
+    appendFileSync(join(root, '.gitignore'), '.claude/sessions/\n')
+    write('.claude/sessions/keep', 'k\n')
+    git(root, 'add', '-f', '.gitignore', '.claude/sessions/keep')
+    git(root, 'commit', '-qm', 'keep')
+    write('.claude/sessions/.gitignore', '*\n')
+    write('.claude/x/.gitignore', '*\n')
+    assert.deepEqual(hiddenPaths(), ['.claude/x/.gitignore'])
+  })
+
+  for (const name of ['GIT_LITERAL_PATHSPECS', 'GIT_GLOB_PATHSPECS', 'GIT_NOGLOB_PATHSPECS', 'GIT_ICASE_PATHSPECS']) {
+    test(`${name}=1이어도 결과가 같다`, () => {
+      write('a/.gitignore', '*\n')
+      const expected = hiddenIgnores()
+      assert.deepEqual(expected.map(f => f.path), ['a/.gitignore'])
+      assert.deepEqual(withEnv(name, '1', hiddenIgnores), expected)
+    })
+  }
 })
 
 describe('gitMetaSnapshot·gitMetaReasons', () => {

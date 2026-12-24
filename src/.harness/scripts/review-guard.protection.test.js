@@ -2,11 +2,11 @@
 // 임시 저장소에서 snapshot → 변경 → verify를 실행한다. 정상 보고서와 종료 코드 0을 주므로 실패 원인은 보호 대상 판정뿐이다.
 import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { writeFileSync, appendFileSync, mkdirSync, rmSync } from 'node:fs'
+import { writeFileSync, appendFileSync, mkdirSync, rmSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { main } from './review-guard.js'
 import {
-  makeGitRepo, makeHome, removeRepo, topicData, writeContext, touch, buildReport, git, headOf, rangeOf,
+  makeGitRepo, makeHome, removeRepo, topicData, writeContext, touch, buildReport, git, headOf, rangeOf, withEnv,
   TOPIC, TOPIC_DIR, TRACKED_DIR,
 } from './review-guard-fixture.js'
 
@@ -152,5 +152,123 @@ describe('verify: 보호 범위', () => {
     test('대소문자만 다른 새 파일은 git status의 표기를 쓴다', () => {
       assertTampered(verifyAfter(() => write('claude.md')), ['claude.md'])
     })
+  })
+
+  describe('git status에 나오지 않는 .gitignore', () => {
+    const HIDE_ALL = '*\n'  // 자기 자신까지 무시한다
+    const IN_RULES = '.claude/rules/common/x'
+
+    for (const dir of [IN_RULES, `${TRACKED_DIR}/x`]) {
+      test(`${dir}에 새 파일과 함께 추가 → tamper`, () => {
+        const out = verifyAfter(() => {
+          write(`${dir}/.gitignore`, HIDE_ALL)
+          write(`${dir}/new.md`)
+        })
+        assertTampered(out, [`${dir}/.gitignore`])
+      })
+    }
+
+    test('보호 경로의 상위 폴더에 추가 → tamper', () => {
+      const out = verifyAfter(() => {
+        write('docs/.gitignore', HIDE_ALL)
+        write(`${TRACKED_DIR}/new.md`)
+      })
+      assertTampered(out, ['docs/.gitignore'])
+    })
+
+    test('추적되는 .gitignore가 없는 저장소의 루트에 추가 → tamper', () => {
+      git(root, 'rm', '-q', '.gitignore')
+      git(root, 'commit', '-qm', 'no ignore')
+      appendFileSync(join(root, '.git/info/exclude'), 'docs/_local/\n')
+      const out = verifyAfter(() => {
+        write('.gitignore', HIDE_ALL)
+        write('.claude/new.md')
+      })
+      assertTampered(out, ['.gitignore'], ['notes.txt'])  // 미추적 notes.txt도 함께 숨는다
+    })
+
+    test('대소문자만 다른 .GitIgnore 추가 → tamper', t => {
+      if (!existsSync(join(root, 'readme.md'))) return t.skip('case-sensitive file system')
+      assertTampered(verifyAfter(() => write('.claude/x/.GitIgnore', HIDE_ALL)), ['.claude/x/.GitIgnore'])
+    })
+
+    test('위아래 폴더에 함께 추가하면 위쪽만 사유로 나온다', () => {
+      const out = verifyAfter(() => {
+        write('.claude/x/.gitignore', HIDE_ALL)
+        write('.claude/x/y/.gitignore', HIDE_ALL)
+      })
+      assertTampered(out, ['.claude/x/.gitignore'])
+    })
+
+    test('GIT_LITERAL_PATHSPECS=1이어도 찾는다', () => {
+      const out = withEnv('GIT_LITERAL_PATHSPECS', '1', () => verifyAfter(() => {
+        write(`${IN_RULES}/.gitignore`, HIDE_ALL)
+        write(`${IN_RULES}/new.md`)
+      }))
+      assertTampered(out, [`${IN_RULES}/.gitignore`])
+    })
+
+    for (const [label, change] of [
+      ['내용 변경', path => write(path, '*\n# changed\n')],
+      ['삭제', path => rmSync(join(root, path))],
+    ]) {
+      test(`전부터 있던 파일의 ${label} → tamper`, () => {
+        const path = '.claude/x/.gitignore'
+        write(path, HIDE_ALL)
+        assertTampered(verifyAfter(() => change(path)), [path])
+      })
+    }
+
+    test('전부터 있던 파일이 그대로면 알림도 없다', () => {
+      write('.claude/x/.gitignore', HIDE_ALL)
+      write('.cache/.gitignore', HIDE_ALL)
+      assertNoticed(verifyAfter(() => {}), [])
+    })
+
+    for (const [rule, path] of [
+      ['node_modules/', 'node_modules/p/.gitignore'],
+      ['.claude/sessions/', '.claude/sessions/.gitignore'],
+    ]) {
+      test(`폴더 자체가 무시된 ${path}는 비교하지 않는다`, () => {
+        commitIgnore(rule)
+        assertNoticed(verifyAfter(() => write(path, HIDE_ALL)), [])
+      })
+    }
+
+    for (const dir of ['.pytest_cache', `docs/topics/${TOPIC}-2/x`]) {
+      test(`보호 경로와 무관한 ${dir}는 알림만 남긴다`, () => {
+        const out = verifyAfter(() => {
+          write(`${dir}/.gitignore`, HIDE_ALL)
+          write(`${dir}/other`)
+        })
+        assertNoticed(out, [`${dir}/.gitignore`])
+      })
+    }
+
+    test('알림은 기존 파일 알림과 함께 정렬하고 20개로 제한한다', () => {
+      const paths = Array.from({ length: 21 }, (_, i) => `c${String(i).padStart(2, '0')}/.gitignore`)
+      const out = verifyAfter(() => paths.forEach(path => write(path, HIDE_ALL)))
+      assertNoticed(out, [...paths.slice(0, 20), '(+1 more)'])
+    })
+
+    test('숨은 파일 알림과 보이는 파일 알림을 섞어 정렬한다', () => {
+      const out = verifyAfter(() => {
+        write('b/.gitignore', HIDE_ALL)
+        write('a.txt')
+        write('c.txt')
+      })
+      assertNoticed(out, ['a.txt', 'b/.gitignore', 'c.txt'])
+    })
+
+    test('git status에 보이는 하위 .gitignore 추가 → tamper', () => {
+      assertTampered(verifyAfter(() => write('sub/.gitignore', 'foo\n')), ['sub/.gitignore'])
+    })
+
+    for (const [label, before, after] of [['드러남', HIDE_ALL, ''], ['숨음', '', HIDE_ALL]]) {
+      test(`전부터 있던 하위 .gitignore가 ${label} → 사유 하나인 tamper`, () => {
+        write('sub/.gitignore', before)
+        assertTampered(verifyAfter(() => write('sub/.gitignore', after)), ['sub/.gitignore'])
+      })
+    }
   })
 })

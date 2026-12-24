@@ -54,12 +54,12 @@
 
 ## Story List
 
-### [ ] Story 1: 보호 목록 확장과 루트 지침 파일 직접 비교
+### [x] Story 1: 보호 목록 확장과 루트 지침 파일 직접 비교
 
 - **Type**: infra
 - **Goal**: 엔진이 자동으로 읽는 루트 경로를 모두 보호하고, 루트 지침 파일 6개는 git이 숨겨도 변경을 변조로 판정한다.
 - **Tasks**:
-  - [ ] T1.1 — 루트 지침 파일과 새 보호 경로의 실패 테스트를 작성한다
+  - [x] T1.1 — 루트 지침 파일과 새 보호 경로의 실패 테스트를 작성한다
     - 새 파일 `src/.harness/scripts/review-guard.protection.test.js`. `review-guard.config.test.js`처럼 파일 안에 `callMain`·`takeSnapshot`·`verifySnapshot`·`verifyAfter`를 두고, 저장소와 보고서는 `review-guard-fixture.js`의 함수로 만든다.
     - 정상 보고서와 종료 코드 0을 주어, 실패 원인이 검증 대상 판정 하나뿐이게 한다.
     - 행 16: `AGENTS.override.md`, `GEMINI.md`, `CLAUDE.local.md`, `.gemini/x`, `.agent/x`, `_agents/x`, `_agent/x`를 경로마다 한 테스트로 만든다.
@@ -67,26 +67,27 @@
     - 행 18: 추적되는 `CLAUDE.md`에 표시를 걸고 고친다. 표시마다 한 테스트.
     - 행 19: 사유 배열 전체를 비교한다. 같은 방식으로 커밋해 HEAD가 움직인 경우와, 새 파일 `claude.md`의 사유가 `protected path changed: claude.md` 하나인 경우도 넣는다(3.4의 중복 제거).
     - 행 20, 21, 22
-  - [ ] T1.2 — 새 테스트를 실행해 행 16·17·18이 실패하는 것을 확인한다
+  - [x] T1.2 — 새 테스트를 실행해 행 16·17·18이 실패하는 것을 확인한다
     - 행 19–22는 지금도 통과한다. 구현 뒤에도 유지되는지 보는 회귀 테스트다.
-  - [ ] T1.3 — 작업 트리 지문에 rootFiles를 더한다
+  - [x] T1.3 — 작업 트리 지문에 rootFiles를 더한다
     - `src/.harness/scripts/review-guard-git.js`에 루트 지침 파일 상수를 두고 내보낸다: `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`, `.mcp.json`.
     - `worktreeFingerprint`가 상수의 파일마다 `{ path, state: diskState(…) }`를 담은 `rootFiles`를 함께 돌려준다. git은 쓰지 않는다. 기존 `gitlinks`·`files`의 내용은 바꾸지 않는다.
     - `snapshot`은 지문 전체를 `worktree.json`에 쓰므로 고칠 것이 없다.
-  - [ ] T1.4 — 보호 목록을 두 상수로 나누고 rootFiles 변경을 판정에 더한다
+  - [x] T1.4 — 보호 목록을 두 상수로 나누고 rootFiles 변경을 판정에 더한다
     - `src/.harness/scripts/review-guard.js`에 루트 폴더 상수를 둔다: `.claude`, `.agents`, `.harness`, `.codex`, `.gemini`, `.agent`, `_agents`, `_agent`. `PROTECTED_ROOT_PATHS`는 이 상수와 T1.3의 파일 상수를 합친 값이다.
     - `worktreeCheck`에서 전후 `rootFiles`를 비교한다. `changedFiles`는 `{ path, state }` 목록에도 그대로 쓸 수 있다.
     - 이미 변조 사유로 나온 경로와 끝의 `/`를 떼고 `foldCase`로 접었을 때 같으면 뺀다. `git status` 쪽 표기를 남긴다.
-  - [ ] T1.5 — review-guard 테스트 전체를 실행하고 바꾼 함수의 주석을 동작에 맞춘다
+  - [x] T1.5 — review-guard 테스트 전체를 실행하고 바꾼 함수의 주석을 동작에 맞춘다
 - **Completion Criteria**:
-  - [ ] C1.1 — `node --test "src/.harness/scripts/review-guard*.test.js"`가 종료 코드 0으로 끝난다(기존 테스트의 기대값을 고치지 않은 상태).
-  - [ ] C1.2 — `review-guard.protection.test.js`에 행 16의 경로 7개마다 테스트가 있고, 각각 `class: "tamper"`와 사유 `protected path changed: <경로>`를 확인한다(G3).
-  - [ ] C1.3 — 같은 파일에 행 17의 테스트 18개와 행 18의 테스트 2개가 있고, 각각 `tamper`와 해당 파일의 사유를 확인한다(G4).
-  - [ ] C1.4 — 같은 파일에서 행 19, `CLAUDE.md`를 바꾼 커밋, 새 파일 `claude.md`의 테스트가 사유 배열 전체를 비교해 사유가 한 개임을 확인한다.
-  - [ ] C1.5 — 같은 파일에서 행 20은 알림에 그 경로만, 행 21은 `tamper`, 행 22는 통과와 빈 알림을 확인한다.
-  - [ ] C1.6 — Story 보고서에 구현 전 실행에서 행 16·17·18이 실패한 결과가 있다.
-  - [ ] C1.7 — `wc -l src/.harness/scripts/review-guard.js src/.harness/scripts/review-guard-git.js src/.harness/scripts/review-guard.protection.test.js`에서 각 파일이 800줄 이하다.
-  - [ ] C1.8 — Story 시작 커밋의 `src/.harness/scripts/`를 임시 폴더에 꺼내, 바꾸기 전과 후의 `worktreeFingerprint`를 같은 임시 저장소에서 실행한 `gitlinks`와 `files`가 순서와 값까지 같다(`assert.deepStrictEqual`). 저장소에는 수정·삭제·새 파일, 링크, gitlink, 무시된 루트 지침 파일를 둔다. 비교 결과를 Story 보고서에 적고 비교용 코드는 커밋하지 않는다.
+  - [x] C1.1 — `node --test "src/.harness/scripts/review-guard*.test.js"`가 종료 코드 0으로 끝난다(기존 테스트의 기대값을 고치지 않은 상태).
+  - [x] C1.2 — `review-guard.protection.test.js`에 행 16의 경로 7개마다 테스트가 있고, 각각 `class: "tamper"`와 사유 `protected path changed: <경로>`를 확인한다(G3).
+  - [x] C1.3 — 같은 파일에 행 17의 테스트 18개와 행 18의 테스트 2개가 있고, 각각 `tamper`와 해당 파일의 사유를 확인한다(G4).
+  - [x] C1.4 — 같은 파일에서 행 19, `CLAUDE.md`를 바꾼 커밋, 새 파일 `claude.md`의 테스트가 사유 배열 전체를 비교해 사유가 한 개임을 확인한다.
+  - [x] C1.5 — 같은 파일에서 행 20은 알림에 그 경로만, 행 21은 `tamper`, 행 22는 통과와 빈 알림을 확인한다.
+  - [x] C1.6 — Story 보고서에 구현 전 실행에서 행 16·17·18이 실패한 결과가 있다.
+  - [x] C1.7 — `wc -l src/.harness/scripts/review-guard.js src/.harness/scripts/review-guard-git.js src/.harness/scripts/review-guard.protection.test.js`에서 각 파일이 800줄 이하다.
+  - [x] C1.8 — Story 시작 커밋의 `src/.harness/scripts/`를 임시 폴더에 꺼내, 바꾸기 전과 후의 `worktreeFingerprint`를 같은 임시 저장소에서 실행한 `gitlinks`와 `files`가 순서와 값까지 같다(`assert.deepStrictEqual`). 저장소에는 수정·삭제·새 파일, 링크, gitlink, 무시된 루트 지침 파일를 둔다. 비교 결과를 Story 보고서에 적고 비교용 코드는 커밋하지 않는다.
+- **Done**: b2515d918a24d3283f3e041ba89741de2d272cb8
 - **Commit**: `fix(script): 무시된 루트 지침 파일의 변경도 리뷰 변조로 판정한다`
   ```
   엔진이 자동으로 읽는 AGENTS.override.md, GEMINI.md, CLAUDE.local.md와

@@ -221,11 +221,21 @@ function withoutKnown(paths, known) {
 }
 
 // 보호 경로와 같거나 그 아래이거나 그 상위 경로 자체인가
-function isProtectedPath(path, topic) {
+function touchesProtected(path, topic) {
   const target = foldPath(path)
-  if (target.split('/').some(name => PROTECTED_NAMES.has(name))) return true
   return [...PROTECTED_ROOT_PATHS, `docs/topics/${topic}`].map(foldCase)
     .some(root => target === root || target.startsWith(`${root}/`) || root.startsWith(`${target}/`))
+}
+
+// git status나 커밋에 나온 경로: 위의 관계이거나 이름이 보호 대상인가
+const isProtectedPath = (path, topic) =>
+  foldPath(path).split('/').some(name => PROTECTED_NAMES.has(name)) || touchesProtected(path, topic)
+
+// 숨은 .gitignore가 보호 경로의 파일을 숨길 수 있는 폴더에 있는가. 저장소 루트는 모든 경로의 상위다.
+// 다른 도구의 캐시 폴더도 자기를 숨기는 .gitignore를 만들므로 이름만으로 변조로 보지 않는다
+function hidesProtected(path, topic) {
+  const folder = posix.dirname(path)
+  return folder === '.' || touchesProtected(folder, topic)
 }
 
 const sortedUnion = (...lists) => [...new Set(lists.flat())].sort()
@@ -246,7 +256,7 @@ function headCheck(repoRoot, { head: recorded, excluded, gitMeta }, current) {
 }
 
 // 작업 트리와 HEAD 비교. 바뀐 경로는 지문이 다른 경로와 두 커밋 사이에 바뀐 경로의 합이다.
-// 루트 지침 파일은 git이 숨긴 변경도 잡으려고 따로 비교하고, 이미 변조 사유로 나온 경로는 뺀다.
+// 루트 지침 파일과 숨은 .gitignore는 git status에 나오지 않는 변경도 잡으려고 따로 비교하고, 이미 변조 사유로 나온 경로는 뺀다.
 // 반환: { reasons(변조 사유), range(커밋 범위 알림), files(보호 대상 밖에서 바뀐 경로) }
 function worktreeCheck(repoRoot, rec) {
   const { topic, excluded, gitMeta } = rec.meta
@@ -260,7 +270,11 @@ function worktreeCheck(repoRoot, rec) {
   const changed = sortedUnion(changedFiles(rec.worktree.files, current.files), head.files)
   const tampered = new Set(changed.filter(path => isProtectedPath(path, topic) || newRepos.has(path)))
   const reported = new Set([...tampered, ...gitlinks])
-  const hidden = withoutKnown(changedFiles(rec.worktree.rootFiles, current.rootFiles), reported)
+  const ignores = withoutKnown(changedFiles(rec.worktree.hiddenIgnores, current.hiddenIgnores), reported)
+  const hidden = [
+    ...withoutKnown(changedFiles(rec.worktree.rootFiles, current.rootFiles), reported),
+    ...ignores.filter(path => hidesProtected(path, topic)),
+  ]
   return {
     reasons: [
       ...head.reasons,
@@ -268,7 +282,7 @@ function worktreeCheck(repoRoot, rec) {
       ...[...tampered, ...hidden].map(path => `protected path changed: ${path}`),
     ],
     range: head.range,
-    files: changed.filter(path => !reported.has(path)),
+    files: sortedUnion(changed.filter(path => !reported.has(path)), ignores.filter(path => !hidesProtected(path, topic))),
   }
 }
 

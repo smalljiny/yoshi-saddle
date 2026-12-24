@@ -2,7 +2,7 @@
 // review-guard.js·review-guard-lib.js와 함께 검증·발행 코드 해시 대상이다.
 
 import { readFileSync, readdirSync, readlinkSync, lstatSync } from 'node:fs'
-import { join, dirname, resolve, relative, isAbsolute } from 'node:path'
+import { join, dirname, resolve, relative, isAbsolute, posix } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
@@ -17,6 +17,7 @@ import { GuardError, tryOr, sha256, hashOrNull, isPlainObject, toPosix, pathExis
 // GIT_OPTIONAL_LOCKS=0: 우리 호출이 인덱스 갱신 쓰기를 하지 않게 한다.
 // core.commitGraph=false: .git/objects/info/commit-graph는 메타데이터 검사 대상이 아닌데, 파일을 꾸미면
 // 커밋의 부모를 속일 수 있다. GIT_NO_REPLACE_OBJECTS=1: `git replace`로 부모나 트리를 바꿔 보이지 못하게 한다.
+// GIT_*_PATHSPECS=0: 호출자의 환경 변수가 pathspec 해석을 바꾸지 못하게 한다(LITERAL이 1이면 `:(glob)`이 오류 없이 0건이 된다).
 // 저장소 안 설정(config·include·info·hooks)의 필터 같은 나머지 경로는 gitMetaCheck가 git 실행 전후에 막는다
 const GIT_SAFE_CONFIG = Object.freeze(['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false',
   '-c', 'diff.external=', '-c', 'core.attributesFile=/dev/null', '-c', 'submodule.recurse=false',
@@ -24,6 +25,7 @@ const GIT_SAFE_CONFIG = Object.freeze(['-c', 'core.fsmonitor=false', '-c', 'core
   '-c', 'core.commitGraph=false'])
 const GIT_SAFE_ENV = Object.freeze({
   GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1',
+  GIT_LITERAL_PATHSPECS: '0', GIT_GLOB_PATHSPECS: '0', GIT_NOGLOB_PATHSPECS: '0', GIT_ICASE_PATHSPECS: '0',
 })
 const NO_SUBMODULES = '--ignore-submodules=all'
 
@@ -34,12 +36,12 @@ function gitEnv(repoRoot, pin) {
   return { ...process.env, ...GIT_SAFE_ENV, ...pinned }
 }
 
-// input: stdin으로 넘길 문자열(없으면 빈 입력)
-export function runGit(repoRoot, args, pin, input = '') {
+// input: stdin으로 넘길 문자열(없으면 빈 입력). okCodes: 오류로 보지 않을 종료 코드
+export function runGit(repoRoot, args, pin, input = '', okCodes = [0]) {
   const r = spawnSync('git', [...GIT_SAFE_CONFIG, ...args], {
     cwd: repoRoot, env: gitEnv(repoRoot, pin), input, maxBuffer: 256 * 1024 * 1024,
   })
-  if (r.status !== 0) {
+  if (!okCodes.includes(r.status)) {
     throw new GuardError(`git ${args[0]} failed: ${String(r.stderr ?? r.error?.message ?? '').trim()}`)
   }
   return r.stdout
@@ -279,27 +281,50 @@ function gitlinkEntries(index) {
     .sort()
 }
 
+const splitZ = buffer => buffer.toString('utf8').split('\0').filter(Boolean)
+const byPathOrder = (a, b) => (a.path < b.path ? -1 : 1)
+
+// 숨은 .gitignore: 추적되지 않고 git status(visible: 그 경로 Set)에도 나오지 않는 것. 내용이 `*`이면 자기 자신까지 무시한다.
+// 폴더 자체가 무시되는 곳은 뺀다: .gitignore는 자기 폴더를 무시하게 만들지 못하므로 원인은 더 위의 규칙이고, 새로 숨기는 것이 없다.
+// 저장소 루트는 무시될 수 없어 묻지 않는다. icase: 대소문자를 구분하지 않는 파일 시스템은 .GitIgnore도 규칙으로 읽는다.
+// `./`: 이름이 `:`로 시작하는 폴더를 pathspec 기호로 읽지 않게 한다. --no-index: 추적 파일이 든 폴더도 무시 규칙대로 답하게 한다.
+// 반환: [{ path, state: 디스크 상태 }] (경로 순)
+function hiddenIgnoreFiles(repoRoot, visible, pin) {
+  const hidden = splitZ(runGit(repoRoot, ['ls-files', '--others', '-z', '--', ':(icase,glob)**/.gitignore'], pin))
+    .filter(path => !visible.has(path))
+  const folders = [...new Set(hidden.map(path => posix.dirname(path)))].filter(folder => folder !== '.')
+  // 무시되는 경로가 없으면 종료 코드가 1이다
+  const ignored = new Set(folders.length === 0 ? [] : splitZ(runGit(
+    repoRoot, ['check-ignore', '--no-index', '-z', '--stdin'], pin, folders.map(folder => `./${folder}\0`).join(''), [0, 1],
+  )).map(folder => folder.slice('./'.length)))
+  return hidden.filter(path => !ignored.has(posix.dirname(path)))
+    .map(path => ({ path, state: diskState(join(repoRoot, path)) }))
+    .sort(byPathOrder)
+}
+
 // 작업 트리 지문. excluded(저장소 상대 경로: pending·dev-context.json)는 따로 검사하므로 뺀다.
 // pin: 기록한 git 위치(gitMetaSnapshot 결과). gitlinks는 submodule 추가·변경을 잡는다.
 // HEAD는 담지 않는다: 읽는 순서가 snapshot과 verify에서 반대라 호출자가 headCommit으로 따로 읽는다.
 // files: HEAD와 다르거나 추적되지 않는 경로마다 [{ path, status: 상태 글자[], index: 인덱스 항목[], state: 디스크 상태 }]
 // (경로 순). index가 없으면 이미 스테이징된 파일의 인덱스 내용만 바꾼 경우를 놓친다.
 // 이름 바꾸기는 --no-renames로 원래 경로의 삭제와 새 경로의 추가로 나눈다.
-// rootFiles: 루트 지침 파일마다 [{ path, state: 디스크 상태 }]. git을 쓰지 않는다
+// rootFiles: 루트 지침 파일마다 [{ path, state: 디스크 상태 }]. git을 쓰지 않는다.
+// hiddenIgnores: files에 나오지 않는 .gitignore(hiddenIgnoreFiles)
 export function worktreeFingerprint(repoRoot, excluded, pin) {
   const git = args => runGit(repoRoot, args, pin)
   const skip = new Set(excluded)
   const index = indexEntries(git)
   const status = git(['status', NO_SUBMODULES, '--no-renames', '--porcelain=v1', '-uall', '-z']).toString('utf8')
   const indexByPath = groupByKey(index.map(({ path, entry }) => [path, entry]))
-  const files = [...parseStatusZ(status)]
+  const statusByPath = parseStatusZ(status)
+  const files = [...statusByPath]
     .filter(([path]) => !skip.has(path))
     .map(([path, codes]) => ({
       path, status: [...codes].sort(), index: indexByPath.get(path) ?? [], state: diskState(join(repoRoot, path)),
     }))
-    .sort((a, b) => (a.path < b.path ? -1 : 1))
+    .sort(byPathOrder)
   const rootFiles = ROOT_INSTRUCTION_FILES.map(path => ({ path, state: diskState(join(repoRoot, path)) }))
-  return { gitlinks: gitlinkEntries(index), files, rootFiles }
+  return { gitlinks: gitlinkEntries(index), files, rootFiles, hiddenIgnores: hiddenIgnoreFiles(repoRoot, statusByPath, pin) }
 }
 
 // 두 지문의 files에서 상태 글자·인덱스 항목·디스크 상태가 다른 경로. { path, state }만 있는 목록에도 쓴다. 반환: 경로[] (정렬)

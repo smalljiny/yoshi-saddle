@@ -127,6 +127,18 @@ export function withGitStandIn(home, scriptOf, fn) {
   }
 }
 
+// 테스트 동안만 process.env의 값을 바꾼다
+export function withEnv(name, value, fn) {
+  const saved = process.env[name]
+  process.env[name] = value
+  try {
+    return fn()
+  } finally {
+    if (saved === undefined) delete process.env[name]
+    else process.env[name] = saved
+  }
+}
+
 // 임시 git 저장소: dev-context.js·validate-path.js 사본과 커밋된 README·.gitignore, 미추적 notes.txt.
 // 추적 폴더의 spec·plan은 커밋한다(commitTracked=false면 미추적으로 둔다 — 첫 확정 커밋 전 상태).
 // ignoreLocal=false면 docs/_local/을 무시하지 않는 배포(--skip-gitignore)를 흉내 낸다.
