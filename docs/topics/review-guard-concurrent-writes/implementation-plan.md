@@ -24,20 +24,21 @@
 
 ## Story List
 
-### [ ] Story 1: 권한 거부 검사를 antigravity에만 적용
+### [x] Story 1: 권한 거부 검사를 antigravity에만 적용
 - **Type**: tdd
 - **Goal**: codex가 읽은 문서의 `auto-denied` 글자로 정상 리뷰가 실패하지 않게 한다.
 - **Tasks**:
-  - [ ] T1.1 — codex의 auto-denied 통과 시험을 추가한다
+  - [x] T1.1 — codex의 auto-denied 통과 시험을 추가한다
     - `review-guard.concurrent.test.js`를 만들고 `snapshot` → 변경 → `verify`를 실행하는 도우미를 둔다. 저장소는 `review-guard-fixture.js`로 만든다.
-  - [ ] T1.2 — verify의 권한 거부 검사에 엔진 조건을 넣는다
+  - [x] T1.2 — verify의 권한 거부 검사에 엔진 조건을 넣는다
     - `src/.harness/scripts/review-guard.js`의 `verify`에서 `a.engine === 'antigravity'`일 때만 검사한다.
 - **Completion Criteria**:
-  - [ ] 시험: codex 실행의 표준 오류에 `auto-denied`가 있어도 `ok:true`다
-  - [ ] 시험: 같은 표준 오류에서 antigravity는 `tamper`다(기존 시험을 바꾸지 않고 통과)
-  - [ ] 시험: codex 표준 오류에 `auto-denied`가 있고 기존 보고서도 바뀌었으면 `tamper`다
-  - [ ] `node --test "src/.harness/scripts/review-guard*.test.js"`가 통과한다
-  - [ ] `node --test "src/.harness/scripts/*.test.js" "src/.claude/scripts/hooks/*.test.js" "src/.claude/scripts/hooks/lib/*.test.js" "src/.claude/scripts/harness-audit.test.js"`가 통과한다
+  - [x] 시험: codex 실행의 표준 오류에 `auto-denied`가 있어도 `ok:true`다
+  - [x] 시험: 같은 표준 오류에서 antigravity는 `tamper`다(기존 시험을 바꾸지 않고 통과)
+  - [x] 시험: codex 표준 오류에 `auto-denied`가 있고 기존 보고서도 바뀌었으면 `tamper`다
+  - [x] `node --test "src/.harness/scripts/review-guard*.test.js"`가 통과한다
+  - [x] `node --test "src/.harness/scripts/*.test.js" "src/.claude/scripts/hooks/*.test.js" "src/.claude/scripts/hooks/lib/*.test.js" "src/.claude/scripts/harness-audit.test.js"`가 통과한다
+- **Done**: 420c233d36077765e2bb383cd0bae86073bdd850
 - **Commit**: `fix(script): codex 로그의 auto-denied 글자를 권한 거부로 보지 않는다`
   ```
   codex는 읽은 파일의 내용도 표준 오류에 찍어 정상 리뷰가 변조로 실패했다.

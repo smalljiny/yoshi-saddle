@@ -5,13 +5,13 @@ import { readdirSync, readlinkSync, lstatSync } from 'node:fs'
 import { join, dirname, resolve, relative, isAbsolute } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
-import { GuardError, tryOr, hashOrNull, sha256, isPlainObject, toPosix } from './review-guard-lib.js'
+import { GuardError, tryOr, hashOrNull, isPlainObject, toPosix, pathExists } from './review-guard-lib.js'
 
 // ---------- git 실행 ----------
 
 // 저장소·속성 설정이 명령을 실행하지 못하게 하는 git 옵션과 환경(fsmonitor 훅·외부 diff·속성 파일·시스템 설정).
-// 사용자 전역 설정은 워크스페이스 밖이라 그대로 둔다(신원 설정 유지). diff는 --no-ext-diff·--no-textconv를 함께 쓴다.
-// submodule은 들여다보지 않는다: 상위 status·diff가 submodule 안에서 띄우는 자식 git은 위치 고정을 벗어나
+// 사용자 전역 설정은 워크스페이스 밖이라 그대로 둔다(신원 설정 유지).
+// submodule은 들여다보지 않는다: 상위 status가 submodule 안에서 띄우는 자식 git은 위치 고정을 벗어나
 // 그 저장소의 설정(필터 등)을 실행한다. 대신 gitlink 항목(ls-files --stage)을 지문에 넣어 변경을 잡는다.
 // GIT_OPTIONAL_LOCKS=0: 우리 호출이 인덱스 갱신 쓰기를 하지 않게 한다.
 // 저장소 안 설정(config·include·info·hooks)의 필터 같은 나머지 경로는 gitMetaReasons가 git 실행 전후에 막는다
@@ -112,57 +112,87 @@ function isGitMetaRecord(recorded) {
     && Array.isArray(recorded.entries)
 }
 
+// 두 Map에서 값이 다르거나 한쪽에만 있는 키. 반환: 키[] (정렬)
+function changedKeys(before, after) {
+  return [...new Set([...before.keys(), ...after.keys()])].filter(k => before.get(k) !== after.get(k)).sort()
+}
+
 // verify: 기록한 메타데이터와 비교한다(git을 실행하지 않는다). git 실행 전과 후에 부른다. 반환: 변조 사유[]
 export function gitMetaReasons(repoRoot, recorded) {
   if (!isGitMetaRecord(recorded)) return ['git metadata record is missing']
   const before = new Map(recorded.entries.map(e => [e.path, e.state]))
   const after = new Map(gitMetaEntries(repoRoot, recorded).map(e => [e.path, e.state]))
-  const changed = [...new Set([...before.keys(), ...after.keys()])].filter(p => before.get(p) !== after.get(p)).sort()
+  const changed = changedKeys(before, after)
   return changed.length === 0 ? [] : [`git metadata changed: ${changed.join(', ')}`]
 }
 
 // ---------- 작업 트리 지문 ----------
 
-// git status -z 출력 → [{ path, line }]. 이름 바꾸기·복사 항목은 원래 경로를 줄에 붙인다
-function parseStatusZ(text) {
-  const parts = text.split('\0').filter(Boolean)
-  const entries = []
-  for (let i = 0; i < parts.length; i += 1) {
-    const entry = parts[i]
-    const moved = /^[RC]/.test(entry)
-    entries.push({ path: entry.slice(3), line: moved ? `${entry} <- ${parts[i + 1]}` : entry })
-    if (moved) i += 1
+// 지문의 디스크 상태 값: 중첩 저장소
+export const NESTED_REPO = 'dir:git'
+
+// [경로, 값][] → Map(경로 → 값[])
+function groupByPath(pairs) {
+  const groups = new Map()
+  for (const [path, value] of pairs) {
+    if (groups.has(path)) groups.get(path).push(value)
+    else groups.set(path, [value])
   }
-  return entries
+  return groups
 }
 
-// 인덱스의 gitlink(모드 160000) 항목 → ['<sha> <경로>'] 정렬. ls-files는 submodule 안으로 내려가지 않는다
-function gitlinkEntries(git) {
-  return git(['ls-files', '--stage', '-z']).toString('utf8').split('\0')
-    .filter(line => line.startsWith('160000 '))
-    .map(line => {
-      const [meta, path] = line.split('\t')
-      return `${meta.split(' ')[1]} ${path}`
-    })
+// git status --no-renames -z 출력 → Map(경로 → 상태 글자[]). `git rm --cached x`처럼 한 경로가
+// 두 줄(`D  x`, `?? x`)로 나올 수 있어 모두 모은다
+function parseStatusZ(text) {
+  return groupByPath(text.split('\0').filter(Boolean).map(entry => [entry.slice(3), entry.slice(0, 2)]))
+}
+
+// 디스크에 있는 파일의 종류·내용 해시와 실행 권한. 링크는 따라가지 않는다. .git이 있는 디렉토리는 NESTED_REPO다
+function diskState(abs) {
+  const [[, state]] = pathStates(abs, false)
+  if (state === 'dir' && pathExists(join(abs, '.git'))) return NESTED_REPO
+  const stat = tryOr(() => lstatSync(abs), null)
+  return stat?.isFile() && (stat.mode & 0o100) !== 0 ? `${state}:x` : state
+}
+
+// 인덱스 항목 → [{ path, entry: '<모드> <sha> <stage>' }]. ls-files는 submodule 안으로 내려가지 않는다
+function indexEntries(git) {
+  return git(['ls-files', '--stage', '-z']).toString('utf8').split('\0').filter(Boolean).map(line => {
+    const tab = line.indexOf('\t')
+    return { path: line.slice(tab + 1), entry: line.slice(0, tab) }
+  })
+}
+
+// 인덱스의 gitlink(모드 160000) 항목 → ['<sha> <경로>'] 정렬
+function gitlinkEntries(index) {
+  return index.filter(({ entry }) => entry.startsWith('160000 '))
+    .map(({ path, entry }) => `${entry.split(' ')[1]} ${path}`)
     .sort()
 }
 
 // 작업 트리 지문. excluded(저장소 상대 경로: pending·dev-context.json)는 따로 검사하므로 뺀다.
-// pin: 기록한 git 위치(gitMetaSnapshot 결과). head는 커밋으로 변경을 숨기는 경로를, gitlinks는 submodule 추가·변경을 잡는다
+// pin: 기록한 git 위치(gitMetaSnapshot 결과). head는 커밋으로 변경을 숨기는 경로를, gitlinks는 submodule 추가·변경을 잡는다.
+// files: HEAD와 다르거나 추적되지 않는 경로마다 [{ path, status: 상태 글자[], index: 인덱스 항목[], state: 디스크 상태 }]
+// (경로 순). index가 없으면 이미 스테이징된 파일의 인덱스 내용만 바꾼 경우를 놓친다.
+// 이름 바꾸기는 --no-renames로 원래 경로의 삭제와 새 경로의 추가로 나눈다
 export function worktreeFingerprint(repoRoot, excluded, pin) {
   const git = args => runGit(repoRoot, args, pin)
   const skip = new Set(excluded)
   const head = git(['rev-parse', '--verify', 'HEAD']).toString('utf8').trim()
-  const gitlinks = gitlinkEntries(git)
-  const status = parseStatusZ(git(['status', NO_SUBMODULES, '--porcelain=v1', '-uall', '-z']).toString('utf8'))
-    .filter(entry => !skip.has(entry.path))
-    .map(entry => entry.line)
-  const pathspec = ['--', '.', ...excluded.map(p => `:(exclude,literal)${p}`)]
-  const diffHash = sha256(git(['diff', NO_SUBMODULES, '--no-ext-diff', '--no-textconv', 'HEAD', '--binary', ...pathspec]))
-  const untracked = git(['ls-files', '--others', '--exclude-standard', '-z']).toString('utf8')
-    .split('\0')
-    .filter(p => p !== '' && !skip.has(p))
-    .sort()
-    .map(p => ({ path: p, sha256: hashOrNull(join(repoRoot, p)) }))
-  return { head, gitlinks, status, diffHash, untracked }
+  const index = indexEntries(git)
+  const status = git(['status', NO_SUBMODULES, '--no-renames', '--porcelain=v1', '-uall', '-z']).toString('utf8')
+  const indexByPath = groupByPath(index.map(({ path, entry }) => [path, entry]))
+  const files = [...parseStatusZ(status)]
+    .filter(([path]) => !skip.has(path))
+    .map(([path, codes]) => ({
+      path, status: [...codes].sort(), index: indexByPath.get(path) ?? [], state: diskState(join(repoRoot, path)),
+    }))
+    .sort((a, b) => (a.path < b.path ? -1 : 1))
+  return { head, gitlinks: gitlinkEntries(index), files }
+}
+
+// 두 지문의 files에서 상태 글자·인덱스 항목·디스크 상태가 다른 경로. 반환: 경로[] (정렬)
+export function changedFiles(before, after) {
+  const byPath = files => new Map(files.map(f => [f.path, JSON.stringify([f.status, f.index, f.state])]))
+  return changedKeys(byPath(before), byPath(after))
 }
