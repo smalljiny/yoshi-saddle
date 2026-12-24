@@ -263,16 +263,23 @@ register_exposed() {
   fi
 }
 
-# on_exit — 6단계 전에 실패로 끝나면 그때까지 넣은 항목을 등록한다: 사본에는 settings.local.json·.secrets 가
+# on_exit — 6단계 전에 실패나 신호로 끝나면 그때까지 넣은 항목을 등록한다: 사본에는 settings.local.json·.secrets 가
 # 있어 git status 에 드러난 채로 두면 커밋될 수 있다. 종료 코드는 바꾸지 않는다.
-REGISTER_TRIED=""
+# 복사하는 동안은 umask 를 비우므로, 새로 만드는 제외 목록에 쓰이지 않게 되돌린다.
+OLD_UMASK="$(umask)"
 on_exit() {
   local rc=$?
   trap - EXIT
-  if [ "$rc" -ne 0 ] && [ -z "$REGISTER_TRIED" ]; then (register_exposed) >&2 || true; fi
+  trap '' HUP INT TERM
+  umask "$OLD_UMASK"
+  if [ "$rc" -ne 0 ]; then (register_exposed) >&2 || true; fi
   exit "$rc"
 }
 trap on_exit EXIT
+# bash 3.2 는 신호로 끝날 때 EXIT trap 에 직전 명령의 종료 코드를 준다. 신호마다 종료 코드를 정한다.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # links_to_main <item> — worktree 의 항목이 main 의 같은 항목을 가리키는 링크이면 참. 링크 문자열의
 # 표기는 따지지 않는다. main 의 항목이 끊어진 링크이면 -ef 로 비교할 수 없어 링크 문자열로 확인한다.
@@ -391,7 +398,6 @@ if [ -n "$TO_COPY$TO_CONVERT" ]; then make_tmp; fi
 for item in $TO_LINK; do ln -s "$MAIN/$item" "$WT/$item"; done
 if [ -n "$TMP_DIR" ]; then
   # cp 는 umask 를 뺀 권한으로 만든다. 사본의 권한이 원본과 같도록 복사하는 동안만 비운다(임시 폴더는 700).
-  OLD_UMASK="$(umask)"
   umask 0
   for item in $TO_COPY $TO_CONVERT; do stage_copy "$item"; done
   umask "$OLD_UMASK"
@@ -497,7 +503,8 @@ fi
 #         공용 exclude 는 브랜치 독립·전 worktree 적용이라 커밋된 .gitignore 상태와
 #         무관하게 worktree status 를 clean 하게 유지한다. symlink 는 slash-less 패턴만
 #         매칭되므로 slash 없이 등록한다. 이번 실행에서 넣었는지는 보지 않는다. ---
-REGISTER_TRIED="1"
+# 여기서부터는 on_exit 가 할 일이 없다. 신호 처리도 되돌려 7단계의 설치 중에 신호를 받으면 바로 끝난다.
+trap - EXIT HUP INT TERM
 register_exposed
 
 # --- 7. 생성물 복원: node_modules 재생성 (package.json 있을 때만) ---

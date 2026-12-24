@@ -73,6 +73,9 @@
 #   (X16·X19) 이름을 바꾼 직후 강제 종료    → 권한이 이미 완성돼 있고, 처음부터 있던 폴더의 권한은 그대로
 #   (X17·X18) main 의 폴더가 555           → 사본은 755, main 불변, git worktree remove 로 지워짐
 #   (X20) main 의 .claude 가 끊어진 링크    → 링크를 넣고 [2] WARN, status clean
+#   (X21) .secrets 를 일부만 복사하고 실패   → 불완전한 사본 없음, 재실행이 다시 복사
+#   (X22) .secrets 이름 변경 전 강제 종료    → 임시 사본이 status 에 드러나지 않음, 재실행이 완료
+#   (X23) main 의 .secrets 가 읽기 전용·링크 → 사본은 700, 링크는 링크로 복사
 # 제외 목록 등록(6단계, X 와 같은 픽스처. "등록"은 main 의 .git/info/exclude 에 이름 한 줄):
 #   (Y1·Y2) 추적하는 .harness·.secrets 를 지우고 재실행 → 다시 복사, 등록하지 않음
 #   (Y3)  등록 전에 끊긴 상태에서 재실행    → 후보 9개 등록, status clean
@@ -85,6 +88,9 @@
 #   (Y12) .gitignore 의 !/.mcp.json          → 등록하되 status 에 남음
 #   (Y13) git 확인 실패, 제외 목록을 만들 수 없음 → 종료 코드 1
 #   (Y14) main 의 .claude 가 끊어진 링크      → 넣은 링크도 등록
+#   (Y15) 5단계에서 멈춤                    → 넣은 항목은 등록, 종료 코드 유지
+#   (Y16) TERM·HUP·INT 로 끝남              → 넣은 항목은 등록, 신호의 종료 코드 유지
+#   (Y17) info/ 없이 .claude 복사 실패      → 새 제외 목록의 권한은 umask 를 따름
 # 하네스 원본 저장소 형태(src/·scripts/ 커밋, 루트 하네스는 self-sync, config.git.baseBranch=integ,
 # main current_topic=other). 이 저장소 밖(배포 대상)에서 실행하면 SKIP 한다:
 #   (A)  최초 프로비저닝                 → 네 항목 실파일·base 의 src/ 내용, main 불변, 공용 exclude 불변,
@@ -1064,10 +1070,10 @@ recorded_tmp() {
   case "$name" in .provision-tmp.*) ;; *) return 1 ;; esac
   [ -d "$1/$name" ] && printf '%s/%s' "$1" "$name"
 }
-# run_killed <mv 대상 이름|cp> <before|after> — 그 이름으로 바꾸는 mv 의 앞이나 뒤, 또는 .claude 를
-# 복사하는 cp 에서 provision.sh 를 강제 종료한다. 결과는 $OUT/killed 에 둔다.
+# run_killed <mv 대상 이름|cp> [before|after] [signal] — 그 이름으로 바꾸는 mv 의 앞이나 뒤, 또는 .claude 를
+# 복사하는 cp 에서 provision.sh 를 signal(기본 9)로 끝낸다. 결과는 $OUT/killed 에 둔다.
 run_killed() {
-  local bin="$OUT/bin"
+  local bin="$OUT/bin" signal="${3:-9}"
   rm -rf "${OUT:?}/bin" "${OUT:?}/kill-count"
   mkdir -p "$bin"
   if [ "$1" = cp ]; then
@@ -1076,7 +1082,7 @@ run_killed() {
 case "\$*" in *"$FIX/.claude/"*) ;; *) exec /bin/cp "\$@" ;; esac
 /bin/cp "\$@"
 echo x >> "$OUT/kill-count"
-kill -9 \$PPID
+kill -$signal \$PPID
 EOF_KILL
     chmod +x "$bin/cp"
   else
@@ -1086,7 +1092,7 @@ for last in "\$@"; do :; done
 case "\$last" in */$1) ;; *) exec /bin/mv "\$@" ;; esac
 [ "$2" = before ] || /bin/mv "\$@"
 echo x >> "$OUT/kill-count"
-kill -9 \$PPID
+kill -$signal \$PPID
 EOF_KILL
     chmod +x "$bin/mv"
   fi
@@ -1578,6 +1584,29 @@ check "Y15 stopped at step 5" stderr_has "$OUT" "[5] symlink found: docs/_local"
 check "Y15 fixture: .claude and .secrets are in the worktree" test -d "$WT/.claude" -a -d "$WT/.secrets"
 check "Y15 nine candidates registered once" registered_once $NINE
 check "Y15 injected items not in git status" not_shown "$WT" $NINE
+
+# --- (Y16) .secrets 를 넣은 직후 신호로 끝남 → 넣은 항목은 등록하고 신호의 종료 코드로 끝남 ---
+for spec in TERM:143 HUP:129 INT:130; do
+  sig="${spec%%:*}"
+  make_inject_fixture "y16-$sig"
+  run_killed .secrets after "$sig"
+  check "Y16 $sig: exit code ${spec#*:}" rc_is "$OUT/killed" "${spec#*:}"
+  check "Y16 $sig: stopped before step 5" no_line "$OUT/killed" "[5]"
+  check "Y16 $sig: nine candidates registered once" registered_once $NINE
+  check "Y16 $sig: worktree status clean" status_is "$WT" ""
+  run_prov "$OUT/rerun" "$TOPIC" "$FIX"
+  check "Y16 $sig: rerun exit code 0" rc_is "$OUT/rerun" 0
+  check "Y16 $sig: rerun no temporary folder or record" no_temp "$WT"
+done
+
+# --- (Y17) info/ 가 없고 .claude 복사가 실패 → 제외 목록의 권한은 umask 를 따름 ---
+make_inject_fixture y17
+rm -rf "${FIX:?}/.git/info"
+printf 'x\n' > "$FIX/.claude/unreadable"; chmod 000 "$FIX/.claude/unreadable"
+(umask 022; run_prov "$OUT" "$TOPIC" "$FIX" 2>/dev/null)
+chmod 600 "$FIX/.claude/unreadable"
+check "Y17 exit code 1" rc_is "$OUT" 1
+check "Y17 info/ is 755 and exclude is 644" test "$(mode_of "$FIX/.git/info") $(mode_of "$(exclude_of)")" = "755 644"
 
 # ===================== 하네스 원본 저장소 형태 =====================
 REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
