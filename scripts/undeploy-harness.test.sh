@@ -9,6 +9,8 @@
 #   (7) dry-run                       (8) 하네스 파일의 상위 폴더인 링크
 #   (9) CDPATH 와 상대 경로         (10) 루트 헬퍼의 상태
 #   (11) 백업 폴더: 미리 놓인 링크, 만들 수 없는 경우, 빈 폴더 정리
+#   (12) 링크인 파일의 백업          (13) 링크인 .gitignore
+#   (14) 해제 뒤 git 이 백업을 무시  (15) 백업 폴더의 무시 파일: 이미 있는 항목, 실패, 옵션, 도움말
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -601,5 +603,198 @@ t11() {
   check '(11) success -> file mode is kept' test "$(mode_of "$(backup_of u11-perm)/.claude/rules/a.md")" = 640
 }
 
-fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11
+# ---------- (12) 링크인 파일의 백업 ----------
+# link_in_backup <name> <rel> <링크 값> — 알린 백업 폴더의 항목이 같은 경로를 가리키는 링크다
+link_in_backup() { [ "$(readlink "$(backup_of "$1")/$2")" = "$3" ] || show "$1"; }
+# not_in_backup <name> <표식> — 백업의 일반 파일 어디에도 표식이 없다. 목록이 비거나 읽지 못하면 실패다
+not_in_backup() {
+  local list="$WORK/$1.backup-files" file rc
+  find "$T/.harness-backups" -type f > "$list" || return 1
+  [ -s "$list" ] || { echo '    no regular file in the backup'; return 1; }
+  while IFS= read -r file; do
+    grep -qF -- "$2" "$file"; rc=$?
+    [ "$rc" -eq 1 ] || { echo "    grep exit $rc: $file"; return 1; }
+  done < "$list"
+}
+t12() {
+  local case name rel link marker before
+  for case in file file-skip relative manifest folder dangling zero; do
+    plain "p12-$case"; name="u12-$case"; rel=.claude/rules/a.md; marker=OUTSIDE-SECRET-12
+    echo "$marker" > "$OUT/secret"
+    case "$case" in
+      file|file-skip) link="$OUT/secret" ;;
+      relative) link="../../../$(basename "$OUT")/secret" ;;
+      # plain 의 파일에는 자기 경로가 들어 있으므로 매니페스트에만 있는 JSON 키를 표식으로 쓴다
+      manifest) rel=.harness/.deploy-manifest.json; link="$OUT/manifest.json"; marker='"files"'; mv "$T/$rel" "$link" ;;
+      folder) mkdir "$OUT/dir"; echo "$marker" > "$OUT/dir/inner"; link="$OUT/dir" ;;
+      dangling) link="$WORK/nowhere12" ;; zero) link=/dev/zero ;;
+    esac
+    ln -sf "$link" "$T/$rel"; before="$(fx_tree "$OUT")"
+    case "$case" in
+      file) undeploy "$name" --apply "$T" ;;
+      # 고치기 전 코드가 디스크를 채우지 않게 한다. 제한은 이 서브셸과 그 자식에만 적용된다.
+      zero) (ulimit -f 2048 || exit 1; undeploy "$name" --apply --skip-gitignore "$T") ;;
+      *) undeploy "$name" --apply --skip-gitignore "$T" ;;
+    esac
+    check "(12) $case -> exit 0" ok "$name"
+    check "(12) $case -> the backup is the same link" link_in_backup "$name" "$rel" "$link"
+    check "(12) $case -> link removed from the target" gone "$T/$rel"
+    check "(12) $case -> outside folder unchanged" test "$before" = "$(fx_tree "$OUT")"
+    check "(12) $case -> no outside content in the backup" not_in_backup "$name" "$marker"
+  done
+}
+
+# ---------- (13) 링크인 .gitignore ----------
+# harness_block — 배포가 .gitignore 끝에 덧붙이는 블록
+harness_block() {
+  printf '%s\n' '' '# BEGIN harness local ignores' .harness-backups/ .claude/sessions/ .claude/checkpoints.log \
+    .claude/settings.local.json .harness/.deploy-manifest.json docs/_local/ '# END harness local ignores'
+}
+t13() {
+  local case name link before
+  # 블록이 있는 파일을 가리키는 링크는 백업하지도 바꾸지도 않고 안내한다
+  for case in dry-run apply no-backup; do
+    plain "p13-$case"; name="u13-$case"; link="$OUT/ignore"
+    { echo OUTSIDE-SECRET-13; harness_block; } > "$link"; ln -s "$link" "$T/.gitignore"; before="$(state8)"
+    case "$case" in
+      dry-run) undeploy "$name" "$T"
+        check '(13) dry-run -> nothing changed' test "$before" = "$(state8)"
+        check '(13) dry-run -> does not say the block would be removed' silent "$name" 'would remove harness ignore block' ;;
+      apply) before="$(fx_tree "$OUT")"; undeploy "$name" --apply "$T"
+        check '(13) apply -> this backup exists without .gitignore' test -d "$(backup_of "$name")/.claude" -a -z "$(find "$T/.harness-backups"/*/ -name .gitignore)" ;;
+      no-backup) before="$(fx_tree "$OUT")"; undeploy "$name" --apply --no-backup "$T" ;;
+    esac
+    check "(13) $case -> exit 0" ok "$name"
+    check "(13) $case -> link kept" test "$(readlink "$T/.gitignore")" = "$link"
+    [ "$case" = dry-run ] || check "(13) $case -> outside folder unchanged" test "$before" = "$(fx_tree "$OUT")"
+    check "(13) $case -> says the link is kept" says "$name" 'kept (링크): .gitignore'
+    check "(13) $case -> says to remove the block by hand" says "$name" '직접 지우세요'
+  done
+  # 그 밖의 상태는 안내 없이 지나간다
+  for case in no-block dangling folder zero absent; do
+    plain "p13-$case"; name="u13-$case"
+    echo mine > "$OUT/ignore"; mkdir "$OUT/dir"
+    case "$case" in no-block) link="$OUT/ignore" ;; dangling) link="$WORK/nowhere13" ;; folder) link="$OUT/dir" ;; zero) link=/dev/zero ;; absent) link='' ;; esac
+    [ -z "$link" ] || ln -s "$link" "$T/.gitignore"; before="$(fx_tree "$OUT")"
+    # 장치를 읽는 회귀가 시험을 멈추지 않게 CPU 시간을 제한한다
+    (ulimit -t 10 || exit 1; undeploy "$name" --apply "$T")
+    check "(13) $case -> exit 0" ok "$name"
+    [ "$case" = no-block ] || check "(13) $case -> .gitignore is not read" silent "$name" 'harness block not found'
+    check "(13) $case -> no link message" silent "$name" 'kept (링크): .gitignore'
+    check "(13) $case -> link kept" test "$(readlink "$T/.gitignore")" = "$link"
+    [ -n "$link" ] || check "(13) $case -> no .gitignore is made" gone "$T/.gitignore"
+    [ -n "$link" ] || check "(13) $case -> backups are ignored" says "$name" 'git이 무시하므로'
+    check "(13) $case -> outside folder unchanged" test "$before" = "$(fx_tree "$OUT")"
+  done
+  check '(13) no-block -> says there is no block' says u13-no-block 'harness block not found'
+}
+
+# ---------- (14) 해제 뒤 git 이 백업을 무시한다 ----------
+# git_t <args...> — 사용자의 git 설정과 상속된 GIT_* 변수를 쓰지 않고 대상 T 에서 git 을 실행한다
+git_t() (
+  unset $(git rev-parse --local-env-vars) GIT_TEMPLATE_DIR
+  export HOME="$WORK/githome" XDG_CONFIG_HOME="$WORK/githome/.config" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  git -C "$T" "$@"
+)
+# with_block <name> [files...] — 하네스 블록이 있는 .gitignore 와 .harness-backups 가 있는 대상. IGN 은 무시 파일의 경로다
+with_block() { plain "$@"; { echo user-line; harness_block; } > "$T/.gitignore"; mkdir "$T/.harness-backups"; IGN="$T/.harness-backups/.gitignore"; }
+star_file() { [ -f "$IGN" ] && [ ! -L "$IGN" ] && printf '*\n' | cmp -s - "$IGN"; }
+# backups_ignored <name> — git 상태에 mine.txt 는 있고 백업은 없다. mine.txt 가 있어야 git 이 실제로 동작한 것이다
+backups_ignored() {
+  local out="$WORK/$1.status"
+  { git_t status --short -uall > "$out" 2>&1 && grep -qF mine.txt "$out" && ! grep -qF .harness-backups/ "$out"; } || { sed 's/^/    /' "$out"; return 1; }
+}
+t14() {
+  local case name before
+  for case in block old-backup negated link marked; do
+    with_block "p14-$case"; name="u14-$case"; git_t init -q --template= || fail "(14) $case: git init"
+    echo mine > "$T/mine.txt"; echo user-line > "$WORK/$name.user"
+    case "$case" in
+      block) rmdir "$T/.harness-backups" ;;
+      negated) printf 'user-line\n!*\n' > "$WORK/$name.user"; { cat "$WORK/$name.user"; harness_block; } > "$T/.gitignore" ;;
+      link) mv "$T/.gitignore" "$OUT/ignore"; ln -s "$OUT/ignore" "$T/.gitignore" ;;
+      old-backup|marked) mkdir "$T/.harness-backups/harness-deploy-1.old"; echo old > "$T/.harness-backups/harness-deploy-1.old/a.md" ;;
+    esac
+    [ "$case" != marked ] || echo '*' > "$IGN"
+    before="$(fx_tree "$OUT")"; undeploy "$name" --apply "$T"
+    check "(14) $case -> exit 0" ok "$name"
+    check "(14) $case -> the ignore file is one * line" star_file
+    check "(14) $case -> git status does not list the backups" backups_ignored "$name"
+    if [ "$case" = link ]; then
+      check '(14) link -> .gitignore link and outside folder unchanged' test "$(readlink "$T/.gitignore")$before" = "$OUT/ignore$(fx_tree "$OUT")"
+    else
+      check "(14) $case -> .gitignore has only the user lines" cmp "$WORK/$name.user" "$T/.gitignore"
+    fi
+  done
+}
+
+# ---------- (15) 백업 폴더의 무시 파일 ----------
+# item15 — 무시 파일 자리의 항목(이번 백업 폴더 안의 .gitignore 는 뺀다)과 바깥 폴더
+item15() { fx_tree "$T/.harness-backups" | grep -F ' ./.gitignore'; fx_tree "$OUT"; }
+# ends_with_guide <name> — 마지막 두 줄이 완료 줄과 백업 폴더 안내다
+ends_with_guide() {
+  { tail -n 2 "$WORK/$1.out" | head -n 1 | grep -qF '[undeploy-harness] 완료: ' &&
+    tail -n 1 "$WORK/$1.out" | grep -qF "[undeploy-harness] 백업 폴더: $T/.harness-backups (git이 무시하므로"; } || show "$1"
+}
+# result15 <label> <name> <guide|warn|none> — 종료 코드 0이고, 안내와 경고 가운데 정한 것만 있다
+result15() {
+  check "(15) $1 -> exit 0" ok "$2"
+  if [ "$3" = guide ]; then check "(15) $1 -> ends with the summary and the guide" ends_with_guide "$2"; else check "(15) $1 -> no guide" silent "$2" 'git이 무시하므로'; fi
+  if [ "$3" = warn ]; then check "(15) $1 -> warning" says "$2" '커밋하기 전에 확인하세요'; else check "(15) $1 -> no warning" silent "$2" '커밋하기 전에 확인하세요'; fi
+}
+t15() {
+  local case name before mode count
+  for case in none star other link dangling folder; do
+    with_block "p15-$case"; name="u15-$case"
+    case "$case" in
+      star) echo '*' > "$IGN" ;;
+      other) echo mine > "$IGN" ;;
+      link) echo '*' > "$OUT/star"; ln -s "$OUT/star" "$IGN" ;;
+      dangling) ln -s "$OUT/nowhere" "$IGN" ;;
+      folder) mkdir "$IGN"; echo mine > "$IGN/inner" ;;
+    esac
+    before="$(item15)"; undeploy "$name" --apply "$T"
+    case "$case" in
+      none|star) result15 "$case" "$name" guide; check "(15) $case -> the ignore file is one * line" star_file
+        check "(15) $case -> one backup: line" test "$(grep -c '^\[undeploy-harness\] backup: ' "$WORK/$name.out")" = 1 ;;
+      *) result15 "$case" "$name" warn; check "(15) $case -> the item and the outside folder unchanged" test "$before" = "$(item15)" ;;
+    esac
+  done
+  # mktemp: 이번 백업 폴더를 만든 직후에 상위 폴더의 쓰기 권한을 없앤다. node: 블록 지우기만 실패한다
+  mkdir "$WORK/bin15" "$WORK/nodebin15"
+  printf '#!/bin/bash\nout="$(/usr/bin/mktemp "$@")" || exit 1\ncase "$out" in */.harness-backups/harness-undeploy-*) chmod 500 "$(dirname "$out")" ;; esac\nprintf "%%s\\n" "$out"\n' > "$WORK/bin15/mktemp"
+  printf '#!/bin/bash\n[ "${2:-}" != strip-gitignore-block ] || exit 1\nexec "%s" "$@"\n' "$(command -v node)" > "$WORK/nodebin15/node"
+  chmod +x "$WORK/bin15/mktemp" "$WORK/nodebin15/node"
+  with_block p15-readonly; PATH="$WORK/bin15:$PATH" undeploy u15-readonly --apply "$T"; chmod 700 "$T/.harness-backups"
+  result15 'cannot be made' u15-readonly warn
+  check '(15) cannot be made -> no ignore file' gone "$IGN"
+  check '(15) cannot be made -> harness block removed' test "$(cat "$T/.gitignore")" = user-line
+  check '(15) cannot be made -> files are backed up' test -f "$(backup_of u15-readonly)/.claude/rules/a.md"
+  with_block p15-order; before="$(cat "$T/.gitignore")"; PATH="$WORK/nodebin15:$PATH" undeploy u15-order --apply "$T"
+  check '(15) removing the block fails -> failure' failed u15-order
+  check '(15) removing the block fails -> the ignore file and the block are there' eval 'star_file && [ "$before" = "$(cat "$T/.gitignore")" ]'
+  with_block p15-early; before="$(cat "$T/.gitignore")"; set -- $(node "$HELPER" read-files "$T/.harness/.deploy-manifest.json")
+  chmod 000 "$T/$2"; undeploy u15-early --apply "$T"; chmod 644 "$T/$2"
+  check '(15) file backup fails -> failure' failed u15-early
+  check '(15) file backup fails -> the first backup is kept' test -f "$(backup_of u15-early)/$1"
+  check '(15) file backup fails -> no ignore file, .gitignore unchanged' test ! -e "$IGN" -a "$before" = "$(cat "$T/.gitignore")"
+  for case in --no-backup --skip-gitignore; do
+    for mode in '' --apply; do
+      with_block "p15$case$mode"; name="u15$case$mode"; undeploy "$name" $mode "$case" "$T"
+      result15 "$case ${mode:-dry-run}" "$name" none
+      check "(15) $case ${mode:-dry-run} -> no ignore file, not mentioned" eval 'gone "$IGN" && silent "u15$case$mode" .harness-backups/.gitignore'
+    done
+  done
+  for case in none star; do
+    with_block "p15-dry-$case"; name="u15-dry-$case"; count=1; [ "$case" = none ] || { echo '*' > "$IGN"; count=0; }
+    before="$(state8)"; undeploy "$name" "$T"; result15 "dry-run, $case" "$name" none
+    check "(15) dry-run, $case -> would create line: $count" test "$(grep -cF 'would create: .harness-backups/.gitignore' "$WORK/$name.out")" = "$count"
+    check "(15) dry-run, $case -> nothing changed" test "$before" = "$(state8)"
+  done
+  undeploy u15-help --help; check '(15) --help -> exit 0' ok u15-help
+  check '(15) --help -> in the --skip-gitignore text' test -n "$(sed -n '/^  --skip-gitignore/,/^  -h/p' "$WORK/u15-help.out" | grep -F .harness-backups/.gitignore)"
+  check '(15) --help -> in the .harness-backups/ text' test -n "$(sed -n '/^보호 대상/,$p' "$WORK/u15-help.out" | grep -F .harness-backups/.gitignore)"
+}
+
+fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15
 fx_finish

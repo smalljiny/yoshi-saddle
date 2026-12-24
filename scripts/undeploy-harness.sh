@@ -15,6 +15,7 @@ Options:
                 dry-run도 중단된다.
   --skip-gitignore
                 .gitignore의 harness ignore 블록을 제거하지 않는다.
+                .harness-backups/.gitignore도 만들지 않는다.
   -h, --help    도움말 표시.
 
 기본 동작은 dry-run이다. --apply 없이 실행하면 어떤 파일이 제거될지만 출력하고
@@ -32,7 +33,8 @@ Options:
 보호 대상 (제거하지 않음):
   사용자가 추가한 파일
   매니페스트에 없는 파일 (설치 시 skip된 CLAUDE.md/AGENTS.md 등)
-  .harness-backups/ (사용자가 직접 삭제)
+  .harness-backups/ (사용자가 직접 삭제. 백업하는 실행은 .harness-backups/.gitignore를
+                    만들어 git이 백업을 무시하게 한다)
 EOF
 }
 
@@ -87,12 +89,9 @@ backup_file() {
   local dest_parent
   dest_parent="$BACKUP_DIR/$(dirname "$rel")"
   mkdir -p "$dest_parent"
-  if [ -e "$source" ]; then
-    cp -p "$source" "$dest_parent/"
-  else
-    # 끊어진 링크는 링크 자체를 남긴다.
-    cp -pP "$source" "$dest_parent/"
-  fi
+  # 링크를 따라가면 대상 밖 파일의 내용이 백업에 들어오고, 폴더나 장치를 가리키면 복사가 실패하거나
+  # 끝나지 않는다. 그래서 언제나 링크 자체를 복사한다. 일반 파일에는 -P 가 영향을 주지 않는다.
+  cp -pP "$source" "$dest_parent/"
 }
 
 LOCK_TIMEOUT=300
@@ -203,6 +202,24 @@ remove_empty_backup() {
   return 0
 }
 
+# 하네스 블록을 지운 뒤에도 git 이 백업을 무시하게 한다. 블록을 지우기 전에 불러 그 사이에 끊겨도 무시된다.
+# 매니페스트가 이미 지워져 다시 실행할 수 없으므로 실패해도 경고만 한다. noclobber 는 미리 놓인 링크를
+# 따라 쓰지 않는다. 쓰다 실패했거나 다른 항목이 끼어든 경우도 찾도록 만든 뒤의 상태로 판정한다.
+ensure_backup_ignored() {
+  local path="$BACKUP_ROOT/.gitignore"
+  [ "$BACKUP_ENABLED" -eq 1 ] || return 0
+  if [ "$DRY_RUN" -eq 1 ]; then
+    exists "$path" || info "would create: .harness-backups/.gitignore (git이 백업을 무시하게 합니다)"
+    return 0
+  fi
+  exists "$path" || (set -o noclobber; printf '*\n' > "$path") 2>/dev/null || true
+  if [ -f "$path" ] && [ ! -L "$path" ] && printf '*\n' | cmp -s - "$path"; then
+    BACKUP_IGNORED=1
+  else
+    info "warning: .harness-backups/.gitignore 를 만들지 못했거나 다른 항목이 이미 있습니다. 백업이 git에서 무시되지 않을 수 있으니 커밋하기 전에 확인하세요: $path"
+  fi
+}
+
 # 끝날 때(실패 포함) 임시 파일과 빈 백업 폴더를 정리한다. 정리가 실패해도 원래 종료 코드를 지킨다.
 on_exit() {
   local code=$?
@@ -300,6 +317,7 @@ MANIFEST_PATH="$TARGET_DIR/.harness/.deploy-manifest.json"
 BACKUP_ROOT="$TARGET_DIR/.harness-backups"
 BACKUP_DIR=""
 BACKUP_ROOT_CREATED=0
+BACKUP_IGNORED=0
 refuse_unsafe_paths
 require_manifest
 
@@ -432,10 +450,14 @@ done
 
 # 5. .gitignore harness 블록 제거
 if [ "$UPDATE_GITIGNORE" -eq 1 ]; then
+  ensure_backup_ignored
   gitignore_path="$TARGET_DIR/.gitignore"
   if [ -f "$gitignore_path" ]; then
     if grep -Fq "# BEGIN harness local ignores" "$gitignore_path"; then
-      if [ "$DRY_RUN" -eq 1 ]; then
+      if [ -L "$gitignore_path" ]; then
+        # 블록을 지우려면 대상 밖 파일을 고치거나 그 내용을 대상 안에 써야 하므로 링크와 블록을 남긴다.
+        info "kept (링크): .gitignore. 하네스 블록이 남아 있습니다. 링크가 가리키는 파일에서 블록을 직접 지우세요: $gitignore_path"
+      elif [ "$DRY_RUN" -eq 1 ]; then
         info "would remove harness ignore block from .gitignore"
       else
         backup_file ".gitignore"
@@ -456,4 +478,6 @@ if [ "$DRY_RUN" -eq 1 ]; then
   info "실제 삭제: scripts/undeploy-harness.sh --apply $TARGET_INPUT"
 else
   info "완료: 제거 $removed_count 개, 이미 없음 $absent_count 개"
+  [ "$BACKUP_IGNORED" -eq 0 ] ||
+    info "백업 폴더: $BACKUP_ROOT (git이 무시하므로 git status에 나타나지 않습니다. 필요 없으면 지우세요.)"
 fi
