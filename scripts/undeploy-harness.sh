@@ -87,12 +87,9 @@ backup_file() {
   local dest_parent
   dest_parent="$BACKUP_DIR/$(dirname "$rel")"
   mkdir -p "$dest_parent"
-  if [ -e "$source" ]; then
-    cp -p "$source" "$dest_parent/"
-  else
-    # 끊어진 링크는 링크 자체를 남긴다.
-    cp -pP "$source" "$dest_parent/"
-  fi
+  # 링크를 따라가면 대상 밖 파일의 내용이 백업에 들어오고, 폴더나 장치를 가리키면 복사가 실패하거나
+  # 끝나지 않는다. 그래서 언제나 링크 자체를 복사한다. 일반 파일에는 -P 가 영향을 주지 않는다.
+  cp -pP "$source" "$dest_parent/"
 }
 
 LOCK_TIMEOUT=300

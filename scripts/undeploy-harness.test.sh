@@ -9,6 +9,7 @@
 #   (7) dry-run                       (8) 하네스 파일의 상위 폴더인 링크
 #   (9) CDPATH 와 상대 경로         (10) 루트 헬퍼의 상태
 #   (11) 백업 폴더: 미리 놓인 링크, 만들 수 없는 경우, 빈 폴더 정리
+#   (12) 링크인 파일의 백업
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -601,5 +602,47 @@ t11() {
   check '(11) success -> file mode is kept' test "$(mode_of "$(backup_of u11-perm)/.claude/rules/a.md")" = 640
 }
 
-fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11
+# ---------- (12) 링크인 파일의 백업 ----------
+# link_in_backup <name> <rel> <링크 값> — 알린 백업 폴더의 항목이 같은 경로를 가리키는 링크다
+link_in_backup() { [ "$(readlink "$(backup_of "$1")/$2")" = "$3" ] || show "$1"; }
+# not_in_backup <name> <표식> — 백업의 일반 파일 어디에도 표식이 없다. 목록이 비거나 읽지 못하면 실패다
+not_in_backup() {
+  local list="$WORK/$1.backup-files" file rc
+  find "$T/.harness-backups" -type f > "$list" || return 1
+  [ -s "$list" ] || { echo '    no regular file in the backup'; return 1; }
+  while IFS= read -r file; do
+    grep -qF -- "$2" "$file"; rc=$?
+    [ "$rc" -eq 1 ] || { echo "    grep exit $rc: $file"; return 1; }
+  done < "$list"
+}
+t12() {
+  local case name rel link marker before
+  for case in file file-skip relative manifest folder dangling zero; do
+    plain "p12-$case"; name="u12-$case"; rel=.claude/rules/a.md; marker=OUTSIDE-SECRET-12
+    echo "$marker" > "$OUT/secret"
+    case "$case" in
+      file|file-skip) link="$OUT/secret" ;;
+      relative) link="../../../$(basename "$OUT")/secret" ;;
+      # plain 의 파일에는 자기 경로가 들어 있으므로 매니페스트에만 있는 JSON 키를 표식으로 쓴다
+      manifest) rel=.harness/.deploy-manifest.json; link="$OUT/manifest.json"; marker='"files"'; mv "$T/$rel" "$link" ;;
+      folder) mkdir "$OUT/dir"; echo "$marker" > "$OUT/dir/inner"; link="$OUT/dir" ;;
+      dangling) link="$WORK/nowhere12" ;;
+      zero) link=/dev/zero ;;
+    esac
+    ln -sf "$link" "$T/$rel"; before="$(fx_tree "$OUT")"
+    case "$case" in
+      file) undeploy "$name" --apply "$T" ;;
+      # 고치기 전 코드가 디스크를 채우지 않게 한다. 제한은 이 서브셸과 그 자식에만 적용된다.
+      zero) (ulimit -f 2048 || exit 1; undeploy "$name" --apply --skip-gitignore "$T") ;;
+      *) undeploy "$name" --apply --skip-gitignore "$T" ;;
+    esac
+    check "(12) $case -> exit 0" ok "$name"
+    check "(12) $case -> the backup is the same link" link_in_backup "$name" "$rel" "$link"
+    check "(12) $case -> link removed from the target" gone "$T/$rel"
+    check "(12) $case -> outside folder unchanged" test "$before" = "$(fx_tree "$OUT")"
+    check "(12) $case -> no outside content in the backup" not_in_backup "$name" "$marker"
+  done
+}
+
+fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12
 fx_finish
