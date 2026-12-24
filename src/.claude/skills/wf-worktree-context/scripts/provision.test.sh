@@ -73,6 +73,18 @@
 #   (X16·X19) 이름을 바꾼 직후 강제 종료    → 권한이 이미 완성돼 있고, 처음부터 있던 폴더의 권한은 그대로
 #   (X17·X18) main 의 폴더가 555           → 사본은 755, main 불변, git worktree remove 로 지워짐
 #   (X20) main 의 .claude 가 끊어진 링크    → 링크를 넣고 [2] WARN, status clean
+# 제외 목록 등록(6단계, X 와 같은 픽스처. "등록"은 main 의 .git/info/exclude 에 이름 한 줄):
+#   (Y1·Y2) 추적하는 .harness·.secrets 를 지우고 재실행 → 다시 복사, 등록하지 않음
+#   (Y3)  등록 전에 끊긴 상태에서 재실행    → 후보 9개 등록, status clean
+#   (Y4)  Y3 + main 의 미추적 CLAUDE.md 삭제 → 등록하지 않고 status 에 남음
+#   (Y5)  Y3 + 추적 파일 수정               → 후보 등록, status 는 그 수정만
+#   (Y6)  추적·무시 항목, 내용이 모두 무시되는 폴더, 후보가 아닌 파일 → 등록하지 않음
+#   (Y7)  .claude/settings.json 만 추적      → .claude 를 등록하지 않아 새 파일이 드러남
+#   (Y8)  제외 목록 끝에 개행 없음           → 기존 패턴 유지, 새 항목은 별도 줄, 재실행해도 같음
+#   (Y9)  .git/info 없음                     → 등록할 것이 있을 때만 만듦
+#   (Y12) .gitignore 의 !/.mcp.json          → 등록하되 status 에 남음
+#   (Y13) git 확인 실패, 제외 목록을 만들 수 없음 → 종료 코드 1
+#   (Y14) main 의 .claude 가 끊어진 링크      → 넣은 링크도 등록
 # 하네스 원본 저장소 형태(src/·scripts/ 커밋, 루트 하네스는 self-sync, config.git.baseBranch=integ,
 # main current_topic=other). 이 저장소 밖(배포 대상)에서 실행하면 SKIP 한다:
 #   (A)  최초 프로비저닝                 → 네 항목 실파일·base 의 src/ 내용, main 불변, 공용 exclude 불변,
@@ -89,6 +101,8 @@
 #   (K)  커밋된 루트 CLAUDE.md ≠ src/CLAUDE.md → worktree CLAUDE.md 는 HEAD 내용
 #   (M)  루트 CLAUDE.md 미추적(/CLAUDE.md 무시) → worktree CLAUDE.md 는 src/CLAUDE.md 실파일
 #   (N)  A 뒤 표식 삭제 + CLAUDE.md 스테이징 변경 → HEAD 내용으로 복원, 표식 재생성
+#   (Y10) .gitignore 가 다섯 항목을 무시     → 제외 목록 불변, status clean
+#   (Y11) .gitignore 에 다섯 항목 패턴 없음  → 다섯 항목은 등록하지 않고 .mcp.json 만 등록(재실행 포함)
 # FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -1309,6 +1323,201 @@ check "X20 rerun exit code 0" rc_is "$OUT/again" 0
 check "X20 rerun link kept" link_to "$WT/.claude" "$FIX/.claude"
 check "X20 rerun one WARN on stderr only" warned_once "$OUT/again" .claude
 
+# ===================== 제외 목록 등록(6단계): 배포 대상 형태 =====================
+NINE="$COPY_FOUR $LINK_THREE .harness .secrets"
+exclude_of() { printf '%s/.git/info/exclude' "$FIX"; }
+# registered_once <item...> — 제외 목록에 각 항목과 전체가 같은 줄이 정확히 하나씩 있다.
+registered_once() { local item; for item in "$@"; do [ "$(grep -cxF -- "$item" "$(exclude_of)" 2>/dev/null)" = 1 ] || return 1; done; }
+not_registered() { local item; for item in "$@"; do ! grep -qxF -- "$item" "$(exclude_of)" || return 1; done; }
+# unregister <item...> — 등록 전에 끊긴 실행과 같은 상태를 만든다. 항목과 전체가 같은 줄만 지운다.
+unregister() {
+  local item
+  for item in "$@"; do
+    grep -vxF -- "$item" "$(exclude_of)" > "$WORK/exclude.next" || true
+    cat "$WORK/exclude.next" > "$(exclude_of)"
+  done
+}
+# commit_ignore <line...> — .gitignore 에 줄을 더해 커밋하고 integ 를 옮긴다.
+commit_ignore() {
+  printf '%s\n' "$@" >> "$FIX/.gitignore"
+  git -C "$FIX" add .gitignore
+  git_q -C "$FIX" commit -q -m ignore
+  git -C "$FIX" branch -f integ HEAD
+}
+
+# --- (Y1) 추적하는 .harness / (Y2) 추적하는 .secrets 를 지우고 재실행 → 다시 복사하되 등록하지 않음 ---
+for spec in 1:.harness 2:.secrets; do
+  item="${spec#*:}"; name="Y${spec%%:*}"
+  make_inject_fixture "y${spec%%:*}" "$item"
+  run_prov "$OUT/first" "$TOPIC" "$FIX"
+  rm -rf "${WT:?}/$item"
+  run_prov "$OUT" "$TOPIC" "$FIX"
+  check "$name exit code 0" rc_is "$OUT" 0
+  check "$name $item copied from main again" same_dir "$FIX/$item" "$WT/$item"
+  check "$name worktree status clean" status_is "$WT" ""
+  check "$name $item not registered" not_registered "$item"
+done
+
+# --- (Y3) 등록 전에 끊긴 상태에서 재실행 → 후보가 모두 등록됨 ---
+make_inject_fixture y3
+run_prov "$OUT/first" "$TOPIC" "$FIX"
+unregister $NINE
+check "Y3 fixture: candidates show up as untracked" test -n "$(git -C "$WT" status --porcelain)"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "Y3 exit code 0" rc_is "$OUT" 0
+check "Y3 nine candidates registered once" registered_once $NINE
+check "Y3 worktree status clean" status_is "$WT" ""
+check "Y3 stdout has the ensured line" line_has "$OUT/stdout" "[6] shared exclude ensured:" $NINE
+
+# --- (Y4) 위와 같되 main 의 미추적 CLAUDE.md 가 없어짐 → 등록하지 않음 ---
+make_inject_fixture y4
+run_prov "$OUT/first" "$TOPIC" "$FIX"
+unregister $NINE
+rm "${FIX:?}/CLAUDE.md"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "Y4 exit code 0" rc_is "$OUT" 0
+check "Y4 CLAUDE.md not registered" not_registered CLAUDE.md
+check "Y4 status shows only CLAUDE.md" status_is "$WT" "?? CLAUDE.md"
+
+# --- (Y5) 위와 같되 추적 파일 하나를 수정해 둠 → 그 수정만 남음 ---
+make_inject_fixture y5
+run_prov "$OUT/first" "$TOPIC" "$FIX"
+unregister $NINE
+printf 'local edit\n' >> "$WT/README.md"
+cp "$WT/README.md" "$WORK/y5/readme.before"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "Y5 exit code 0" rc_is "$OUT" 0
+check "Y5 nine candidates registered once" registered_once $NINE
+check "Y5 status shows only the edit" status_is "$WT" " M README.md"
+check "Y5 edited file unchanged" cmp -s "$WORK/y5/readme.before" "$WT/README.md"
+
+# --- (Y6) 추적 항목·이미 무시하는 항목·후보가 아닌 파일 → 등록하지 않음 ---
+make_inject_fixture y6 CLAUDE.md
+commit_ignore .serena
+add_worktree
+printf 'other\n' > "$WT/other.txt"
+cp "$WT/other.txt" "$WORK/y6/other.before"
+for run in first rerun; do
+  run_prov "$OUT/$run" "$TOPIC" "$FIX"
+  check "Y6 $run exit code 0" rc_is "$OUT/$run" 0
+  check "Y6 $run three names not registered" not_registered CLAUDE.md .serena other.txt
+  check "Y6 $run status shows only other.txt" status_is "$WT" "?? other.txt"
+  check "Y6 $run other.txt unchanged" cmp -s "$WORK/y6/other.before" "$WT/other.txt"
+done
+
+# 안의 파일을 모두 무시하는 폴더도 등록하지 않는다. 등록하면 다시 포함한 파일이 가려진다.
+make_inject_fixture y6b
+commit_ignore '.claude/*' '!.claude/shared.json'
+for run in first rerun; do
+  run_prov "$OUT/$run" "$TOPIC" "$FIX"
+  check "Y6 ignored contents $run: exit code 0" rc_is "$OUT/$run" 0
+  check "Y6 ignored contents $run: .claude not registered" not_registered .claude
+  check "Y6 ignored contents $run: status clean" status_is "$WT" ""
+done
+printf '{}\n' > "$WT/.claude/shared.json"
+check "Y6 ignored contents: re-included file shows up" test -n "$(git -C "$WT" status --porcelain -- .claude)"
+
+# --- (Y7) .claude/settings.json 만 추적 → .claude 를 등록하지 않아 새 파일이 드러남 ---
+make_inject_fixture y7 .claude/settings.json
+add_worktree
+printf 'new\n' > "$WT/.claude/new.txt"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "Y7 exit code 0" rc_is "$OUT" 0
+check "Y7 .claude not registered" not_registered .claude
+check "Y7 status shows the new file" status_is "$WT" "?? .claude/new.txt"
+
+# --- (Y8) 제외 목록의 마지막 줄이 개행 없이 끝남 ---
+make_inject_fixture y8
+printf '*.local' > "$(exclude_of)"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "Y8 exit code 0" rc_is "$OUT" 0
+check "Y8 existing pattern and new items on their own lines" registered_once '*.local' $NINE
+cp "$(exclude_of)" "$WORK/y8/exclude.before"
+run_prov "$OUT/again" "$TOPIC" "$FIX"
+check "Y8 rerun leaves the file unchanged" cmp -s "$WORK/y8/exclude.before" "$(exclude_of)"
+
+# --- (Y9) 제외 목록 파일과 info/ 가 없음 → 등록할 것이 있을 때만 만듦 ---
+make_inject_fixture y9
+run_prov "$OUT/first" "$TOPIC" "$FIX"
+rm -rf "${FIX:?}/.git/info"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "Y9 exit code 0" rc_is "$OUT" 0
+check "Y9 nine candidates registered once" registered_once $NINE
+check "Y9 worktree status clean" status_is "$WT" ""
+make_inject_fixture y9b
+commit_ignore $NINE
+run_prov "$OUT/first" "$TOPIC" "$FIX"
+rm -rf "${FIX:?}/.git/info"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "Y9 nothing to register: exit code 0" rc_is "$OUT" 0
+check "Y9 nothing to register: file not created" absent "$FIX/.git/info"
+check "Y9 nothing to register: stdout says so" stdout_has "$OUT" "[6] no injected items to exclude"
+
+# main 의 .git 이 파일이면 git 이 읽는 디렉토리의 제외 목록에 등록한다.
+make_inject_fixture y9c
+git_q -C "$FIX" init -q --separate-git-dir "$WORK/y9c/gitdir"
+check "Y9 fixture: main .git is a file" real_file "$FIX/.git"
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "Y9 .git file: exit code 0" rc_is "$OUT" 0
+check "Y9 .git file: worktree status clean" status_is "$WT" ""
+y9c_registered() { local item; for item in $NINE; do [ "$(grep -cxF -- "$item" "$WORK/y9c/gitdir/info/exclude")" = 1 ] || return 1; done; }
+check "Y9 .git file: nine candidates registered once" y9c_registered
+
+# --- (Y12) .gitignore 가 후보를 다시 포함함 → 등록하지만 status 에는 남음 ---
+make_inject_fixture y12
+commit_ignore '!/.mcp.json'
+run_prov "$OUT/first" "$TOPIC" "$FIX"
+unregister .mcp.json
+for run in rerun again; do
+  run_prov "$OUT/$run" "$TOPIC" "$FIX"
+  check "Y12 $run exit code 0" rc_is "$OUT/$run" 0
+  check "Y12 $run .mcp.json registered once" registered_once .mcp.json
+  check "Y12 $run status still shows .mcp.json" status_is "$WT" "?? .mcp.json"
+done
+
+# --- (Y13) 확인 명령이 실패하거나 제외 목록을 만들 수 없음 → 종료 코드 1 ---
+# failed_at_step6 <out> — 5단계까지 끝난 뒤 7단계에 이르지 않고 종료 코드 1 로 끝났다.
+failed_at_step6() { rc_is "$1" 1 && stdout_has "$1" "[5] state copy scoped" && no_line "$1" "[7]"; }
+make_inject_fixture y13
+run_prov "$OUT/first" "$TOPIC" "$FIX"
+unregister $NINE
+mkdir "$OUT/bin"
+# git_failing_on <pattern> — 인자가 패턴에 맞는 git 호출만 종료 코드 9 로 실패시킨다.
+git_failing_on() {
+  printf '#!/bin/bash\ncase "$*" in %s) exit 9 ;; esac\nexec "%s" "$@"\n' "$1" "$(command -v git)" > "$OUT/bin/git"
+  chmod +x "$OUT/bin/git"
+}
+git_failing_on '*"ls-files -- .harness"'
+PATH="$OUT/bin:$PATH" run_prov "$OUT/tracked" "$TOPIC" "$FIX"
+check "Y13 tracked check fails: exit code 1" failed_at_step6 "$OUT/tracked"
+git_failing_on '*--others*'
+PATH="$OUT/bin:$PATH" run_prov "$OUT/others" "$TOPIC" "$FIX"
+check "Y13 untracked check fails: exit code 1" failed_at_step6 "$OUT/others"
+git_failing_on '*--git-common-dir*'
+PATH="$OUT/bin:$PATH" run_prov "$OUT/common" "$TOPIC" "$FIX"
+check "Y13 git common dir lookup fails: exit code 1" failed_at_step6 "$OUT/common"
+check "Y13 git common dir lookup fails: main untouched" absent "$FIX/info"
+chmod 200 "$FIX/.git/info/exclude"
+run_prov "$OUT/unreadable" "$TOPIC" "$FIX"
+chmod 644 "$FIX/.git/info/exclude"
+check "Y13 exclude file cannot be read: exit code 1" failed_at_step6 "$OUT/unreadable"
+rm -rf "${FIX:?}/.git/info"; : > "$FIX/.git/info"
+run_prov "$OUT/info" "$TOPIC" "$FIX"
+check "Y13 info/ cannot be created: exit code 1" failed_at_step6 "$OUT/info"
+rm "${FIX:?}/.git/info"; mkdir -p "$FIX/.git/info/exclude"
+run_prov "$OUT/exclude" "$TOPIC" "$FIX"
+check "Y13 exclude file cannot be created: exit code 1" failed_at_step6 "$OUT/exclude"
+
+# --- (Y14) main 의 .claude 가 끊어진 링크 → 그 링크도 등록 ---
+make_inject_fixture y14
+rm -rf "${FIX:?}/.claude"; ln -s "$WORK/y14/nowhere" "$FIX/.claude"
+run_prov "$OUT/first" "$TOPIC" "$FIX"
+unregister .claude
+run_prov "$OUT" "$TOPIC" "$FIX"
+check "Y14 exit code 0" rc_is "$OUT" 0
+check "Y14 .claude registered once" registered_once .claude
+check "Y14 worktree status clean" status_is "$WT" ""
+
 # ===================== 하네스 원본 저장소 형태 =====================
 REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
 if [ -z "$REPO_ROOT" ] || [ ! -f "$REPO_ROOT/scripts/deploy-harness.sh" ] || [ ! -d "$REPO_ROOT/src/.claude" ]; then
@@ -1579,6 +1788,40 @@ new_source_fixture w4
 FAKE_UV_ABORT=1 run_prov "$WORK/w4/out" "$TOPIC" "$FIX"
 check "W4 exit code 0" rc_is "$WORK/w4/out" 0
 check "W4 partial .venv hidden from git status" aborted_install_hidden "$WT"
+
+# --- (Y10) 다섯 항목을 .gitignore 가 무시함 → 제외 목록 불변 ---
+FIVE=".claude .agents .harness AGENTS.md CLAUDE.md"
+new_source_fixture y10
+git -C "$FIX" rm -q --cached CLAUDE.md
+commit_ignore /CLAUDE.md
+cp "$(exclude_of)" "$WORK/y10/exclude.before"
+run_prov "$WORK/y10/out" "$TOPIC" "$FIX"
+check "Y10 exit code 0" rc_is "$WORK/y10/out" 0
+check "Y10 exclude file unchanged" same_file "$WORK/y10/exclude.before" "$(exclude_of)"
+check "Y10 worktree status clean" wt_clean "$WT"
+
+# --- (Y11) 무시 패턴이 없음 → 다섯 항목은 등록하지 않고 나머지 후보만 등록 ---
+new_source_fixture y11
+git -C "$FIX" rm -q --cached CLAUDE.md
+grep -vxE '/\.claude/|/\.agents/|/\.harness/|AGENTS\.md' "$FIX/.gitignore" > "$WORK/y11/gitignore"
+cat "$WORK/y11/gitignore" > "$FIX/.gitignore"
+commit_ignore '# y11'
+printf '{}\n' > "$FIX/.mcp.json"
+five_untracked() {
+  local item status
+  status="$(git -C "$WT" status --porcelain)"
+  for item in .claude/ .agents/ .harness/ AGENTS.md CLAUDE.md; do printf '%s\n' "$status" | grep -qxF -- "?? $item" || return 1; done
+}
+mcp_hidden() { registered_once .mcp.json && ! git -C "$WT" status --porcelain | grep -qF .mcp.json; }
+run_prov "$WORK/y11/out" "$TOPIC" "$FIX"
+check "Y11 exit code 0" rc_is "$WORK/y11/out" 0
+check "Y11 five items not registered" not_registered $FIVE
+check "Y11 five items stay untracked" five_untracked
+check "Y11 .mcp.json registered" mcp_hidden
+unregister .mcp.json
+run_prov "$WORK/y11/out2" "$TOPIC" "$FIX"
+check "Y11 .mcp.json re-registered on rerun" mcp_hidden
+check "Y11 five items still not registered on rerun" not_registered $FIVE
 
 fi
 fi

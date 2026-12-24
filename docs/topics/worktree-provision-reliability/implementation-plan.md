@@ -79,17 +79,17 @@ PROVISION="$OLD/provision.sh" bash src/.claude/skills/wf-worktree-context/script
 
 ## Story List
 
-### [ ] Story 1: 2단계가 하네스 배포물 네 항목을 복사하게 한다
+### [x] Story 1: 2단계가 하네스 배포물 네 항목을 복사하게 한다
 - **Type**: infra
 - **Goal**: 배포 프로젝트의 worktree가 `.claude`·`.agents`·`AGENTS.md`·`CLAUDE.md`를 실제 파일로 갖고, 옛 링크와 끊긴 실행도 재실행으로 복구되게 한다.
 - **Tasks**:
-  - [ ] T1.1 — 주입 시험용 픽스처와 도우미를 추가한다
+  - [x] T1.1 — 주입 시험용 픽스처와 도우미를 추가한다
     - `provision.test.sh`의 배포 대상 형태 구간에 둔다. `make_deployed_fixture`를 바탕으로 하되 `.gitignore`는 `docs/_local/`만 무시하게 커밋해 후보가 `git status`에 드러나게 한다. `integ` 브랜치를 만든다.
     - 파일 권한 비교용으로 `.claude/settings.local.json`은 `640`, `.agents` 안의 파일 하나는 `600`으로 둔다.
     - main에 미추적으로 둘 것: `.claude`(`settings.json`, `settings.local.json`, 하위 폴더의 파일, `sessions/`, `checkpoints.log`, `worktrees/`), `.agents`, `AGENTS.md`, `CLAUDE.md`, `.codex`, `.mcp.json`, `.serena`, `.secrets`.
     - 특정 항목을 추적하게 하는 케이스는 worktree를 만들기 전에 커밋하고 `integ`를 옮긴다.
     - 머리말의 케이스 목록에 X1~X20를 더한다.
-  - [ ] T1.2 — X1~X20 시험을 추가하고 C의 링크 확인을 바꾼다
+  - [x] T1.2 — X1~X20 시험을 추가하고 C의 링크 확인을 바꾼다
     - X8은 `.claude`를 복사하는 `cp`에서 `provision.sh`를 강제 종료해 만든다(V5의 래퍼 방식). X11은 `.claude`로 이름을 바꾸는 `mv`에서 강제 종료해 만든다. 두 케이스 모두 중간 상태를 먼저 확인한다.
     - X4에는 링크 문자열을 달리한 두 변형을 더한다: worktree에서 본 상대 경로로 적은 `.claude` 링크, 원본 경로의 다른 표기(`$MAIN/./.agents`)로 적은 `.agents` 링크.
     - X9의 기록 값: `../outside`, `.provision-tmp.x/../../outside`, 바깥 폴더를 가리키는 링크 `.provision-tmp.link`, worktree 안의 다른 이름 `docs`. 각 대상 안에 파일을 두어 남았는지 확인한다.
@@ -99,53 +99,54 @@ PROVISION="$OLD/provision.sh" bash src/.claude/skills/wf-worktree-context/script
     - X19는 X18의 원본(`.agents`가 `555`)에, worktree에 처음부터 권한 `700`인 실제 폴더 `.claude`를 둔 픽스처다. `mv` 래퍼가 `.agents`로 끝나는 대상의 이름 변경을 실제로 수행한 직후 `provision.sh`를 강제 종료한다.
     - X18은 원본 `.agents`의 권한을 `555`로 두고 최초 준비를 한다. 시험이 끝나면 정리 전에 원본과 worktree의 `.agents`에 쓰기 권한을 되돌린다.
     - X13의 `mktemp` 래퍼는 인자에 `.provision-tmp.`가 있을 때만 실패하고 나머지는 `/usr/bin/mktemp`를 실행한다. 스크립트 앞부분도 `mktemp`를 쓰기 때문이다.
-  - [ ] T1.3 — 구현 전 스크립트에서 RED 케이스가 실패하는지 확인한다
-  - [ ] T1.4 — 이전 실행의 임시 폴더 정리와 새 임시 폴더 생성을 구현한다
+  - [x] T1.3 — 구현 전 스크립트에서 RED 케이스가 실패하는지 확인한다
+  - [x] T1.4 — 이전 실행의 임시 폴더 정리와 새 임시 폴더 생성을 구현한다
     - 기록 파일은 `$(git -C "$WT" rev-parse --absolute-git-dir)/provision-tmp-path`다. 스펙 3.1의 순서 1~3을 그대로 따른다.
     - 2단계는 먼저 일곱 항목의 처리 행을 판정만 하고 아무것도 바꾸지 않는다. 복사하거나 바꿀 항목이 있으면 임시 폴더를 만들고 기록한 다음에 링크 주입과 복사를 시작한다. 임시 폴더를 만들지 못하면 링크 항목도 넣지 않고 끝낸다.
     - 순서 1에서 기록된 임시 폴더를 지우기 전에, 이름 검사를 통과한 그 폴더 안의 실제 폴더에만 소유자 쓰기 권한을 준다(`find <임시 폴더> -type d -exec chmod u+w {} +`, 링크는 따라가지 않는다). 복사된 읽기 전용 하위 폴더가 삭제를 막지 않게 한다. 기록되지 않은 경로와 원본, 최종 사본의 권한은 바꾸지 않는다.
     - `set -e`는 조건문 안에서 부른 함수에 적용되지 않는다. `mktemp`와 git 호출의 실패는 명시적으로 종료 코드 1로 끝낸다.
-  - [ ] T1.5 — 복사 항목의 상태 표를 구현한다
+  - [x] T1.5 — 복사 항목의 상태 표를 구현한다
     - 스펙 3.1의 표를 위에서 아래 순서로 판정한다. 추적 검사는 `git ls-files -- <항목>`의 출력을 변수에 받아 실패와 빈 출력을 구분한다.
     - "원본을 가리키는 링크"는 worktree의 항목이 링크이고 `[ "$WT/<항목>" -ef "$MAIN/<항목>" ]`이 참인 것이다(스펙 3.1). 링크 문자열의 표기는 따지지 않는다. 끊어진 링크는 `-ef`가 거짓이라 해당하지 않는다.
     - 사본을 모두 임시 폴더에 만든 뒤, 항목마다 링크이면 지우고 최종 이름으로 바꾼다.
     - `copy_except`를 2단계 앞으로 옮기고 제외할 이름을 여러 개 받게 한다. `.claude`의 최상위에서 `sessions`, `checkpoints.log`, `worktrees`를 뺀다. 3단계의 호출과 결과는 그대로 둔다.
     - 폴더 항목(`.claude`, `.agents`)의 사본은 최상위와 모든 하위 폴더의 권한이 원본 모드에 소유자 쓰기 권한을 더한 값이다. 임시 폴더 안에서 최상위에 `copy_mode`를 적용한 뒤 사본 안의 실제 폴더 전부에 `chmod u+w`를 주고(`find <사본> -type d -exec chmod u+w {} +`, 링크는 따라가지 않는다) 옮기며, 옮긴 뒤에는 권한을 바꾸지 않는다. 그래서 어디서 끊겨도 최종 이름의 폴더는 권한이 완성된 상태다.
     - 원본에 소유자 쓰기 권한이 있으면 사본의 권한은 원본과 같다. 없으면(예: `555`) 그 폴더의 사본에 소유자 쓰기 권한이 더해진다(`755`). macOS는 쓰기 권한이 없는 폴더를 다른 부모로 옮기지 못하고, teardown의 `git worktree remove`는 권한을 고치지 않고 지우므로 파일이 든 읽기 전용 폴더가 있으면 worktree를 제거하지 못한다. 파일의 권한은 복사가 보존한 그대로 둔다. Story 3이 이 차이를 참조 문서의 제약에 적는다.
-  - [ ] T1.6 — 링크 항목에 추적 검사를 더한다
+  - [x] T1.6 — 링크 항목에 추적 검사를 더한다
     - `.codex`, `.mcp.json`, `.serena`가 대상이다. 원본의 항목이 링크인 복사 항목도 worktree에 없을 때 같은 `link` 함수를 쓴다.
     - 복사 항목 네 개는 원본의 항목이 대상이 없는 끊어진 링크여도 "원본의 항목이 링크" 행으로 처리한다. 원본 존재 판정을 `-e` 또는 `-L`로 하고, worktree에 `$MAIN/<항목>` 링크를 넣고 `[2] WARN`을 낸다. `link` 함수의 `-e` 검사가 이 경우를 건너뛰지 않게 한다. 링크 항목 세 개(`.codex`, `.mcp.json`, `.serena`)의 원본 판정은 지금과 같은 `-e`로 둔다.
     - X20은 원본의 `.claude`를 없는 경로를 가리키는 링크로 둔 픽스처에서 최초 준비와 재실행을 한다.
-  - [ ] T1.7 — 2단계 출력을 나누고 머리말 주석을 고친다
+  - [x] T1.7 — 2단계 출력을 나누고 머리말 주석을 고친다
     - `[2] copied:`와 `[2] symlinks injected:`는 항상 내고, 넣은 것이 없으면 지금처럼 `(none …)`을 붙인다. `[2] converted:`는 바꾼 항목이 있을 때만 낸다.
     - `[2] WARN`은 항목마다 한 줄이며 `[7] WARN`처럼 stderr로 낸다.
     - 복사한 항목과 바꾼 항목도 `INJECTED`에 넣어 기존 6단계가 등록하게 한다.
 - **Completion Criteria**:
-  - [ ] T1.4 전 코드에서 X1, X3, X4, X6, X7, X8, X9, X11, X13, X14, X15, X16, X17, X18, X19, X20에 각각 `FAIL`이 하나 이상 있다
-  - [ ] X1: 종료 코드 0, 네 항목이 링크가 아니고 뺀 세 이름을 제외한 내용이 원본과 같다. `.codex`·`.mcp.json`·`.serena`는 원본으로 가는 링크이고 `git status --porcelain` 출력이 비어 있다. `.claude`와 `.agents` 폴더의 권한 모드가 원본과 같고, 픽스처에서 권한을 `640`으로 둔 `.claude/settings.local.json`과 `600`으로 둔 `.agents` 안의 파일 하나가 사본에서도 같은 권한이다(`stat`으로 비교). stdout에 네 항목이 든 `[2] copied:` 줄과 세 항목이 든 `[2] symlinks injected:` 줄이 있다
-  - [ ] X2: 원본에 `AGENTS.md`가 없고 추적하지도 않으면 worktree에 파일도 링크도 없다
-  - [ ] X3: worktree의 `.claude`에 `sessions/`, `checkpoints.log`, `worktrees/`가 없고 `settings.local.json`이 원본과 같은 내용으로 있다
-  - [ ] X4: 네 항목이 `$MAIN/<항목>` 링크인 worktree에서 재실행하면 종료 코드 0, 네 항목이 실제 파일·폴더로 바뀌고 `[2] converted:` 줄에 네 항목이 있다. 원본 네 항목의 `tree_of` 결과나 해시는 실행 전과 같다. 상대 경로 링크와 다른 표기의 링크로 둔 변형에서도 두 항목이 실제 폴더로 바뀌고 `[2] converted:` 줄에 있다
-  - [ ] X5: 다른 곳을 가리키는 링크와 끊어진 링크는 `readlink` 값이 그대로다. 추적하는 `CLAUDE.md`는 원본 작업 트리의 내용이 달라도 worktree HEAD의 내용 그대로다
-  - [ ] X6: 추적하는 `CLAUDE.md`를 지우고 재실행하면 파일이 생기지 않고 `git status --porcelain`이 정확히 ` D CLAUDE.md`다
-  - [ ] X7: 추적하는 `.mcp.json`을 지우고 재실행하면 파일도 링크도 생기지 않고 `git status --porcelain`이 정확히 ` D .mcp.json`이다
-  - [ ] X8: 강제 종료 직후 기록 파일이 있고 그 이름의 임시 폴더가 있다. 재실행하면 종료 코드 0, 임시 폴더와 기록 파일이 없고 네 항목의 내용이 X1과 같은 기준으로 원본과 같다
-  - [ ] X9: 네 가지 기록 값 각각에서 재실행하면 종료 코드 0, 가리킨 폴더·링크와 그 안의 파일이 그대로이고 기록 파일만 없다
-  - [ ] X1 뒤 같은 worktree에서 재실행하면(`X1 rerun`) 종료 코드 0, stdout의 `[2] copied:` 줄과 `[2] symlinks injected:` 줄이 각각 한 줄씩 있고 둘 다 `(none`으로 시작하는 빈 결과 문구를 담으며, `[2] converted:`로 시작하는 줄이 stdout과 stderr 어디에도 없다
-  - [ ] X10: X1이 끝난 worktree에 `.provision-tmp.`로 시작하는 항목과 기록 파일이 없다
-  - [ ] X11: 강제 종료 직후 worktree에 `.claude`가 없다. 재실행하면 원본과 내용이 같은 실제 폴더가 생긴다
-  - [ ] X12: 파일이 든 `.provision-tmp.keep`이 재실행을 두 번 한 뒤에도 같은 내용으로 있다
-  - [ ] X13: 링크 상태의 네 항목과 `.provision-tmp.keep`이 있는 worktree에서 `mktemp`가 실패하면 종료 코드 1, 기록 파일이 없고 네 링크와 그 폴더가 그대로이며 worktree에 `.serena`가 파일로도 링크로도 없다
-  - [ ] X14: 원본의 `.claude`가 링크이면 최초 준비에서 worktree에 `$MAIN/.claude` 링크를 넣고 stderr에 `.claude`가 든 `[2] WARN` 줄이 정확히 하나 있고 stdout에는 `[2] WARN` 줄이 없다
-  - [ ] X15: X14의 worktree에서 재실행하면 링크가 그대로이고 그 실행의 stderr에 같은 `[2] WARN` 줄이 정확히 하나 있고 stdout에는 없다
-  - [ ] X16: 강제 종료 직후 worktree의 `.claude`는 실제 폴더이고 권한이 이미 `750`이며 기록 파일이 있다. 재실행하면 종료 코드 0, `.claude`의 권한이 `750`이고 임시 폴더와 기록 파일이 없다. 처음부터 있던 `.agents`의 권한은 두 실행 뒤에도 `700`이다
-  - [ ] X17: 재실행의 종료 코드가 0이고 임시 폴더와 기록 파일이 없다. worktree의 `.agents`는 내용이 원본과 같은 실제 폴더이고 그 안 `ro/`의 권한이 `755`다. 원본 `.agents`의 `tree_of` 결과와 원본 `ro/`의 권한 `555`는 실행 전과 같다. 이어서 worktree의 권한을 고치지 않은 채 teardown이 쓰는 제거 명령 `git -C <원본> worktree remove --force <worktree>`를 실행하면 종료 코드 0이고 worktree 폴더가 없다
-  - [ ] X18: 종료 코드 0, worktree의 `.agents`가 실제 폴더이고 권한이 `755`(원본 `555`에 소유자 쓰기)이며 내용이 원본과 같다. 원본 `.agents`의 권한은 `555` 그대로이고 임시 폴더와 기록 파일이 없다
-  - [ ] X19: 강제 종료 직후 worktree의 `.agents`는 실제 폴더이고 권한이 이미 `755`다. 재실행하면 종료 코드 0, `.agents`의 권한이 `755`이고 내용이 원본과 같으며 임시 폴더와 기록 파일이 없다. 처음부터 있던 `.claude`의 권한은 두 실행 뒤에도 `700`이고 내용이 그대로다
-  - [ ] 3단계의 `.harness` 복사 결과가 그대로다: 기존 `C .harness is a real directory`, `V1 .harness copied`, `V1 link copied as a link`, `V1 main .venv not copied`, `V1 main .venv unchanged`, `V2 .harness copy skipped`, `S3 old .harness copy unchanged` 확인이 모두 `PASS`다
-  - [ ] X20: 원본의 `.claude`가 끊어진 링크이면 최초 준비의 종료 코드가 0이고 worktree의 `.claude`가 `$MAIN/.claude`를 가리키는 링크이며, stderr에 `.claude`가 든 `[2] WARN` 줄이 정확히 하나 있고 `git status --porcelain`이 비어 있다. 재실행해도 링크의 `readlink` 값이 같고 그 실행의 stderr에 같은 줄이 정확히 하나 있다
-  - [ ] G2: `grep -nE -e '--add-dir|additionalDirectories' src/.claude/skills/wf-worktree-context/scripts/provision.sh src/.claude/skills/flow-worktree/SKILL.md`가 출력 없이 종료 코드 1로 끝난다
-  - [ ] 바뀐 C의 확인을 포함해 전체 시험이 통과한다. 다른 기존 케이스의 기대값은 바꾸지 않았다
+  - [x] T1.4 전 코드에서 X1, X3, X4, X6, X7, X8, X9, X11, X13, X14, X15, X16, X17, X18, X19, X20에 각각 `FAIL`이 하나 이상 있다
+  - [x] X1: 종료 코드 0, 네 항목이 링크가 아니고 뺀 세 이름을 제외한 내용이 원본과 같다. `.codex`·`.mcp.json`·`.serena`는 원본으로 가는 링크이고 `git status --porcelain` 출력이 비어 있다. `.claude`와 `.agents` 폴더의 권한 모드가 원본과 같고, 픽스처에서 권한을 `640`으로 둔 `.claude/settings.local.json`과 `600`으로 둔 `.agents` 안의 파일 하나가 사본에서도 같은 권한이다(`stat`으로 비교). stdout에 네 항목이 든 `[2] copied:` 줄과 세 항목이 든 `[2] symlinks injected:` 줄이 있다
+  - [x] X2: 원본에 `AGENTS.md`가 없고 추적하지도 않으면 worktree에 파일도 링크도 없다
+  - [x] X3: worktree의 `.claude`에 `sessions/`, `checkpoints.log`, `worktrees/`가 없고 `settings.local.json`이 원본과 같은 내용으로 있다
+  - [x] X4: 네 항목이 `$MAIN/<항목>` 링크인 worktree에서 재실행하면 종료 코드 0, 네 항목이 실제 파일·폴더로 바뀌고 `[2] converted:` 줄에 네 항목이 있다. 원본 네 항목의 `tree_of` 결과나 해시는 실행 전과 같다. 상대 경로 링크와 다른 표기의 링크로 둔 변형에서도 두 항목이 실제 폴더로 바뀌고 `[2] converted:` 줄에 있다
+  - [x] X5: 다른 곳을 가리키는 링크와 끊어진 링크는 `readlink` 값이 그대로다. 추적하는 `CLAUDE.md`는 원본 작업 트리의 내용이 달라도 worktree HEAD의 내용 그대로다
+  - [x] X6: 추적하는 `CLAUDE.md`를 지우고 재실행하면 파일이 생기지 않고 `git status --porcelain`이 정확히 ` D CLAUDE.md`다
+  - [x] X7: 추적하는 `.mcp.json`을 지우고 재실행하면 파일도 링크도 생기지 않고 `git status --porcelain`이 정확히 ` D .mcp.json`이다
+  - [x] X8: 강제 종료 직후 기록 파일이 있고 그 이름의 임시 폴더가 있다. 재실행하면 종료 코드 0, 임시 폴더와 기록 파일이 없고 네 항목의 내용이 X1과 같은 기준으로 원본과 같다
+  - [x] X9: 네 가지 기록 값 각각에서 재실행하면 종료 코드 0, 가리킨 폴더·링크와 그 안의 파일이 그대로이고 기록 파일만 없다
+  - [x] X1 뒤 같은 worktree에서 재실행하면(`X1 rerun`) 종료 코드 0, stdout의 `[2] copied:` 줄과 `[2] symlinks injected:` 줄이 각각 한 줄씩 있고 둘 다 `(none`으로 시작하는 빈 결과 문구를 담으며, `[2] converted:`로 시작하는 줄이 stdout과 stderr 어디에도 없다
+  - [x] X10: X1이 끝난 worktree에 `.provision-tmp.`로 시작하는 항목과 기록 파일이 없다
+  - [x] X11: 강제 종료 직후 worktree에 `.claude`가 없다. 재실행하면 원본과 내용이 같은 실제 폴더가 생긴다
+  - [x] X12: 파일이 든 `.provision-tmp.keep`이 재실행을 두 번 한 뒤에도 같은 내용으로 있다
+  - [x] X13: 링크 상태의 네 항목과 `.provision-tmp.keep`이 있는 worktree에서 `mktemp`가 실패하면 종료 코드 1, 기록 파일이 없고 네 링크와 그 폴더가 그대로이며 worktree에 `.serena`가 파일로도 링크로도 없다
+  - [x] X14: 원본의 `.claude`가 링크이면 최초 준비에서 worktree에 `$MAIN/.claude` 링크를 넣고 stderr에 `.claude`가 든 `[2] WARN` 줄이 정확히 하나 있고 stdout에는 `[2] WARN` 줄이 없다
+  - [x] X15: X14의 worktree에서 재실행하면 링크가 그대로이고 그 실행의 stderr에 같은 `[2] WARN` 줄이 정확히 하나 있고 stdout에는 없다
+  - [x] X16: 강제 종료 직후 worktree의 `.claude`는 실제 폴더이고 권한이 이미 `750`이며 기록 파일이 있다. 재실행하면 종료 코드 0, `.claude`의 권한이 `750`이고 임시 폴더와 기록 파일이 없다. 처음부터 있던 `.agents`의 권한은 두 실행 뒤에도 `700`이다
+  - [x] X17: 재실행의 종료 코드가 0이고 임시 폴더와 기록 파일이 없다. worktree의 `.agents`는 내용이 원본과 같은 실제 폴더이고 그 안 `ro/`의 권한이 `755`다. 원본 `.agents`의 `tree_of` 결과와 원본 `ro/`의 권한 `555`는 실행 전과 같다. 이어서 worktree의 권한을 고치지 않은 채 teardown이 쓰는 제거 명령 `git -C <원본> worktree remove --force <worktree>`를 실행하면 종료 코드 0이고 worktree 폴더가 없다
+  - [x] X18: 종료 코드 0, worktree의 `.agents`가 실제 폴더이고 권한이 `755`(원본 `555`에 소유자 쓰기)이며 내용이 원본과 같다. 원본 `.agents`의 권한은 `555` 그대로이고 임시 폴더와 기록 파일이 없다
+  - [x] X19: 강제 종료 직후 worktree의 `.agents`는 실제 폴더이고 권한이 이미 `755`다. 재실행하면 종료 코드 0, `.agents`의 권한이 `755`이고 내용이 원본과 같으며 임시 폴더와 기록 파일이 없다. 처음부터 있던 `.claude`의 권한은 두 실행 뒤에도 `700`이고 내용이 그대로다
+  - [x] 3단계의 `.harness` 복사 결과가 그대로다: 기존 `C .harness is a real directory`, `V1 .harness copied`, `V1 link copied as a link`, `V1 main .venv not copied`, `V1 main .venv unchanged`, `V2 .harness copy skipped`, `S3 old .harness copy unchanged` 확인이 모두 `PASS`다
+  - [x] X20: 원본의 `.claude`가 끊어진 링크이면 최초 준비의 종료 코드가 0이고 worktree의 `.claude`가 `$MAIN/.claude`를 가리키는 링크이며, stderr에 `.claude`가 든 `[2] WARN` 줄이 정확히 하나 있고 `git status --porcelain`이 비어 있다. 재실행해도 링크의 `readlink` 값이 같고 그 실행의 stderr에 같은 줄이 정확히 하나 있다
+  - [x] G2: `grep -nE -e '--add-dir|additionalDirectories' src/.claude/skills/wf-worktree-context/scripts/provision.sh src/.claude/skills/flow-worktree/SKILL.md`가 출력 없이 종료 코드 1로 끝난다
+  - [x] 바뀐 C의 확인을 포함해 전체 시험이 통과한다. 다른 기존 케이스의 기대값은 바꾸지 않았다
+- **Done**: 9c682f6b980b70aca7c8132c9b107bd5b3aa488f
 - **Commit**: `fix(skill): worktree에 하네스 배포물을 링크 대신 복사한다`
   ```
   .claude가 원본 저장소로 가는 링크이면 작업 폴더 밖의 읽기로 판정돼

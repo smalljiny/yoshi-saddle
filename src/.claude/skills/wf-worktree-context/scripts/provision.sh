@@ -10,8 +10,9 @@
 #   체크아웃한다. 따라서 tracked 컨텍스트(예: 커밋된 CLAUDE.md)는 이미 worktree 에
 #   존재하고, 2단계는 git 이 추적하는 항목을 넣지 않는다(작업 트리에서 지워져 있어도 같다).
 #   반대로 gitignored/absent 항목만 주입된다. 그래서 2단계의 주입 후보는 superset 으로 두고,
-#   실제 주입 여부는 각 프로젝트의 tracked 상태가 결정한다. exclude 보정도 실제 주입한
-#   항목(INJECTED)에서만 파생하므로, tracked 항목을 exclude 로 가리는 사고가 없다.
+#   실제 주입 여부는 각 프로젝트의 tracked 상태가 결정한다. exclude 보정(6단계)은 이번 실행에서
+#   넣었는지가 아니라 지금 미추적으로 드러나는 후보를 기준으로 하므로, tracked·무시 항목을
+#   등록하지 않고 끊긴 실행도 재실행으로 채운다.
 #
 # 2단계가 넣는 방식:
 #   복사 — .claude .agents AGENTS.md CLAUDE.md. 링크이면 Claude Code 가 작업 폴더 밖의 읽기로 보고
@@ -32,8 +33,8 @@
 # 새 worktree 를 만들기 전에 세 문서가 base 에 커밋돼 있고 main 작업 트리와 같은지 확인한다.
 # 복사하는 것은 dev-context.json 과 로컬 토픽 폴더(docs/_local/topics/<topic>/)뿐이다.
 #
-# 종료 코드: 0 성공 · 1 자기 동기화 전 링크 발견·자기 동기화 중단·2단계의 임시 폴더 생성이나 git 확인 실패·
-#            docs/_local 경로의 링크 발견 · 2 인자·base 오류 · 3 base 미설정·토픽 미등록·
+# 종료 코드: 0 성공 · 1 자기 동기화 전 링크 발견·자기 동기화 중단·2단계의 임시 폴더 생성 실패·
+#            docs/_local 경로의 링크 발견·2·6단계의 git 확인 실패·제외 목록 파일 생성 실패 · 2 인자·base 오류 · 3 base 미설정·토픽 미등록·
 #            토픽 문서가 base 에 커밋되지 않음·커밋 확인 실행 실패(topic-docs.js check 출력을 stderr 로)·
 #            worktree 상태 사본에 대상 토픽이 없음(사본은 바꾸지 않음)
 #
@@ -116,9 +117,6 @@ echo "[wf-worktree-context] MAIN=$MAIN"
 echo "[wf-worktree-context] WT=$WT"
 echo "[wf-worktree-context] base=$V branch=$BRANCH"
 
-# INJECTED: 2단계가 이번 실행에서 넣거나 바꾼 항목(공백 구분). exclude 보정의 원천.
-INJECTED=""
-
 # --- 1. worktree 생성 (없을 때만) ---
 if [ -d "$WT" ]; then
   echo "[1] worktree exists — skip create"
@@ -158,7 +156,9 @@ fi
 # 완료 표식은 worktree git 디렉토리(작업 트리 밖)에 두어 재실행을 멱등으로 만든다.
 # self-sync 는 하네스 Python 환경도 설치하므로, 이번 실행에서 불렀으면 7단계가 다시 설치하지 않는다.
 SELF_SYNCED=""
-if [ -f "$WT/scripts/deploy-harness.sh" ] && [ -d "$WT/src/.claude" ]; then
+SOURCE_REPO=""
+if [ -f "$WT/scripts/deploy-harness.sh" ] && [ -d "$WT/src/.claude" ]; then SOURCE_REPO="1"; fi
+if [ -n "$SOURCE_REPO" ]; then
   MARKER="$(git -C "$WT" rev-parse --absolute-git-dir)/provision-self-sync.done"
   LINKED=""
   for item in .claude .agents .harness AGENTS.md CLAUDE.md; do
@@ -325,7 +325,6 @@ if [ -n "$TMP_DIR" ]; then
   rmdir "$TMP_DIR"
   rm "$TMP_RECORD"
 fi
-INJECTED="$TO_COPY$TO_CONVERT$TO_LINK"
 echo "[2] copied:${TO_COPY:- (none — all tracked/present/absent)}"
 if [ -n "$TO_CONVERT" ]; then echo "[2] converted:$TO_CONVERT"; fi
 echo "[2] symlinks injected:${TO_LINK:- (none — all tracked/present/absent)}"
@@ -357,22 +356,18 @@ copy_harness() {
 }
 
 rm -rf "${WT:?}/.harness.provision-tmp"
-HARNESS_COPIED=""
 if [ -e "$WT/.harness" ] || [ -L "$WT/.harness" ]; then
   echo "[3] .harness exists — skip"
 else
   copy_harness
-  HARNESS_COPIED="1"
   echo "[3] .harness copied"
 fi
 
 # --- 4. env copy (격리, 값 변경 안전). .secrets 는 never-tracked → 있으면 copy ---
-SECRETS_COPIED=""
 if [ -e "$WT/.secrets" ]; then
   echo "[4] .secrets exists — skip"
 elif [ -e "$MAIN/.secrets" ]; then
   cp -R "$MAIN/.secrets" "$WT/.secrets"
-  SECRETS_COPIED="1"
   echo "[4] .secrets copied"
 else
   echo "[4] no .secrets — skip"
@@ -416,19 +411,63 @@ if [ -f "$WT/docs/_local/dev-context.json" ]; then
   echo "[5] state copy scoped to $TOPIC"
 fi
 
-# --- 6. git status 누출 처리: 공용 $MAIN/.git/info/exclude 에 실제 주입분만 등록.
+# --- 6. git status 누출 처리: 지금 미추적으로 드러나는 주입 후보를 공용 $MAIN/.git/info/exclude 에 등록.
 #         공용 exclude 는 브랜치 독립·전 worktree 적용이라 커밋된 .gitignore 상태와
 #         무관하게 worktree status 를 clean 하게 유지한다. symlink 는 slash-less 패턴만
-#         매칭되므로 slash 없이 등록한다. tracked 항목은 INJECTED 에 없어 자동 제외. ---
-EXCLUDE="$MAIN/.git/info/exclude"
-if [ -f "$EXCLUDE" ]; then
-  EXC="$INJECTED"
-  [ -n "$HARNESS_COPIED" ] && EXC="$EXC .harness"
-  [ -n "$SECRETS_COPIED" ] && EXC="$EXC .secrets"
-  for e in $EXC; do
-    grep -qxF "$e" "$EXCLUDE" || printf '%s\n' "$e" >> "$EXCLUDE"
+#         매칭되므로 slash 없이 등록한다. 이번 실행에서 넣었는지는 보지 않는다. ---
+# main 의 .git 이 파일(연결된 worktree 등)이어도 git 이 읽는 공용 디렉토리를 쓴다.
+GIT_COMMON="$(cd "$MAIN" && git rev-parse --git-common-dir)" || exit 1
+GIT_COMMON="$(cd "$MAIN" && CDPATH= cd "$GIT_COMMON" && pwd)" || exit 1
+EXCLUDE="$GIT_COMMON/info/exclude"
+
+# in_main <item> — main 에 있으면 참. 복사 항목은 끊어진 링크도 2단계가 넣으므로 있는 것으로 본다.
+in_main() {
+  case " $COPY_ITEMS " in
+    *" $1 "*) exists "$MAIN/$1" ;;
+    *) [ -e "$MAIN/$1" ] ;;
+  esac
+}
+
+# is_exposed <item> — git 이 추적하지도 무시하지도 않는 경로가 있으면 참. git 실패는 직접 끝낸다.
+# --no-empty-directory: 안의 파일이 모두 무시되는 폴더(.claude/* 패턴 등)는 git status 에 없으므로 뺀다.
+is_exposed() {
+  local out
+  out="$(git -C "$WT" ls-files --others --exclude-standard --directory --no-empty-directory -- "$1")" ||
+    { echo "git ls-files --others failed for $1 in $WT" >&2; exit 1; }
+  [ -n "$out" ]
+}
+
+# add_excludes <item>... — 없는 줄만 더한다. 파일이 없으면 만들고, 마지막 줄에 개행이 없으면 먼저 붙인다.
+add_excludes() {
+  local item
+  if ! mkdir -p "$(dirname "$EXCLUDE")" || ! touch "$EXCLUDE" || [ ! -f "$EXCLUDE" ] || [ ! -r "$EXCLUDE" ]; then
+    echo "[6] could not create or read $EXCLUDE" >&2
+    exit 1
+  fi
+  for item in "$@"; do
+    if grep -qxF -- "$item" "$EXCLUDE"; then continue; fi
+    if [ -s "$EXCLUDE" ] && [ -n "$(tail -c 1 "$EXCLUDE")" ]; then printf '\n' >> "$EXCLUDE"; fi
+    printf '%s\n' "$item" >> "$EXCLUDE"
   done
-  if [ -n "$EXC" ]; then echo "[6] shared exclude ensured:$EXC"; else echo "[6] no injected items to exclude"; fi
+}
+
+# 원본 저장소 형태에서는 1b 가 만드는 다섯 항목을 뺀다: 이름 패턴은 모든 깊이에 맞아 src/.claude 의
+# 새 파일까지 가린다. 이 항목들은 저장소의 .gitignore 가 맡는다.
+CANDIDATES="$COPY_ITEMS $LINK_ITEMS .harness .secrets"
+if [ -n "$SOURCE_REPO" ]; then CANDIDATES="$LINK_ITEMS .secrets"; fi
+EXC=""
+for item in $CANDIDATES; do
+  if ! in_main "$item"; then continue; fi
+  # 일부 파일만 추적하는 폴더도 뺀다: 등록하면 그 폴더의 새 파일이 git status 에서 사라진다.
+  if is_tracked "$item"; then continue; fi
+  if is_exposed "$item"; then EXC="$EXC $item"; fi
+done
+if [ -n "$EXC" ]; then
+  # shellcheck disable=SC2086  # 공백으로 나눈 고정 이름 목록
+  add_excludes $EXC
+  echo "[6] shared exclude ensured:$EXC"
+else
+  echo "[6] no injected items to exclude"
 fi
 
 # --- 7. 생성물 복원: node_modules 재생성 (package.json 있을 때만) ---
