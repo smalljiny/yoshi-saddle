@@ -278,13 +278,14 @@ S1 self-sync / S2 첫 외부 배포 / S3 보존 대상이 있는 재배포 / S4 
   - 짝이 맞는 블록 안에 사용자가 직접 넣은 규칙은 블록과 함께 바뀌거나 지워진다.
   - 배포가 `damaged` 나 판정 실패로 블록을 쓰지 않으면, 남은 규칙에 `.harness-backups/` 가 없을 때 git 이 배포의 백업을 무시하지 않는다.
   - 블록을 지우면 `.gitignore` 의 권한은 새 파일의 기본값이 된다.
+  - 최신 여부를 비교하는 macOS `awk` 는 줄을 NUL 바이트에서 자르고 헬퍼는 자르지 않는다. NUL 이 든 `.gitignore` 에서는 규칙 뒤의 NUL 이후를 무시해 최신으로 보거나, 최신 블록을 다시 쓸 수 있다. 블록 밖의 줄은 잃지 않는다.
 - **dry-run 의 폴더 예고가 실제와 다를 수 있는 경우**: 하위 폴더가 연달아 비어 상위 폴더까지 비는 경우, 배포가 지울 파일을 가리켜 실행 중에 끊어지는 링크가 삭제 목록에 있는 경우.
 - **배포 해제의 백업**:
   - 상대 경로 링크는 적힌 경로를 그대로 백업하므로, 백업 폴더 안에서는 다른 곳을 가리키거나 끊어질 수 있다. 원래 자리로 되돌리면 다시 맞는다.
   - `--no-backup` 이나 `--skip-gitignore` 로 해제하면 이전 백업이 git 에서 무시된다고 보장하지 않는다. 이미 git 이 추적하는 백업 파일도 무시 규칙의 대상이 아니다.
   - 백업을 확인하고 지우거나 되돌리는 일은 사용자가 직접 한다.
 - **external 대상 경로 형식**: Windows Git Bash 에서 대상 경로는 `/c/...` 형식으로 넘긴다 (`make_absolute_path` 는 `C:/...` 를 상대 경로로 취급한다).
-- **테스트 커버리지**: 헬퍼는 `node:test` 69 단위 테스트(하네스 블록의 상태 판정과 블록 밖 바이트 보존, 임시 파일 링크 회귀, 복사 제외 규칙·`--dirty` 포함, list-src/read-files/write 정상·엣지 + `/` 구분자 + 레거시 `\` 정규화·`..\` 차단 + 심볼릭 링크 회귀 + path traversal 가드 + non-string entry skip). 심볼릭 링크 회귀 테스트는 Windows 에서 symlink 생성이 EPERM(개발자 모드 꺼짐)이면 skip 한다. deploy-harness.sh 는 `scripts/verify-deploy-parity.sh` 의 S1~S5 시나리오로 검증한다. 상위 폴더 링크 검사와 `CDPATH` 는 `scripts/deploy-harness-runtime.test.sh` 와 `scripts/undeploy-harness.test.sh` 가 검증한다. 백업 폴더(미리 놓인 링크, 만들 수 없는 경우, 빈 폴더 정리)는 `deploy-harness-runtime.test.sh` 의 (12) 가 두 복사 도구로, `undeploy-harness.test.sh` 의 (11), (3) 의 `.venv` 삭제 실패, (4) 의 잠금 뒤 재검사가 검증한다. 임시 파일 정리는 (12) 만 검증한다. 두 시험은 시각을 고정하는 가짜 `date` 로 옛 백업 이름의 자리에 링크를 미리 놓는다. 배포 해제가 원본 헬퍼를 쓰는지는 `undeploy-harness.test.sh` 의 (10) 이 검증한다. 링크의 백업은 (12), 링크인 `.gitignore` 는 (13), 해제 뒤의 git 상태와 백업 폴더의 무시 파일은 (14) 와 (15) 가 검증한다. 하네스 블록의 상태별 동작은 `deploy-harness-runtime.test.sh` 의 (13) 과 `undeploy-harness.test.sh` 의 (16) 이, 빈 폴더 예고와 실제 결과의 비교는 각각 (14) 와 (17) 이 검증한다. 배포의 최신 여부 비교에서 UTF-8 이 아닌 바이트가 있는 경우는 시험하지 않는다. 무시 파일이 있는지 확인한 직후에 다른 항목이 끼어드는 경우(`noclobber`)는 시험하지 않는다.
+- **테스트 커버리지**: 헬퍼는 `node:test` 69 단위 테스트(하네스 블록의 상태 판정과 블록 밖 바이트 보존, 임시 파일 링크 회귀, 복사 제외 규칙·`--dirty` 포함, list-src/read-files/write 정상·엣지 + `/` 구분자 + 레거시 `\` 정규화·`..\` 차단 + 심볼릭 링크 회귀 + path traversal 가드 + non-string entry skip). 심볼릭 링크 회귀 테스트는 Windows 에서 symlink 생성이 EPERM(개발자 모드 꺼짐)이면 skip 한다. deploy-harness.sh 는 `scripts/verify-deploy-parity.sh` 의 S1~S5 시나리오로 검증한다. 상위 폴더 링크 검사와 `CDPATH` 는 `scripts/deploy-harness-runtime.test.sh` 와 `scripts/undeploy-harness.test.sh` 가 검증한다. 백업 폴더(미리 놓인 링크, 만들 수 없는 경우, 빈 폴더 정리)는 `deploy-harness-runtime.test.sh` 의 (12) 가 두 복사 도구로, `undeploy-harness.test.sh` 의 (11), (3) 의 `.venv` 삭제 실패, (4) 의 잠금 뒤 재검사가 검증한다. 임시 파일 정리는 (12) 만 검증한다. 두 시험은 시각을 고정하는 가짜 `date` 로 옛 백업 이름의 자리에 링크를 미리 놓는다. 배포 해제가 원본 헬퍼를 쓰는지는 `undeploy-harness.test.sh` 의 (10) 이 검증한다. 링크의 백업은 (12), 링크인 `.gitignore` 는 (13), 해제 뒤의 git 상태와 백업 폴더의 무시 파일은 (14) 와 (15) 가 검증한다. 하네스 블록의 상태별 동작은 `deploy-harness-runtime.test.sh` 의 (13) 과 `undeploy-harness.test.sh` 의 (16) 이, 빈 폴더 예고와 실제 결과의 비교는 각각 (14) 와 (17) 이 검증한다. 무시 파일이 있는지 확인한 직후에 다른 항목이 끼어드는 경우(`noclobber`)는 시험하지 않는다.
 
 ## 관련 파일
 

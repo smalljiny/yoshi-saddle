@@ -769,10 +769,11 @@ t13() {
   done
   check '(13) odd-output -> the state was asked for' test -s "$WORK/d13-odd-output-real.state"
 }
-# 규칙이 최신이면 파일을 바꾸지 않는다
+# 규칙이 최신이면 파일을 바꾸지 않는다. nul-* 은 BSD awk 가 줄을 NUL 에서 자르는 동작에 기댄다(git 도 자른다).
+# bytes 는 UTF-8 로캘에서 실행해야 awk 가 LC_ALL=C 없이 멈추는 것을 잡는다.
 t13b() {
   local case mode name
-  for case in latest crlf marker-space rule-space blank-tail nul-middle nul-end with-empty; do
+  for case in latest crlf marker-space rule-space blank-tail nul-middle nul-end with-empty bytes; do
     plain "p13-$case"
     case "$case" in
       latest) { echo mine; block13; } ;;
@@ -783,10 +784,11 @@ t13b() {
       nul-middle) { echo mine; block13 | sed '$d'; } | sed '$d'; printf 'docs/_local/\0junk\n%s\n' "$END13" ;;
       nul-end) { echo mine; block13 | sed '$d'; } | sed '$d'; printf 'docs/_local/\0\n%s\n' "$END13" ;;
       with-empty) { echo mine; block13; echo last; printf '%s\n' "$BEGIN13" "$END13"; } ;;
+      bytes) printf 'mine\377\n'; block13 ;;
     esac | write13 "$case"
     for mode in dry-run real; do
       name="d13-$case-$mode"
-      if [ "$mode" = real ]; then run13 "$name"; else run13 "$name" --dry-run; fi
+      if [ "$mode" = real ]; then LC_ALL=en_US.UTF-8 run13 "$name"; else LC_ALL=en_US.UTF-8 run13 "$name" --dry-run; fi
       check "(13) $case, $mode -> exit 0" ok "$name"
       check "(13) $case, $mode -> .gitignore unchanged" cmp "$WORK/p13-$case.orig" "$T/.gitignore"
       check "(13) $case, $mode -> says it is up to date" says "$name" '.gitignore already has up-to-date harness block'
@@ -797,12 +799,14 @@ t13b() {
 # 블록이 없거나 규칙이 다르면 최신 블록 하나를 파일 끝에 둔다
 t13c() {
   local case name want
-  for case in absent no-block outdated two; do
+  for case in absent no-block outdated rule-tab two; do
     plain "p13-$case"; want=append
     case "$case" in
       absent) : > "$WORK/p13-$case.user" ;;
       no-block) printf 'mine\n' | write13 "$case"; printf 'mine\n' > "$WORK/p13-$case.user" ;;
       outdated) want=update; printf 'mine\n\n%s\nold/\n%s\nlast\n' "$BEGIN13" "$END13" | write13 "$case"
+        printf 'mine\nlast\n' > "$WORK/p13-$case.user" ;;
+      rule-tab) want=update; { echo mine; block13; echo last; } | sed $'s/^docs.*/&\t/' | write13 "$case"
         printf 'mine\nlast\n' > "$WORK/p13-$case.user" ;;
       two) want=update; { echo mine; block13; echo last; block13; } | write13 "$case"
         printf 'mine\nlast\n' > "$WORK/p13-$case.user" ;;
