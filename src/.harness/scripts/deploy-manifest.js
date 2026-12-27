@@ -5,13 +5,17 @@
 //   node .harness/scripts/deploy-manifest.js read-files <manifest-path>
 //   node .harness/scripts/deploy-manifest.js write <target-manifest> <files-list-path> --commit=<sha> --branch=<name> [--dirty=true|false]
 //   node .harness/scripts/deploy-manifest.js list-excludes
+//   node .harness/scripts/deploy-manifest.js gitignore-block-state <gitignore-path>
 //   node .harness/scripts/deploy-manifest.js strip-gitignore-block <gitignore-path>
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync, statSync, rmSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { join, relative, dirname, sep } from 'node:path'
 
-const SUBCOMMANDS = ['list-src', 'read-files', 'write', 'list-excludes', 'strip-gitignore-block']
+const SUBCOMMANDS = ['list-src', 'read-files', 'write', 'list-excludes', 'gitignore-block-state', 'strip-gitignore-block']
+
+const GITIGNORE_BEGIN = '# BEGIN harness local ignores'
+const GITIGNORE_END = '# END harness local ignores'
 
 // 복사 단계(deploy-harness.sh 의 COMMON_RSYNC_OPTS·apply_excludes)가 옮기지 않는 경로.
 // 매니페스트는 "설치한 파일"만 담아야 정리·undeploy 가 대상의 사용자 데이터를 지우지 않으므로
@@ -217,6 +221,51 @@ function cmdWrite(positional, opts) {
   writeAtomic(target, JSON.stringify(manifest, null, 2) + '\n')
 }
 
+// 줄 끝의 스페이스와 CR 을 뺀 내용. trimEnd() 는 탭도 지워 마커가 아닌 줄을 마커로 만들므로 쓰지 않는다.
+function trimLineEnd(line) {
+  return line.replace(/[ \r]+$/, '')
+}
+
+function dropTrailingBlankLines(lines) {
+  return lines.slice(0, lines.findLastIndex((line) => trimLineEnd(line) !== '') + 1)
+}
+
+// 하네스 블록의 상태와 범위(BEGIN·END 줄 번호). 블록이 있는지는 이 함수만 판정한다.
+// damaged: BEGIN 뒤에 END 없이 파일이 끝나거나 END 전에 BEGIN 이 다시 나온다. 어디까지가 블록인지 알 수 없다.
+function parseGitignoreBlocks(lines) {
+  const blocks = []
+  let begin = -1
+  for (const [index, line] of lines.entries()) {
+    const text = trimLineEnd(line)
+    if (text === GITIGNORE_BEGIN) {
+      if (begin !== -1) return { state: 'damaged', blocks: [] }
+      begin = index
+    } else if (text === GITIGNORE_END && begin !== -1) {
+      blocks.push({ begin, end: index })
+      begin = -1
+    }
+  }
+  if (begin !== -1) return { state: 'damaged', blocks: [] }
+  return { state: blocks.length > 0 ? 'intact' : 'none', blocks }
+}
+
+// latin1 은 바이트와 글자가 1:1이라 UTF-8 이 아닌 바이트도 그대로 다시 쓸 수 있다.
+function readGitignoreLines(path, subcommandName) {
+  try {
+    return readFileSync(path, 'latin1').split('\n')
+  } catch (e) {
+    die(`${subcommandName}: failed to read file: ${e.message}`)
+  }
+}
+
+function cmdGitignoreBlockState(positional) {
+  if (positional.length < 1) {
+    die('gitignore-block-state: .gitignore path argument required')
+  }
+  const lines = readGitignoreLines(positional[0], 'gitignore-block-state')
+  process.stdout.write(parseGitignoreBlocks(lines).state + '\n')
+}
+
 function cmdStripGitignoreBlock(positional) {
   if (positional.length < 1) {
     die('strip-gitignore-block: .gitignore path argument required')
@@ -226,36 +275,25 @@ function cmdStripGitignoreBlock(positional) {
     warn(`strip-gitignore-block: .gitignore file not found: ${gitignorePath}`)
     return
   }
-  let raw
-  try {
-    raw = readFileSync(gitignorePath, 'utf8')
-  } catch (e) {
-    die(`strip-gitignore-block: failed to read file: ${e.message}`)
+  const lines = readGitignoreLines(gitignorePath, 'strip-gitignore-block')
+  const { state, blocks } = parseGitignoreBlocks(lines)
+  // 호출자가 상태를 확인하지 않아도 사용자 규칙을 지우지 않게 하는 마지막 방어다.
+  if (state === 'damaged') {
+    die(`strip-gitignore-block: harness block has no matching END line; file left unchanged: ${gitignorePath}`)
   }
-  const BEGIN = '# BEGIN harness local ignores'
-  const END = '# END harness local ignores'
-  const lines = raw.split('\n')
-  const out = []
-  let skip = false
-  for (const line of lines) {
-    if (line === BEGIN) {
-      // BEGIN 직전 빈 줄 제거
-      while (out.length > 0 && out[out.length - 1] === '') {
-        out.pop()
-      }
-      skip = true
-    }
-    if (skip) {
-      if (line === END) skip = false
-      continue
-    }
-    out.push(line)
-  }
-  // 내용이 있으면 단일 개행으로 끝냄
-  let content = out.join('\n').trimEnd()
-  if (content.length > 0) content += '\n'
+  if (state === 'none') return
 
-  writeAtomic(gitignorePath, content)
+  // 각 BEGIN 앞과 파일 끝의 빈 줄도 지운다. 남은 줄은 끝의 공백과 CR 까지 그대로 둔다.
+  let kept = []
+  let next = 0
+  for (const { begin, end } of blocks) {
+    kept = dropTrailingBlankLines([...kept, ...lines.slice(next, begin)])
+    next = end + 1
+  }
+  kept = dropTrailingBlankLines([...kept, ...lines.slice(next)])
+  const content = kept.length > 0 ? kept.join('\n') + '\n' : ''
+
+  writeAtomic(gitignorePath, Buffer.from(content, 'latin1'))
 }
 
 const [,, subcommand, ...rest] = process.argv
@@ -273,6 +311,9 @@ switch (subcommand) {
     break
   case 'list-excludes':
     process.stdout.write(EXCLUDE_PATTERNS.join('\n') + '\n')
+    break
+  case 'gitignore-block-state':
+    cmdGitignoreBlockState(positional)
     break
   case 'strip-gitignore-block':
     cmdStripGitignoreBlock(positional)

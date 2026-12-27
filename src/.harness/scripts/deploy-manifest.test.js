@@ -537,6 +537,99 @@ describe('deploy-manifest.js', () => {
     })
   })
 
+  // 마커가 손상된 파일에서 사용자 규칙을 지우지 않는다. 결과는 바이트 단위로 비교한다
+  const BEGIN = '# BEGIN harness local ignores'
+  const END = '# END harness local ignores'
+  const NO_END = `mine\n\n${BEGIN}\nx\n.env\n`
+  const FIRST_NO_END = `mine\n${BEGIN}\nx\n.env\n${BEGIN}\nx\n${END}\nlast\n`
+
+  // content 를 latin1 바이트로 쓴 .gitignore 의 경로. 폴더에는 이 파일만 있다
+  function writeIgnore(content) {
+    const path = workPath('out', '.gitignore')
+    mkdirSync(workPath('out'), { recursive: true })
+    writeFileSync(path, Buffer.from(content, 'latin1'))
+    return path
+  }
+
+  function assertBytes(path, expected) {
+    assert.deepEqual(readFileSync(path), Buffer.from(expected, 'latin1'))
+    assert.deepEqual(readdirSync(workPath('out')), ['.gitignore'])
+  }
+
+  describe('gitignore-block-state', () => {
+    for (const [name, content, expected] of [
+      ['빈 파일', '', 'none'],
+      ['블록 없음', 'mine\n', 'none'],
+      ['END 만 있음', `mine\n${END}\n.env\n`, 'none'],
+      ['BEGIN 끝에 탭', `${BEGIN}\t\nx\n${END}\n`, 'none'],
+      ['블록 하나', `mine\n\n${BEGIN}\nx\n${END}\n`, 'intact'],
+      ['블록 둘', `${BEGIN}\nx\n${END}\nmine\n${BEGIN}\ny\n${END}\n`, 'intact'],
+      ['줄바꿈 없이 END 로 끝남', `${BEGIN}\nx\n${END}`, 'intact'],
+      ['CRLF', `mine\r\n${BEGIN}\r\nx\r\n${END}\r\n`, 'intact'],
+      ['마커 끝 스페이스', `${BEGIN} \nx\n${END}  \n`, 'intact'],
+      ['END 없음', NO_END, 'damaged'],
+      ['END 전에 BEGIN 이 다시 나옴', FIRST_NO_END, 'damaged'],
+      ['END 끝에 탭', `${BEGIN}\nx\n${END}\t\nmine\n`, 'damaged'],
+    ]) {
+      test(`${name} → ${expected}`, () => {
+        const path = writeIgnore(content)
+        assert.equal(run('gitignore-block-state', path).stdout, `${expected}\n`)
+        assertBytes(path, content)
+      })
+    }
+
+    test('읽지 못하면 상태를 출력하지 않고 실패한다', () => {
+      mkdirSync(workPath('folder'))
+      for (const args of [[workPath('absent')], [workPath('folder')], []]) {
+        const result = runExpectFail('gitignore-block-state', ...args)
+        assert.equal(result.stdout, '')
+        assert.match(result.stderr, /^gitignore-block-state: /)
+      }
+    })
+  })
+
+  describe('strip-gitignore-block', () => {
+    for (const [name, content] of [['END 없음', NO_END], ['첫 블록의 END 만 없음', FIRST_NO_END]]) {
+      test(`손상된 파일을 바꾸지 않고 실패한다: ${name}`, () => {
+        const path = writeIgnore(content)
+        const result = runExpectFail('strip-gitignore-block', path)
+        assert.match(result.stderr, /^strip-gitignore-block: /)
+        assertBytes(path, content)
+      })
+    }
+
+    for (const [name, content, expected] of [
+      ['CRLF', `a\r\nb\r\n\r\n${BEGIN}\r\nx\r\n${END}\r\nc\r\n`, 'a\r\nb\r\nc\r\n'],
+      ['마커 끝 공백과 CR', `a\n${BEGIN} \r\nx\n${END}  \r\n.env\n`, 'a\n.env\n'],
+      ['마지막 규칙이 이스케이프된 공백으로 끝남', `name\\ \n\n${BEGIN}\nx\n${END}\n`, 'name\\ \n'],
+      ['블록 뒤의 마지막 규칙이 이스케이프된 공백으로 끝남', `a\n${BEGIN}\nx\n${END}\nname\\ `, 'a\nname\\ \n'],
+      ['마지막 사용자 줄만 CRLF', `a\n${BEGIN}\nx\n${END}\nb\r\n`, 'a\nb\r\n'],
+      ['UTF-8 이 아닌 바이트', `a\xff\n\n${BEGIN}\nx\xfe\n${END}\n\xffb\n`, 'a\xff\n\xffb\n'],
+      ['BEGIN 앞과 파일 끝의 빈 줄', `\na\n\nb\n\n \r\n${BEGIN}\nx\n${END}\n\nc\n\r\n  \n${BEGIN}\ny\n${END}\n\n \r\n`, '\na\n\nb\n\nc\n'],
+      ['탭만 있는 줄은 빈 줄이 아님', `a\n\t\n${BEGIN}\nx\n${END}\n`, 'a\n\t\n'],
+      ['블록만 있음', `\n${BEGIN}\nx\n${END}\n`, ''],
+    ]) {
+      test(`블록 밖의 바이트를 남긴다: ${name}`, () => {
+        const path = writeIgnore(content)
+        run('strip-gitignore-block', path)
+        assertBytes(path, expected)
+      })
+    }
+
+    test('블록이 없으면 파일을 그대로 둔다', () => {
+      const content = `mine \n${END}\n.env\n\n`
+      const path = writeIgnore(content)
+      run('strip-gitignore-block', path)
+      assertBytes(path, content)
+    })
+
+    test('파일이 없으면 경고하고 성공하며 파일을 만들지 않는다', () => {
+      const result = run('strip-gitignore-block', workPath('.gitignore'))
+      assert.match(result.stderr, /not found/)
+      assert.equal(existsSync(workPath('.gitignore')), false)
+    })
+  })
+
   describe('write --dirty', () => {
     for (const [value, expected] of [['true', true], ['false', false], ['', null]]) {
       test(`--dirty=${value} → source.dirty = ${expected}`, () => {

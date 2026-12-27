@@ -433,9 +433,11 @@ for top_dir in .claude .agents .codex .harness; do
   [ -d "$full" ] || continue
 
   if [ "$DRY_RUN" -eq 1 ]; then
+    # rmdir 는 링크를 지우지 않는다.
+    [ ! -L "$full" ] || continue
     would_empty=true
     for entry in "$full"/* "$full"/.[!.]* "$full"/..?*; do
-      [ -e "$entry" ] || continue
+      exists "$entry" || continue
       entry_rel="${entry#"$TARGET_DIR/"}"
       grep -Fxq "$entry_rel" "$COMBINED_LIST" || { would_empty=false; break; }
     done
@@ -453,20 +455,37 @@ if [ "$UPDATE_GITIGNORE" -eq 1 ]; then
   ensure_backup_ignored
   gitignore_path="$TARGET_DIR/.gitignore"
   if [ -f "$gitignore_path" ]; then
-    if grep -Fq "# BEGIN harness local ignores" "$gitignore_path"; then
-      if [ -L "$gitignore_path" ]; then
+    # 블록이 있는지는 헬퍼만 판정한다. 매니페스트를 이미 지워 다시 실행할 수 없으므로 판정하지 못해도 멈추지 않는다.
+    block_state="$(node "$HELPER" gitignore-block-state "$gitignore_path")" || block_state=""
+    case "$block_state" in
+      intact|damaged)
         # 블록을 지우려면 대상 밖 파일을 고치거나 그 내용을 대상 안에 써야 하므로 링크와 블록을 남긴다.
-        info "kept (링크): .gitignore. 하네스 블록이 남아 있습니다. 링크가 가리키는 파일에서 블록을 직접 지우세요: $gitignore_path"
-      elif [ "$DRY_RUN" -eq 1 ]; then
-        info "would remove harness ignore block from .gitignore"
-      else
-        backup_file ".gitignore"
-        node "$HELPER" strip-gitignore-block "$gitignore_path"
-        info "removed harness ignore block from .gitignore"
-      fi
-    else
-      info ".gitignore: harness block not found; skipping"
-    fi
+        [ ! -L "$gitignore_path" ] ||
+          info "kept (링크): .gitignore. 하네스 블록이 남아 있습니다. 링크가 가리키는 파일에서 블록을 직접 지우세요: $gitignore_path"
+        ;;
+    esac
+    case "$block_state" in
+      none)
+        info ".gitignore: harness block not found; skipping"
+        ;;
+      intact)
+        if [ -L "$gitignore_path" ]; then
+          :
+        elif [ "$DRY_RUN" -eq 1 ]; then
+          info "would remove harness ignore block from .gitignore"
+        else
+          backup_file ".gitignore"
+          node "$HELPER" strip-gitignore-block "$gitignore_path"
+          info "removed harness ignore block from .gitignore"
+        fi
+        ;;
+      damaged)
+        info "warning: .gitignore 의 하네스 블록에 END 줄이 맞지 않아 파일을 바꾸지 않습니다. 블록이 어디까지인지 먼저 확인하고, 직접 적은 규칙은 남기고 BEGIN 줄과 하네스 규칙을 직접 지우세요: $gitignore_path"
+        ;;
+      *)
+        info "warning: .gitignore 에 있는 하네스 블록의 상태를 확인하지 못해 파일을 바꾸지 않습니다. 파일의 종류와 읽기 권한을 확인하고, 하네스 블록이 있으면 직접 지우세요: $gitignore_path"
+        ;;
+    esac
   fi
 else
   info ".gitignore update: skipped"

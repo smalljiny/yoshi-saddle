@@ -415,7 +415,6 @@ copy_item() {
 
 update_gitignore() {
   local gitignore_path="$TARGET_DIR/.gitignore"
-  local marker_begin="# BEGIN harness local ignores"
 
   # 기대하는 블록 내용 (BEGIN/END 마커 제외)
   local expected_inner
@@ -429,21 +428,41 @@ docs/_local/
 INNER
 )"
 
+  # 블록이 있는지는 헬퍼만 판정한다. 판정하지 못하면 여기서 멈추지 않는다 — 파일은 이미 복사했고 매니페스트는
+  # 아직 쓰지 않았다.
+  local marker_state=none
+  if [ -f "$gitignore_path" ]; then
+    marker_state="$(node "$HELPER" gitignore-block-state "$gitignore_path")" || marker_state=""
+  fi
+
   # 현재 블록 상태 판별: 0=없음, 1=있지만 내용 다름, 2=최신
   local block_state=0
-  if [ -f "$gitignore_path" ] && grep -Fq "$marker_begin" "$gitignore_path"; then
-    local current_inner
-    current_inner="$(awk '
-      /^# BEGIN harness local ignores$/ { f=1; next }
-      /^# END harness local ignores$/   { f=0; next }
-      f { print }
-    ' "$gitignore_path")"
-    if [ "$current_inner" = "$expected_inner" ]; then
-      block_state=2
-    else
-      block_state=1
-    fi
-  fi
+  case "$marker_state" in
+    none) ;;
+    intact)
+      local current_inner
+      # 줄 끝의 스페이스와 CR 은 규칙의 차이로 보지 않는다. LC_ALL=C 는 UTF-8 이 아닌 바이트에서 멈추지 않게 한다.
+      current_inner="$(LC_ALL=C awk '
+        { sub(/[ \r]+$/, "") }
+        /^# BEGIN harness local ignores$/ { f=1; next }
+        /^# END harness local ignores$/   { f=0; next }
+        f { print }
+      ' "$gitignore_path")"
+      if [ "$current_inner" = "$expected_inner" ]; then
+        block_state=2
+      else
+        block_state=1
+      fi
+      ;;
+    damaged)
+      info "warning: the harness block in .gitignore has no matching END line; the file was left unchanged. Check where the block ends and keep the rules you wrote, then restore the END line or remove the block by hand, then deploy again. Until then the harness ignore rules may be out of date: $gitignore_path"
+      return 0
+      ;;
+    *)
+      info "warning: could not determine the state of the harness block in .gitignore; the file was left unchanged. Check that it is a regular file you can read, then deploy again: $gitignore_path"
+      return 0
+      ;;
+  esac
 
   if [ "$block_state" -eq 2 ]; then
     info ".gitignore already has up-to-date harness block"
@@ -712,6 +731,8 @@ if [ -s "$OBSOLETE_LIST" ]; then
       # OBSOLETE_LIST 에 있을 때만 "would empty" 로 예측한다.
       would_empty=true
       for entry in "$full"/* "$full"/.[!.]* "$full"/..?*; do
+        # 삭제 단계는 목록에 있어도 끊어진 링크를 지우지 않으므로 언제나 남는 항목이다.
+        [ -e "$entry" ] || [ ! -L "$entry" ] || { would_empty=false; break; }
         [ -e "$entry" ] || continue
         entry_rel="${entry#"$TARGET_DIR/"}"
         grep -Fxq "$entry_rel" "$OBSOLETE_LIST" || { would_empty=false; break; }
