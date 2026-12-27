@@ -731,6 +731,8 @@ if [ -s "$OBSOLETE_LIST" ]; then
       # OBSOLETE_LIST 에 있을 때만 "would empty" 로 예측한다.
       would_empty=true
       for entry in "$full"/* "$full"/.[!.]* "$full"/..?*; do
+        # 삭제 단계는 목록에 있어도 끊어진 링크를 지우지 않으므로 언제나 남는 항목이다.
+        [ -e "$entry" ] || [ ! -L "$entry" ] || { would_empty=false; break; }
         [ -e "$entry" ] || continue
         entry_rel="${entry#"$TARGET_DIR/"}"
         grep -Fxq "$entry_rel" "$OBSOLETE_LIST" || { would_empty=false; break; }

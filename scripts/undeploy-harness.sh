@@ -433,9 +433,11 @@ for top_dir in .claude .agents .codex .harness; do
   [ -d "$full" ] || continue
 
   if [ "$DRY_RUN" -eq 1 ]; then
+    # rmdir 는 링크를 지우지 않는다.
+    [ ! -L "$full" ] || continue
     would_empty=true
     for entry in "$full"/* "$full"/.[!.]* "$full"/..?*; do
-      [ -e "$entry" ] || continue
+      exists "$entry" || continue
       entry_rel="${entry#"$TARGET_DIR/"}"
       grep -Fxq "$entry_rel" "$COMBINED_LIST" || { would_empty=false; break; }
     done

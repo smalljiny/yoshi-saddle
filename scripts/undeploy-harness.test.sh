@@ -12,6 +12,7 @@
 #   (12) 링크인 파일의 백업          (13) 링크인 .gitignore
 #   (14) 해제 뒤 git 이 백업을 무시  (15) 백업 폴더의 무시 파일: 이미 있는 항목, 실패, 옵션, 도움말
 #   (16) .gitignore 의 하네스 블록 상태: 손상, 판정 실패, 정상, 없음
+#   (17) 최상위 폴더 삭제의 dry-run 예고와 실제 결과
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -895,5 +896,34 @@ t16b() {
   done
 }
 
-fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 t16 t16b
+# ---------- (17) 최상위 폴더 삭제의 예고와 실제 결과 ----------
+# tops17 <name> <문구> — 출력에서 이 문구로 알린 최상위 폴더 목록 (공백으로 잇는다)
+tops17() { sed -n "s/^\[undeploy-harness\] $2 empty top-level dir: //p" "$WORK/$1.out" | paste -s -d ' ' -; }
+t17() {
+  local case want
+  for case in unlisted listed codex-link emptied; do
+    want='.claude .harness'
+    case "$case" in
+      unlisted) want=.harness; plain "p17-$case" .claude/a.md .harness/a.md; ln -s "$WORK/nowhere17" "$T/.claude/link" ;;
+      listed) plain "p17-$case" .claude/a.md .claude/link .harness/a.md; ln -sf "$WORK/nowhere17" "$T/.claude/link" ;;
+      codex-link) plain "p17-$case" .claude/a.md .harness/a.md; mkdir "$OUT/empty"; ln -s "$OUT/empty" "$T/.codex" ;;
+      emptied) plain "p17-$case" .claude/a.md .harness/a.md ;;
+    esac
+    undeploy "u17-$case-dry-run" --skip-gitignore "$T"
+    check "(17) $case, dry-run -> exit 0" ok "u17-$case-dry-run"
+    check "(17) $case, dry-run -> announced folders: $want" test "$(tops17 "u17-$case-dry-run" 'would remove')" = "$want"
+    check "(17) $case, dry-run -> files kept" test -f "$T/.claude/a.md"
+    undeploy "u17-$case-apply" --apply --skip-gitignore "$T"
+    check "(17) $case, apply -> exit 0" ok "u17-$case-apply"
+    check "(17) $case, apply -> removed folders: $want" test "$(tops17 "u17-$case-apply" removed)" = "$want"
+    if [ "$case" = unlisted ]; then
+      check "(17) $case, apply -> folder and link kept" test "$(readlink "$T/.claude/link")" = "$WORK/nowhere17"
+    else
+      check "(17) $case, apply -> .claude is gone" gone "$T/.claude"
+    fi
+    [ "$case" != codex-link ] || check "(17) $case, apply -> link and its folder kept" test "$(readlink "$T/.codex")" = "$OUT/empty" -a -d "$OUT/empty"
+  done
+}
+
+fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 t16 t16b t17
 fx_finish

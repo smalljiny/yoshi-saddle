@@ -11,6 +11,7 @@
 #   (10) 하네스 파일의 상위 폴더인 링크   (11) CDPATH 와 상대 경로 (verify-deploy-parity.sh 포함)
 #   (12) 백업 폴더: 미리 놓인 링크, 만들 수 없는 경우, 빈 폴더와 임시 파일 정리
 #   (13) .gitignore 의 하네스 블록 상태: 손상, 판정 실패, 최신, 갱신
+#   (14) 빈 폴더 삭제의 dry-run 예고와 실제 결과
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -832,6 +833,35 @@ t13c() {
   done
 }
 
+# ---------- (14) 빈 폴더 삭제의 예고와 실제 결과 ----------
+# dirs14 <name> <문구> — 출력에서 이 문구로 알린 빈 폴더 목록
+dirs14() { sed -n "s/^\[deploy-harness\] $2 empty dir: //p" "$WORK/$1.out"; }
+t14() {
+  local case want link
+  for case in unlisted listed emptied; do
+    want=''; link="$WORK/p14-$case/.claude/gone/link"
+    case "$case" in
+      unlisted) plain "p14-$case" .claude/gone/old.md; ln -s "$WORK/nowhere14" "$link" ;;
+      # 삭제 목록에 있어도 끊어진 링크는 지우지 않는다
+      listed) plain "p14-$case" .claude/gone/old.md .claude/gone/link; ln -sf "$WORK/nowhere14" "$link" ;;
+      emptied) plain "p14-$case" .claude/gone/old.md; want=.claude/gone ;;
+    esac
+    external "d14-$case-dry-run" "$T" --dry-run
+    check "(14) $case, dry-run -> exit 0" ok "d14-$case-dry-run"
+    check "(14) $case, dry-run -> announced folders: ${want:-none}" test "$(dirs14 "d14-$case-dry-run" 'would remove')" = "$want"
+    check "(14) $case, dry-run -> old file kept" test -f "$T/.claude/gone/old.md"
+    external "d14-$case-real" "$T"
+    check "(14) $case, real -> exit 0" ok "d14-$case-real"
+    check "(14) $case, real -> removed folders: ${want:-none}" test "$(dirs14 "d14-$case-real" removed)" = "$want"
+    check "(14) $case, real -> old file removed" gone "$T/.claude/gone/old.md"
+    if [ -n "$want" ]; then
+      check "(14) $case, real -> folder is gone" gone "$T/.claude/gone"
+    else
+      check "(14) $case, real -> folder and link kept" test "$(readlink "$link")" = "$WORK/nowhere14"
+    fi
+  done
+}
+
 # ---------- (11) CDPATH 와 상대 경로 ----------
 t11() {
   local W="$WORK/cd11" decoy="$WORK/decoy11" before
@@ -852,5 +882,5 @@ t11() {
   check '(11) verify-deploy-parity.sh -> own repository' test "$(cat "$WORK/d11-parity.out")" = "REPO_DIR=$W/repo"
 }
 
-fx_parallel t1 t2 t3 t3b t4 t5 t5b t6 t7 t8 t9 t10 t10b t10c t10d t10e t11 t12 t12b t12c t12d t12e t13 t13b t13c
+fx_parallel t1 t2 t3 t3b t4 t5 t5b t6 t7 t8 t9 t10 t10b t10c t10d t10e t11 t12 t12b t12c t12d t12e t13 t13b t13c t14
 fx_finish
