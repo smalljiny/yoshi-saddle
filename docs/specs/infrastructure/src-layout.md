@@ -137,7 +137,7 @@ selective cleanup 메커니즘과 매니페스트 스키마 상세는 [`deploy-m
 
 external 모드에서 `.harness/commit-scopes.md`를 skip할 때는 `--exclude='commit-scopes.md'` 옵션으로 나머지 `.harness/`를 그대로 복사한다.
 
-external 모드에서는 `--skip-gitignore`를 지정하지 않는 한 타깃 `.gitignore`에 harness 로컬 파일 ignore 블록(`# BEGIN harness local ignores`)을 추가한다. 이미 마커가 있으면 건너뛴다. 블록은 세션 로그·체크포인트·로컬 설정·백업 디렉토리 외에 deploy 매니페스트(`.harness/.deploy-manifest.json`)도 포함한다 — 매니페스트는 per-machine deploy 상태이므로 commit 대상이 아니다.
+external 모드에서는 `--skip-gitignore`를 지정하지 않는 한 타깃 `.gitignore`에 harness 로컬 파일 ignore 블록(`# BEGIN harness local ignores`)을 추가한다. 최신 블록이 있으면 그대로 두고, 내용이 다르면 바꾸며, 블록이 손상되었으면 바꾸지 않고 경고한다([`deploy-manifest.md`](deploy-manifest.md)). 블록은 세션 로그·체크포인트·로컬 설정·백업 디렉토리 외에 deploy 매니페스트(`.harness/.deploy-manifest.json`)도 포함한다 — 매니페스트는 per-machine deploy 상태이므로 commit 대상이 아니다.
 
 ### /flow-init 실행 흐름
 
