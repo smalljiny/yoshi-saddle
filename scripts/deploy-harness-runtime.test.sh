@@ -10,6 +10,7 @@
 #   (7) 옛 배포본으로 되돌린 뒤 재배포  (8) dry-run                  (9) 끊긴 설치와 git status
 #   (10) 하네스 파일의 상위 폴더인 링크   (11) CDPATH 와 상대 경로 (verify-deploy-parity.sh 포함)
 #   (12) 백업 폴더: 미리 놓인 링크, 만들 수 없는 경우, 빈 폴더와 임시 파일 정리
+#   (13) .gitignore 의 하네스 블록 상태: 손상, 판정 실패, 최신, 갱신
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -698,6 +699,139 @@ t12e() {
   check '(12) cp stage copy fails -> no temporary files left' temps_gone d12-stage
 }
 
+# ---------- (13) .gitignore 의 하네스 블록 상태 ----------
+BEGIN13='# BEGIN harness local ignores'; END13='# END harness local ignores'
+RULES13="$(printf '%s\n' .harness-backups/ .claude/sessions/ .claude/checkpoints.log \
+  .claude/settings.local.json .harness/.deploy-manifest.json docs/_local/)"
+# block13 — 배포가 .gitignore 끝에 덧붙이는 블록
+block13() { printf '\n%s\n%s\n%s\n' "$BEGIN13" "$RULES13" "$END13"; }
+# 상태 판정의 호출을 STATE_LOG 에 적는 node. STATE_FAKE 가 있으면 판정 대신 그 값을 출력하고 성공한다
+mkdir "$WORK/nodebin13"
+cat > "$WORK/nodebin13/node" <<EOF_NODE
+#!/bin/bash
+if [ "\${2:-}" = gitignore-block-state ]; then
+  echo "\$*" >> "\$STATE_LOG"
+  [ -z "\${STATE_FAKE:-}" ] || { printf '%s\n' "\$STATE_FAKE"; exit 0; }
+fi
+exec "$(command -v node)" "\$@"
+EOF_NODE
+chmod +x "$WORK/nodebin13/node"
+# run13 <name> [배포 인자...] — .gitignore 를 갱신하는 배포. 판정 호출은 <name>.state 에 남는다
+run13() {
+  local name="$1"; shift
+  DEPLOY_PATH="$WORK/nodebin13:$BIN:$PATH" STATE_LOG="$WORK/$name.state" deploy "$name" "$REPO" "$@" "$T"
+}
+# write13 <case> — 표준 입력을 대상 T 의 .gitignore 와 비교용 사본에 쓴다
+write13() { cat > "$T/.gitignore"; cp "$T/.gitignore" "$WORK/p13-$1.orig"; }
+warnings13() { grep -F 'warning: ' "$WORK/$1.out" | grep -F "$T/.gitignore"; }
+finished13() { [ "$(tail -n 1 "$WORK/$1.out")" = '[deploy-harness] done' ] || show "$1"; }
+no_backup13() { [ -d "$(backup_of "$1")/.claude" ] && gone "$(backup_of "$1")/.gitignore" || show "$1"; }
+
+# 손상되었거나 판정하지 못하면 파일을 그대로 두고 경고한 뒤 끝까지 진행한다
+t13() {
+  local case mode name fake
+  for case in no-end first-no-end unreadable odd-output; do
+    plain "p13-$case"; fake=''
+    case "$case" in
+      no-end) { echo mine; block13 | sed '$d'; echo .env; } | write13 "$case" ;;
+      first-no-end) { echo mine; block13 | sed '$d'; echo .env; block13; echo last; } | write13 "$case" ;;
+      unreadable) { echo mine; block13; } | write13 "$case" ;;
+      odd-output) { echo mine; block13; } | write13 "$case"; fake='intact or not' ;;
+    esac
+    for mode in dry-run real; do
+      name="d13-$case-$mode"
+      [ "$case" != unreadable ] || chmod 000 "$T/.gitignore"
+      if [ "$mode" = real ]; then STATE_FAKE="$fake" run13 "$name"; else STATE_FAKE="$fake" run13 "$name" --dry-run; fi
+      chmod 644 "$T/.gitignore"
+      check "(13) $case, $mode -> exit 0" ok "$name"
+      check "(13) $case, $mode -> runs to the end" finished13 "$name"
+      check "(13) $case, $mode -> .gitignore unchanged" cmp "$WORK/p13-$case.orig" "$T/.gitignore"
+      check "(13) $case, $mode -> no temporary file next to it" test -z "$(find "$T" -maxdepth 1 -name '.gitignore.*')"
+      check "(13) $case, $mode -> one warning with the path" test "$(warnings13 "$name" | wc -l | tr -d ' ')" = 1
+      case "$case" in
+        *no-end)
+          check "(13) $case, $mode -> says the END line does not match" says "$name" 'no matching END line'
+          check "(13) $case, $mode -> says to keep the user rules" says "$name" 'keep the rules you wrote'
+          check "(13) $case, $mode -> says how to repair it" says "$name" 'restore the END line or remove the block by hand, then deploy again'
+          check "(13) $case, $mode -> says the rules may be outdated" says "$name" 'may be out of date' ;;
+        *)
+          check "(13) $case, $mode -> says the state is unknown" says "$name" 'could not determine the state of the harness block'
+          check "(13) $case, $mode -> says what to check" says "$name" 'regular file' ;;
+      esac
+      check "(13) $case, $mode -> does not announce an update" silent "$name" 'would update'
+      check "(13) $case, $mode -> does not announce an append" silent "$name" 'would append'
+      check "(13) $case, $mode -> does not say it was updated" silent "$name" 'updated .gitignore'
+    done
+    check "(13) $case -> same warning in both runs" test "$(warnings13 "d13-$case-dry-run")" = "$(warnings13 "d13-$case-real")"
+    check "(13) $case, real -> manifest written" says "$name" 'wrote manifest:'
+    check "(13) $case, real -> backup without .gitignore" no_backup13 "$name"
+  done
+  check '(13) odd-output -> the state was asked for' test -s "$WORK/d13-odd-output-real.state"
+}
+# 규칙이 최신이면 파일을 바꾸지 않는다
+t13b() {
+  local case mode name
+  for case in latest crlf marker-space rule-space blank-tail nul-middle nul-end with-empty; do
+    plain "p13-$case"
+    case "$case" in
+      latest) { echo mine; block13; } ;;
+      crlf) { echo mine; block13; echo last; } | sed $'s/$/\r/' ;;
+      marker-space) { echo mine; block13; } | sed 's/^# .*/&  /' ;;
+      rule-space) { echo mine; block13; } | sed 's/^\.claude.*/&  /' ;;
+      blank-tail) { echo mine; block13 | sed '$d'; printf '\n%s\n' "$END13"; } ;;
+      nul-middle) { echo mine; block13 | sed '$d'; } | sed '$d'; printf 'docs/_local/\0junk\n%s\n' "$END13" ;;
+      nul-end) { echo mine; block13 | sed '$d'; } | sed '$d'; printf 'docs/_local/\0\n%s\n' "$END13" ;;
+      with-empty) { echo mine; block13; echo last; printf '%s\n' "$BEGIN13" "$END13"; } ;;
+    esac | write13 "$case"
+    for mode in dry-run real; do
+      name="d13-$case-$mode"
+      if [ "$mode" = real ]; then run13 "$name"; else run13 "$name" --dry-run; fi
+      check "(13) $case, $mode -> exit 0" ok "$name"
+      check "(13) $case, $mode -> .gitignore unchanged" cmp "$WORK/p13-$case.orig" "$T/.gitignore"
+      check "(13) $case, $mode -> says it is up to date" says "$name" '.gitignore already has up-to-date harness block'
+      check "(13) $case, $mode -> does not announce a change" silent "$name" 'harness ignore block'
+    done
+  done
+}
+# 블록이 없거나 규칙이 다르면 최신 블록 하나를 파일 끝에 둔다
+t13c() {
+  local case name want
+  for case in absent no-block outdated two; do
+    plain "p13-$case"; want=append
+    case "$case" in
+      absent) : > "$WORK/p13-$case.user" ;;
+      no-block) printf 'mine\n' | write13 "$case"; printf 'mine\n' > "$WORK/p13-$case.user" ;;
+      outdated) want=update; printf 'mine\n\n%s\nold/\n%s\nlast\n' "$BEGIN13" "$END13" | write13 "$case"
+        printf 'mine\nlast\n' > "$WORK/p13-$case.user" ;;
+      two) want=update; { echo mine; block13; echo last; block13; } | write13 "$case"
+        printf 'mine\nlast\n' > "$WORK/p13-$case.user" ;;
+    esac
+    name="d13-$case-dry-run"; run13 "$name" --dry-run
+    check "(13) $case, dry-run -> exit 0" ok "$name"
+    check "(13) $case, dry-run -> announces: $want" says "$name" "would $want harness ignore block"
+    if [ "$case" = absent ]; then
+      check "(13) $case, dry-run -> no .gitignore is made" gone "$T/.gitignore"
+    else
+      check "(13) $case, dry-run -> .gitignore unchanged" cmp "$WORK/p13-$case.orig" "$T/.gitignore"
+    fi
+    name="d13-$case-real"; run13 "$name"
+    check "(13) $case, real -> exit 0" ok "$name"
+    { cat "$WORK/p13-$case.user"; block13; } > "$WORK/p13-$case.want"
+    check "(13) $case, real -> user lines and one current block" cmp "$WORK/p13-$case.want" "$T/.gitignore"
+    [ "$case" = absent ] || check "(13) $case, real -> backup equals the .gitignore before the run" kept_in_backup "$name" .gitignore "$WORK/p13-$case.orig"
+  done
+  # 일반 파일이 아니면 판정을 부르지 않는다
+  for case in folder dangling; do
+    plain "p13-$case"; name="d13-$case"
+    if [ "$case" = folder ]; then mkdir "$T/.gitignore"; echo mine > "$T/.gitignore/inner"; else ln -s "$WORK/nowhere13" "$T/.gitignore"; fi
+    want="$(tree "$T")"; run13 "$name" --dry-run
+    check "(13) $case, dry-run -> exit 0" ok "$name"
+    check "(13) $case, dry-run -> announces: append" says "$name" 'would append harness ignore block to .gitignore'
+    check "(13) $case, dry-run -> the state is not asked for" gone "$WORK/$name.state"
+    check "(13) $case, dry-run -> nothing changed" test "$want" = "$(tree "$T")"
+  done
+}
+
 # ---------- (11) CDPATH 와 상대 경로 ----------
 t11() {
   local W="$WORK/cd11" decoy="$WORK/decoy11" before
@@ -718,5 +852,5 @@ t11() {
   check '(11) verify-deploy-parity.sh -> own repository' test "$(cat "$WORK/d11-parity.out")" = "REPO_DIR=$W/repo"
 }
 
-fx_parallel t1 t2 t3 t3b t4 t5 t5b t6 t7 t8 t9 t10 t10b t10c t10d t10e t11 t12 t12b t12c t12d t12e
+fx_parallel t1 t2 t3 t3b t4 t5 t5b t6 t7 t8 t9 t10 t10b t10c t10d t10e t11 t12 t12b t12c t12d t12e t13 t13b t13c
 fx_finish

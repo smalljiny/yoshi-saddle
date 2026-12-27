@@ -11,6 +11,7 @@
 #   (11) 백업 폴더: 미리 놓인 링크, 만들 수 없는 경우, 빈 폴더 정리
 #   (12) 링크인 파일의 백업          (13) 링크인 .gitignore
 #   (14) 해제 뒤 git 이 백업을 무시  (15) 백업 폴더의 무시 파일: 이미 있는 항목, 실패, 옵션, 도움말
+#   (16) .gitignore 의 하네스 블록 상태: 손상, 판정 실패, 정상, 없음
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -796,5 +797,103 @@ t15() {
   check '(15) --help -> in the .harness-backups/ text' test -n "$(sed -n '/^보호 대상/,$p' "$WORK/u15-help.out" | grep -F .harness-backups/.gitignore)"
 }
 
-fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15
+# ---------- (16) .gitignore 의 하네스 블록 상태 ----------
+# 상태 판정의 호출을 STATE_LOG 에 적는 node. STATE_FAKE 가 있으면 판정 대신 그 값을 출력하고 성공한다
+mkdir "$WORK/nodebin16"
+cat > "$WORK/nodebin16/node" <<EOF_NODE
+#!/bin/bash
+if [ "\${2:-}" = gitignore-block-state ]; then
+  echo "\$*" >> "\$STATE_LOG"
+  [ -z "\${STATE_FAKE:-}" ] || { printf '%s\n' "\$STATE_FAKE"; exit 0; }
+fi
+exec "$(command -v node)" "\$@"
+EOF_NODE
+chmod +x "$WORK/nodebin16/node"
+# run16 <name> <dry-run|apply> — .gitignore 단계를 포함한 해제. 판정 호출은 <name>.state 에 남는다
+run16() {
+  local apply=''
+  [ "$2" != apply ] || apply=--apply
+  PATH="$WORK/nodebin16:$PATH" STATE_LOG="$WORK/$1.state" undeploy "$1" $apply "$T"
+}
+# write16 <case> — 표준 입력을 대상 T 의 .gitignore 와 비교용 사본에 쓴다
+write16() { cat > "$T/.gitignore"; cp "$T/.gitignore" "$WORK/p16-$1.orig"; }
+warnings16() { grep -F 'warning: ' "$WORK/$1.out" | grep -F "$T/.gitignore"; }
+no_backup16() { [ -d "$(backup_of "$1")/.claude" ] && gone "$(backup_of "$1")/.gitignore" || show "$1"; }
+# finished16 <name> <dry-run|apply> — 요약 줄까지 진행했다
+finished16() { if [ "$2" = apply ]; then says "$1" '[undeploy-harness] 완료: '; else says "$1" '[undeploy-harness] dry run 완료: '; fi; }
+damaged16() { echo mine; harness_block | sed '$d'; echo .env; }
+# 손상되었거나 판정하지 못하면 파일을 그대로 두고 경고한 뒤 끝까지 진행한다
+t16() {
+  local case mode name fake before
+  for case in no-end first-no-end unreadable odd-output link; do
+    plain "p16-$case"; fake=''
+    case "$case" in
+      no-end) damaged16 | write16 "$case" ;;
+      first-no-end) { damaged16; harness_block; echo last; } | write16 "$case" ;;
+      unreadable) { echo mine; harness_block; } | write16 "$case" ;;
+      odd-output) { echo mine; harness_block; } | write16 "$case"; fake='intact or not' ;;
+      link) damaged16 > "$OUT/ignore"; cp "$OUT/ignore" "$WORK/p16-link.orig"; ln -s "$OUT/ignore" "$T/.gitignore" ;;
+    esac
+    before="$(fx_tree "$OUT")"
+    for mode in dry-run apply; do
+      name="u16-$case-$mode"
+      [ "$case" != unreadable ] || chmod 000 "$T/.gitignore"
+      STATE_FAKE="$fake" run16 "$name" "$mode"
+      [ "$case" != unreadable ] || chmod 644 "$T/.gitignore"
+      check "(16) $case, $mode -> exit 0" ok "$name"
+      check "(16) $case, $mode -> runs to the summary" finished16 "$name" "$mode"
+      check "(16) $case, $mode -> .gitignore unchanged" cmp "$WORK/p16-$case.orig" "$T/.gitignore"
+      check "(16) $case, $mode -> one warning with the path" test "$(warnings16 "$name" | wc -l | tr -d ' ')" = 1
+      case "$case" in
+        no-end|first-no-end|link)
+          check "(16) $case, $mode -> says the END line does not match" says "$name" 'END 줄이 맞지 않'
+          check "(16) $case, $mode -> says to keep the user rules" says "$name" '직접 적은 규칙은 남기고'
+          check "(16) $case, $mode -> says what to remove by hand" says "$name" 'BEGIN 줄과 하네스 규칙을 직접 지우세요' ;;
+        *)
+          check "(16) $case, $mode -> says the state is unknown" says "$name" '블록의 상태를 확인하지 못'
+          check "(16) $case, $mode -> says what to check" says "$name" '파일의 종류와 읽기 권한' ;;
+      esac
+      check "(16) $case, $mode -> does not announce or report a removal" silent "$name" 'harness ignore block from .gitignore'
+      check "(16) $case, $mode -> does not say there is no block" silent "$name" 'harness block not found'
+      if [ "$case" = link ]; then
+        check "(16) link, $mode -> says the link is kept" says "$name" 'kept (링크): .gitignore'
+        check "(16) link, $mode -> link and outside folder unchanged" test "$(readlink "$T/.gitignore")$before" = "$OUT/ignore$(fx_tree "$OUT")"
+      fi
+    done
+    check "(16) $case -> same warning in both runs" test "$(warnings16 "u16-$case-dry-run")" = "$(warnings16 "u16-$case-apply")"
+    check "(16) $case, apply -> backup without .gitignore" no_backup16 "$name"
+    check "(16) $case, apply -> harness files removed" gone "$T/.claude"
+  done
+  check '(16) odd-output -> the state was asked for' test -s "$WORK/u16-odd-output-apply.state"
+}
+# 손상되지 않은 블록은 백업한 뒤 지우고 사용자 줄을 바이트 단위로 남긴다
+t16b() {
+  local case name
+  for case in intact crlf marker-space; do
+    plain "p16-$case"
+    case "$case" in
+      intact) { echo mine; harness_block; echo last; } | write16 "$case"; printf 'mine\nlast\n' ;;
+      crlf) { echo mine; harness_block; echo last; } | sed $'s/$/\r/' | write16 "$case"; printf 'mine\r\nlast\r\n' ;;
+      marker-space) { echo mine; harness_block; printf 'name\\ \n'; } | sed 's/^# .*/&  /' | write16 "$case"; printf 'mine\nname\\ \n' ;;
+    esac > "$WORK/p16-$case.want"
+    name="u16-$case-dry-run"; run16 "$name" dry-run
+    check "(16) $case, dry-run -> exit 0" ok "$name"
+    check "(16) $case, dry-run -> announces the removal" says "$name" 'would remove harness ignore block from .gitignore'
+    check "(16) $case, dry-run -> .gitignore unchanged" cmp "$WORK/p16-$case.orig" "$T/.gitignore"
+    name="u16-$case-apply"; run16 "$name" apply
+    check "(16) $case, apply -> exit 0" ok "$name"
+    check "(16) $case, apply -> reports the removal" says "$name" 'removed harness ignore block from .gitignore'
+    check "(16) $case, apply -> only the user lines are left" cmp "$WORK/p16-$case.want" "$T/.gitignore"
+    check "(16) $case, apply -> backup equals the .gitignore before the run" kept_in_backup "$name" .gitignore "$WORK/p16-$case.orig"
+  done
+  plain p16-no-block; printf 'mine \n\n' | write16 no-block
+  for case in dry-run apply; do
+    name="u16-no-block-$case"; run16 "$name" "$case"
+    check "(16) no block, $case -> exit 0" ok "$name"
+    check "(16) no block, $case -> says there is no block" says "$name" '.gitignore: harness block not found; skipping'
+    check "(16) no block, $case -> .gitignore unchanged" cmp "$WORK/p16-no-block.orig" "$T/.gitignore"
+  done
+}
+
+fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 t16 t16b
 fx_finish
