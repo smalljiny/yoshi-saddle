@@ -176,11 +176,11 @@ PR과 `develop` push마다 macOS에서 전체 시험을 돌리고, 하네스 원
   만들었다 지우는 동안 저장소를 복사하면 시험이 간헐적으로 실패한다.
   ```
 
-### [ ] Story 5: 그룹별 시험 실행 스크립트를 추가한다
+### [x] Story 5: 그룹별 시험 실행 스크립트를 추가한다
 - **Type**: infra
 - **Goal**: CI와 로컬이 같은 명령으로 그룹별 시험을 실행하고, 그룹에서 빠지거나 겹친 시험 파일을 찾아낸다.
 - **Tasks**:
-  - [ ] T5.1 — Add scripts/run-tests.sh with the five test groups
+  - [x] T5.1 — Add scripts/run-tests.sh with the five test groups
     - 그룹의 시험 파일 목록은 한 함수에만 둔다. 실행과 `--check`가 같은 함수를 쓴다.
 
       | 그룹 | 시험 파일 | 함께 실행 |
@@ -195,18 +195,19 @@ PR과 `develop` push마다 macOS에서 전체 시험을 돌리고, 하네스 원
     - 시험의 출력은 접두사나 들여쓰기 없이 그대로 내보낸다. 워크플로우가 `SKIP `으로 시작하는 줄을 찾기 때문이다.
     - 하나가 실패해도 나머지를 끝까지 실행한다. 끝에 실패한 시험의 이름을 출력하고 0이 아닌 코드로 끝난다.
     - 인자가 없거나 알 수 없는 그룹이면 사용법을 stderr에 출력하고 0이 아닌 코드로 끝난다. 어느 폴더에서 불러도 저장소 루트를 기준으로 동작한다.
-  - [ ] T5.2 — Add --check for missing and duplicated test files
+  - [x] T5.2 — Add --check for missing and duplicated test files
     - `git ls-files`로 추적되는 `*.test.js`, `*.test.mjs`, `*.test.sh`, `verify-deploy-parity.sh`를 얻어 그룹마다 속한 횟수를 센다. 0번이면 빠진 파일, 2번 이상이면 겹친 파일로 이름을 출력하고 실패한다.
     - `git ls-files`가 실패하거나 결과가 비어 있으면 실패한다.
-  - [ ] T5.3 — Verify failure handling and --check in a temporary clone
+  - [x] T5.3 — Verify failure handling and --check in a temporary clone
     - 새 시험 파일은 만들지 않는다. 임시 clone에서 아래 완료 기준의 실패 경우를 만들어 확인하고 Story 보고서에 명령과 결과를 적는다.
 - **Completion Criteria**:
-  - [ ] `/bin/bash -n scripts/run-tests.sh`와 `/bin/bash scripts/run-tests.sh --check`가 종료 코드 0으로 끝난다.
-  - [ ] `harness`, `hooks`, `deploy`, `runtime`, `worktree`를 각각 `/bin/bash scripts/run-tests.sh <group>`으로 실행하면 종료 코드 0으로 끝나고, 실행 뒤 `git status --porcelain`이 실행 전과 같다.
-  - [ ] 임시 clone에 어느 그룹에도 없는 `src/.claude/skills/x.test.sh`를 추가해 추적하면 `--check`가 그 이름을 출력하고 0이 아닌 코드로 끝난다.
-  - [ ] 임시 clone에서 `scripts/deploy-harness.test.sh`를 `runtime` 그룹에도 넣으면 `--check`가 그 이름을 출력하고 0이 아닌 코드로 끝난다.
-  - [ ] 임시 clone에서 `deploy` 그룹의 첫 시험이 바로 실패하게 바꾸면 두 번째 시험도 실행되고, 그룹은 0이 아닌 코드로 끝난다. `hooks` 그룹의 Node 시험을 실패하게 바꿔도 상태줄 시험, 어긋남 검사의 시험, `i18n-check.js`가 실행된다.
-  - [ ] `bash scripts/run-tests.sh`와 `bash scripts/run-tests.sh nope`가 사용법을 출력하고 0이 아닌 코드로 끝난다.
+  - [x] `/bin/bash -n scripts/run-tests.sh`와 `/bin/bash scripts/run-tests.sh --check`가 종료 코드 0으로 끝난다.
+  - [x] `harness`, `hooks`, `deploy`, `runtime`, `worktree`를 각각 `/bin/bash scripts/run-tests.sh <group>`으로 실행하면 종료 코드 0으로 끝나고, 실행 뒤 `git status --porcelain`이 실행 전과 같다.
+  - [x] 임시 clone에 어느 그룹에도 없는 `src/.claude/skills/x.test.sh`를 추가해 추적하면 `--check`가 그 이름을 출력하고 0이 아닌 코드로 끝난다.
+  - [x] 임시 clone에서 `scripts/deploy-harness.test.sh`를 `runtime` 그룹에도 넣으면 `--check`가 그 이름을 출력하고 0이 아닌 코드로 끝난다.
+  - [x] 임시 clone에서 `deploy` 그룹의 첫 시험이 바로 실패하게 바꾸면 두 번째 시험도 실행되고, 그룹은 0이 아닌 코드로 끝난다. `hooks` 그룹의 Node 시험을 실패하게 바꿔도 상태줄 시험, 어긋남 검사의 시험, `i18n-check.js`가 실행된다.
+  - [x] `bash scripts/run-tests.sh`와 `bash scripts/run-tests.sh nope`가 사용법을 출력하고 0이 아닌 코드로 끝난다.
+- **Done**: ea45b3f9c5e3f26891cff4bf1fb9f11e5a553584
 - **Commit**: `feat(script): 시험을 그룹별로 실행하는 스크립트를 추가한다`
   ```
   시험마다 실행 방법과 작업 폴더가 달라 빠뜨리기 쉬웠다. 추적하는 시험
