@@ -193,7 +193,8 @@ check() {
   if "$@"; then pass "$name"; else fail "$name"; fi
 }
 
-git_q() { git -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
+# maintenance.auto=false: 커밋 뒤 백그라운드 maintenance가 .git/objects/maintenance.lock을 만들었다 지워 .git 복사가 실패하는 것을 막는다
+git_q() { git -c init.defaultBranch=main -c maintenance.auto=false "$@" >/dev/null 2>&1; }
 
 # 픽스처 저장소 초기화 + 커밋 1개.
 init_repo() {

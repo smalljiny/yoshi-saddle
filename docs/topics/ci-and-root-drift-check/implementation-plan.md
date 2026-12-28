@@ -104,11 +104,11 @@ PR과 `develop` push마다 macOS에서 전체 시험을 돌리고, 하네스 원
   옛 파일을 알린다. 파일은 바꾸지 않는다.
   ```
 
-### [ ] Story 3: 세션을 시작할 때 루트 사본의 차이를 알린다
+### [x] Story 3: 세션을 시작할 때 루트 사본의 차이를 알린다
 - **Type**: tdd
 - **Goal**: 하네스 원본 저장소에서만 어긋남 검사를 실행해 결과를 사용자와 모델에게 알리고, 배포 대상의 동작은 그대로 둔다.
 - **Tasks**:
-  - [ ] T3.1 — Check SessionStart systemMessage display in a real session
+  - [x] T3.1 — Check SessionStart systemMessage display in a real session
     - **실행 주체**: 메인 세션이 fixture를 준비하고, 사용자가 대화형 `claude`를 띄워 화면을 확인한다. 서브에이전트와 `claude -p`로는 확인할 수 없다. 이 확인이 끝난 뒤 T3.2부터 구현을 맡긴다.
     - 저장소 밖의 새 임시 폴더에 `.claude/settings.json`(SessionStart 훅 하나)과, 아래 두 값을 스펙 3.4의 JSON 객체 하나로 출력하는 훅을 둔다.
       - `systemMessage`: 화면 확인용 고유 문자열
@@ -124,7 +124,7 @@ PR과 `develop` push마다 macOS에서 전체 시험을 돌리고, 하네스 원
 
     - 고른 방식에서 알림이 전달되지 않거나 확인을 하지 못했으면 구현을 시작하지 않고 사용자에게 알린다.
     - 기록: 확인한 날짜, `claude --version`, (a)–(c) 결과, 고른 방식을 Story 보고서에 적는다. 날짜, 버전, 결과는 `session-start.js`의 출력 코드 옆 주석에도 한두 줄로 남긴다.
-  - [ ] T3.2 — Add failing hook tests with a stub drift checker
+  - [x] T3.2 — Add failing hook tests with a stub drift checker
     - `src/.claude/scripts/hooks/session-start.test.js`: 임시 저장소에 `scripts/deploy-harness.sh`, 종료 코드와 출력을 정할 수 있는 `scripts/check-root-drift.mjs` stub, `src/.claude/`를 둔다.
     - 세 경로 가운데 하나씩 빠진 세 경우: stub을 부르지 않고 출력이 지금과 바이트 단위로 같다.
     - 코드 0: 토픽이 있으면 지금과 같은 평문이고, 없으면 출력이 없다.
@@ -133,21 +133,22 @@ PR과 `develop` push마다 macOS에서 전체 시험을 돌리고, 하네스 원
     - 다른 종료 코드, 해석할 수 없는 출력, 5초 초과: 검사하지 못했다는 한 줄이 있다.
     - 알림이 있는 모든 경우: stdout 전체가 JSON 객체 하나이고 토픽 복원 네 줄이 `additionalContext`에 있으며, 종료 코드는 0이고 엔진 감지 호출이 지금과 같다. `systemMessage`와 첫 답변 문장의 유무는 T3.1에서 고른 방식과 같다.
     - 기존 시험은 고치지 않는다.
-  - [ ] T3.3 — Add the SessionStart output builder to hook-io
+  - [x] T3.3 — Add the SessionStart output builder to hook-io
     - `src/.claude/scripts/hooks/lib/hook-io.js`에 T3.1에서 고른 객체를 만드는 함수를 두고 `hook-io.test.js`에 키 구조와 길이 제한 시험을 추가한다. 고르지 않은 방식의 코드와 전환 옵션은 넣지 않는다. 기존 `contextOutput`으로 충분하면 새 함수를 만들지 않는다.
-  - [ ] T3.4 — Run the drift check from session-start and report the result
+  - [x] T3.4 — Run the drift check from session-start and report the result
     - `src/.claude/scripts/hooks/session-start.js`: 토픽 복원 줄을 배열에 모으고, 검사를 `--json`으로 실행한 뒤 출력 형식을 정한다. 알릴 것이 없으면 지금과 같은 평문을 낸다. 엔진 감지는 그 뒤에 그대로 한다.
     - 검사는 `process.execPath`, 프로젝트 루트의 `cwd`, 5초 제한, `SIGKILL`로 실행하고 stderr는 버린다. 오류는 훅 밖으로 던지지 않는다.
     - 길이 제한에 걸려도 알림이 잘리지 않게 `additionalContext`에서 알림을 토픽 복원 내용보다 앞에 둔다.
-  - [ ] T3.5 — Update the SessionStart row in the harness guide and AGENTS.md
+  - [x] T3.5 — Update the SessionStart row in the harness guide and AGENTS.md
     - `src/.harness/harness-guide.md`의 자동화 훅 표에서 SessionStart 행에, 하네스 원본 저장소에서는 루트 사본의 차이도 알린다고 적고 `version`을 36에서 37로 올린다.
     - `src/AGENTS.md`의 같은 행을 똑같이 고친다.
 - **Completion Criteria**:
-  - [ ] Story 보고서에 T3.1의 날짜, Claude Code 버전, (a)–(c) 결과, 고른 방식이 있고 `session-start.js`의 주석과 구현이 이와 같다.
-  - [ ] `(cd src && node --test .claude/scripts/hooks/session-start.test.js .claude/scripts/hooks/lib/hook-io.test.js .claude/scripts/harness-audit.test.js)`가 종료 코드 0으로 끝난다.
-  - [ ] `session-start.test.js`의 기존 시험은 `git diff`에서 바뀌지 않았고 모두 통과한다(배포 대상의 동작 유지).
-  - [ ] `diff <(grep -F '| 세션 시작 | SessionStart |' src/.harness/harness-guide.md) <(grep -F '| 세션 시작 | SessionStart |' src/AGENTS.md)`가 출력 없이 종료 코드 0으로 끝나고, `grep -c '^version: 37$' src/.harness/harness-guide.md`가 1을 출력한다.
-  - [ ] `(cd src && node .harness/scripts/i18n-check.js)`가 종료 코드 0으로 끝난다.
+  - [x] Story 보고서에 T3.1의 날짜, Claude Code 버전, (a)–(c) 결과, 고른 방식이 있고 `session-start.js`의 주석과 구현이 이와 같다.
+  - [x] `(cd src && node --test .claude/scripts/hooks/session-start.test.js .claude/scripts/hooks/lib/hook-io.test.js .claude/scripts/harness-audit.test.js)`가 종료 코드 0으로 끝난다.
+  - [x] `session-start.test.js`의 기존 시험은 `git diff`에서 바뀌지 않았고 모두 통과한다(배포 대상의 동작 유지).
+  - [x] `diff <(grep -F '| 세션 시작 | SessionStart |' src/.harness/harness-guide.md) <(grep -F '| 세션 시작 | SessionStart |' src/AGENTS.md)`가 출력 없이 종료 코드 0으로 끝나고, `grep -c '^version: 37$' src/.harness/harness-guide.md`가 1을 출력한다.
+  - [x] `(cd src && node .harness/scripts/i18n-check.js)`가 종료 코드 0으로 끝난다.
+- **Done**: 9a94c38dc6f8db34353cd0c099e9a523471f7380
 - **Commit**: `feat(hook): 세션 시작 때 루트 사본이 src/와 다르면 알린다`
   ```
   루트 사본이 낡으면 옛 하네스로 작업하게 되므로, 하네스 원본 저장소에서
