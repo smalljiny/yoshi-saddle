@@ -106,6 +106,7 @@ Behavior (contract Parsing rules 0–5):
 - After an Anchor heading, blank lines (whitespace only) are skipped. The next line opens the fence only if it matches `^(~{4,})text$`; the captured `~` string is `<F>`. The closing fence is the first later line exactly equal to `<F>`.
 - Lines between the fences are never read as structure tokens, so a fenced line such as `### Anchor R9-9` or `## Reset — after ...` starts no block and no section.
 - A complete Anchor has exactly one line between its fences. For each complete Anchor, in file order, it prints `R<n>-<k> present` when some spec line equals the Anchor line after removing trailing whitespace from both, otherwise `R<n>-<k> absent`. An incomplete block prints nothing. An opening fence with no closing fence fences the rest of the file.
+- A non-zero exit means the check failed, not that an Anchor is incomplete. Correct the two arguments and run the command one more time. If it exits non-zero again, state its stderr and stop without writing a report.
 
 ## Suggested evidence sources
 
