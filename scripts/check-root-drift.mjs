@@ -53,9 +53,14 @@ function readPreviousFiles() {
   const path = join(ROOT, MANIFEST)
   let raw
   try {
+    const state = inspect(MANIFEST)
+    if (state === 'missing') return { reason: 'not found' }
+    // 링크 너머의 매니페스트는 이 저장소의 배포 기록이 아닐 수 있다.
+    if (state !== 'file') return { reason: 'not a regular file' }
     raw = readFileSync(path, 'utf8')
   } catch (error) {
-    return { reason: error.code === 'ENOENT' ? 'not found' : `cannot be read (${error.code})` }
+    if (!error.code) throw error
+    return { reason: `cannot be read (${error.code})` }
   }
   let data
   try {
@@ -136,7 +141,9 @@ function findDrift() {
   const previous = readPreviousFiles()
   const known = new Set(source.paths)
   const current = compareAll(source.paths, compareSource)
-  const old = compareAll((previous.paths ?? []).filter((path) => !known.has(path)), compareLeftover)
+  // read-files 는 매니페스트의 중복을 그대로 낸다.
+  const removed = [...new Set(previous.paths ?? [])].filter((path) => !known.has(path))
+  const old = compareAll(removed, compareLeftover)
   // 매니페스트를 맨 앞에 둔다. 개수 제한에 걸려도 훅이 매니페스트 문제를 알 수 있어야 한다.
   const manifest = previous.reason ? [{ path: MANIFEST, reason: previous.reason }] : []
   return {

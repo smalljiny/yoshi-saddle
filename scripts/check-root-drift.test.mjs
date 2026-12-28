@@ -227,6 +227,12 @@ describe('leftover', () => {
     assertOnly('leftover', OLD, true)
   })
 
+  test('매니페스트에 같은 경로가 두 번 있어도 한 번만 센다', () => {
+    put(OLD, 'old\n')
+    putManifest([...DEPLOYED, OLD, OLD, OLD.replaceAll('/', '\\')])
+    assertOnly('leftover', OLD)
+  })
+
   test('그 경로가 폴더이면 알리지 않는다', () => {
     mkdirSync(at(OLD))
     assertClean()
@@ -287,6 +293,22 @@ describe('매니페스트 문제', () => {
       assertManifestUnchecked(/invalid entry/)
     })
   }
+
+  test('다른 파일을 가리키는 링크이면 그 내용을 읽지 않는다', () => {
+    renameSync(at(MANIFEST), at('elsewhere.json'))
+    symlinkSync(at('elsewhere.json'), at(MANIFEST))
+    assertManifestUnchecked(/not a regular file/)
+  })
+
+  test('상위 폴더가 링크이면 링크 너머의 매니페스트를 읽지 않는다', () => {
+    put('old.md', 'old\n')
+    putManifest([...DEPLOYED, 'old.md'])
+    renameSync(at('.harness'), at('elsewhere'))
+    symlinkSync(at('elsewhere'), at('.harness'))
+    const { drift, unchecked } = check()
+    assert.equal(drift.leftover, 0)
+    assert.deepEqual(unchecked, { total: 1, examples: [{ path: MANIFEST, reason: 'not a regular file' }] })
+  })
 
   test('손상된 항목이 있으면 다른 항목의 leftover 도 판정하지 않는다', () => {
     put('.claude/old.md', 'old\n')

@@ -36,6 +36,7 @@ group_files() {
       find src/.claude/scripts -name '*.test.js' | LC_ALL=C sort || return 1
       echo src/.claude/scripts/status-line.test.sh
       echo scripts/check-root-drift.test.mjs
+      echo scripts/run-tests.test.sh
       ;;
     deploy)
       echo scripts/deploy-harness.test.sh
@@ -63,6 +64,14 @@ run_file() {
   esac
 }
 
+# node --test 는 있는 파일의 이름도 glob 으로 풀어 다른 파일을 실행할 수 있다.
+has_glob() {
+  case "$1" in
+    *[]['{}()*?!+@\']*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 run_group() {
   local files file failed='' IFS=$'\n'
   if ! files="$(group_files "$1")" || [ -z "$files" ]; then
@@ -72,12 +81,17 @@ run_group() {
   if [ "$1" = hooks ]; then
     files="$files"$'\n'src/.harness/scripts/i18n-check.js
   fi
+  # 이름의 [ ] 나 * 를 다른 파일로 풀지 않는다. 목록을 만드는 group_files 는 glob 을 쓰므로 그 뒤에 끈다.
+  set -f
   # here-string 은 임시 파일을 만들지 못하면 반복을 건너뛰고 통과하므로 쓰지 않는다.
   for file in $files; do
     echo "==> $file"
     # node --test 는 없는 파일을 glob 으로 해석해 시험 0개로 통과하므로 먼저 확인한다.
     if [ ! -f "$file" ]; then
       echo "No such test file: $file" >&2
+      failed="$failed  $file"$'\n'
+    elif has_glob "$file"; then
+      echo "Rename this test file, node --test would read its name as a glob: $file" >&2
       failed="$failed  $file"$'\n'
     elif ! run_file "$file" < /dev/null; then
       failed="$failed  $file"$'\n'
@@ -106,6 +120,7 @@ check_groups() {
   fi
   listed="$(for group in $GROUPS_ALL; do group_files "$group"; done)"
   local IFS=$'\n'
+  set -f
   for file in $tracked; do
     count="$(printf '%s\n' "$listed" | grep -cxF -- "$file")"
     case "$count" in

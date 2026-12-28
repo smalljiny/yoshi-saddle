@@ -20,7 +20,7 @@ CI와 로컬이 같은 스크립트를 쓴다. 시험 파일은 정확히 한 �
 | 그룹 | 내용 |
 |---|---|
 | `harness` | `src/.harness/scripts/`의 Node 시험 |
-| `hooks` | `src/.claude/scripts/` 아래의 Node 시험, 상태줄 시험, `scripts/check-root-drift.test.mjs`, `i18n-check.js` |
+| `hooks` | `src/.claude/scripts/` 아래의 Node 시험, 상태줄 시험, `scripts/check-root-drift.test.mjs`, `scripts/run-tests.test.sh`, `i18n-check.js` |
 | `deploy` | `deploy-harness.test.sh`, `undeploy-harness.test.sh` |
 | `runtime` | `harness-runtime-*.test.sh`, `deploy-harness-runtime.test.sh`, `verify-deploy-parity.sh` |
 | `worktree` | `provision.test.sh`, `teardown.test.sh` |
@@ -30,7 +30,8 @@ CI와 로컬이 같은 스크립트를 쓴다. 시험 파일은 정확히 한 �
 ### `run-tests.sh <group>`
 
 - 시험 하나가 실패해도 나머지를 끝까지 실행하고, 끝에 실패한 시험의 이름을 출력한다.
-- 실패가 하나라도 있거나, 목록에 있는 파일이 없거나, 그룹 이름이 잘못되면 종료 코드 1이다.
+- 실패가 하나라도 있거나, 목록에 있는 파일이 없거나, 파일 이름에 glob 문자(`[`, `*`, `?` 등)가 있거나, 그룹 이름이 잘못되면 종료 코드 1이다.
+- 이름에 glob 문자가 있는 파일은 실행하지 않는다. `node --test`가 이름을 glob으로 풀어 다른 파일을 실행하고 통과할 수 있기 때문이다.
 - 시험의 출력은 고치지 않고 내보낸다. CI가 `SKIP `으로 시작하는 줄을 찾기 때문이다.
 
 ### `run-tests.sh --check`
@@ -73,5 +74,5 @@ CI와 로컬이 같은 스크립트를 쓴다. 시험 파일은 정확히 한 �
 - 브랜치 보호와 필수 검사를 설정하지 않는다. CI가 실패해도 병합할 수 있다.
 - `runtime` 외 그룹에서 건너뛴 시험은 실패로 처리하지 않는다. 로그에서 직접 확인한다.
 - `--check`는 matrix의 `group` 줄만 읽는다. `exclude`로 뺀 그룹은 찾지 못한다.
-- `--check`의 판정을 확인하는 시험은 없다.
+- `run-tests.test.sh`는 두 그룹에 겹친 파일의 판정을 확인하지 않는다.
 - 실패한 시험을 자동으로 다시 돌리지 않는다.
