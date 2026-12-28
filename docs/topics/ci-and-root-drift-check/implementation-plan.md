@@ -156,19 +156,20 @@ PR과 `develop` push마다 macOS에서 전체 시험을 돌리고, 하네스 원
   동작과 출력은 바뀌지 않는다.
   ```
 
-### [ ] Story 4: worktree 시험에서 git maintenance를 끈다
+### [x] Story 4: worktree 시험에서 git maintenance를 끈다
 - **Type**: infra
 - **Goal**: 커밋 직후 저장소를 복사하는 시험이 백그라운드 maintenance 때문에 간헐적으로 실패하지 않게 한다.
 - **Tasks**:
-  - [ ] T4.1 — Disable git maintenance in both worktree test helpers
+  - [x] T4.1 — Disable git maintenance in both worktree test helpers
     - `src/.claude/skills/wf-worktree-context/scripts/provision.test.sh`와 `teardown.test.sh`의 `git_q`에 `-c maintenance.auto=false`를 넣고, 이유를 주석 한 줄로 적는다.
     - 2026-12-28 기준으로 두 파일의 `commit`은 모두 `git_q`를 거친다. `git_q`를 거치지 않는 호출은 `add`, `branch`, `config`, `status`, `rm`, `checkout`과 조회뿐이며 maintenance를 시작하지 않으므로 바꾸지 않는다.
     - `src/.harness/scripts/review-guard-fixture.js`에는 이미 같은 설정이 있으므로 바꾸지 않는다.
-  - [ ] T4.2 — Verify that no fixture commit bypasses the setting
+  - [x] T4.2 — Verify that no fixture commit bypasses the setting
 - **Completion Criteria**:
-  - [ ] `grep -c 'maintenance.auto=false' <파일>`이 두 파일에서 각각 1 이상이다.
-  - [ ] `grep -nE 'git .*(commit|merge|rebase|fetch|pull) ' src/.claude/skills/wf-worktree-context/scripts/provision.test.sh src/.claude/skills/wf-worktree-context/scripts/teardown.test.sh`의 결과에서, 주석과 설명 문자열을 뺀 모든 줄이 `git_q`를 쓴다.
-  - [ ] `bash src/.claude/skills/wf-worktree-context/scripts/provision.test.sh`와 `bash src/.claude/skills/wf-worktree-context/scripts/teardown.test.sh`가 각각 종료 코드 0으로 끝난다.
+  - [x] `grep -c 'maintenance.auto=false' <파일>`이 두 파일에서 각각 1 이상이다.
+  - [x] `grep -nE 'git .*(commit|merge|rebase|fetch|pull) ' src/.claude/skills/wf-worktree-context/scripts/provision.test.sh src/.claude/skills/wf-worktree-context/scripts/teardown.test.sh`의 결과에서, 주석과 설명 문자열을 뺀 모든 줄이 `git_q`를 쓴다.
+  - [x] `bash src/.claude/skills/wf-worktree-context/scripts/provision.test.sh`와 `bash src/.claude/skills/wf-worktree-context/scripts/teardown.test.sh`가 각각 종료 코드 0으로 끝난다.
+- **Done**: c4f9f5cf6c880c43d5e2e6ddacb695b3c4353fb8
 - **Commit**: `test(skill): worktree 시험의 git maintenance를 끈다`
   ```
   커밋 뒤 백그라운드로 도는 maintenance가 .git/objects/maintenance.lock을
