@@ -13,6 +13,7 @@
 #   (14) 해제 뒤 git 이 백업을 무시  (15) 백업 폴더의 무시 파일: 이미 있는 항목, 실패, 옵션, 도움말
 #   (16) .gitignore 의 하네스 블록 상태: 손상, 판정 실패, 정상, 없음
 #   (17) 최상위 폴더 삭제의 dry-run 예고와 실제 결과
+#   (18) .graphifyinclude 가 기록된 옛 매니페스트
 # 저장소 사본에서 실행한다. FAIL 이 하나라도 있으면 exit 1.
 
 set -uo pipefail
@@ -925,5 +926,20 @@ t17() {
   done
 }
 
-fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 t16 t16b t17
+# ---------- (18) 옛 매니페스트의 .graphifyinclude ----------
+t18() {
+  plain p18 .claude/a.md
+  write_manifest "$T" .claude/a.md .graphifyinclude
+  echo mine > "$T/.graphifyinclude"
+  undeploy u18-dry-run --skip-gitignore "$T"
+  check '(18) old manifest with .graphifyinclude, dry-run -> exit 0' ok u18-dry-run
+  check '(18) old manifest with .graphifyinclude, dry-run -> other file announced' says u18-dry-run 'would remove: .claude/a.md'
+  check '(18) old manifest with .graphifyinclude, dry-run -> not announced' silent u18-dry-run 'would remove: .graphifyinclude'
+  undeploy u18-apply --apply --skip-gitignore "$T"
+  check '(18) old manifest with .graphifyinclude, apply -> exit 0' ok u18-apply
+  check '(18) old manifest with .graphifyinclude, apply -> other file removed' gone "$T/.claude/a.md"
+  check '(18) old manifest with .graphifyinclude, apply -> user file unchanged' grep -qx mine "$T/.graphifyinclude"
+}
+
+fx_parallel t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 t16 t16b t17 t18
 fx_finish

@@ -52,8 +52,8 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
 
 | 서브커맨드 | 인자 | 동작 |
 |------------|------|------|
-| `list-src <src-dir>` | positional 1 | src-dir 하위 모든 파일을 src-dir 기준 상대 경로로 정렬(`localeCompare`)해 줄 단위 stdout. **경로 구분자는 항상 `/`** — Windows 의 `path.relative` 가 돌려주는 `\` 를 `/` 로 바꿔, 매니페스트를 플랫폼 간에 공유하고 OBSOLETE 정리의 `/` 기준 경로 분해가 동작하게 한다. **심볼릭 링크는 따라가지 않음** (`Dirent.isSymbolicLink()` skip). 디렉토리 순회는 직접 재귀로 구현해 `readdirSync({recursive:true})` 의 심링크 descent 가 외부 파일을 결과에 포함시키는 회귀를 차단. 복사 제외 대상은 출력하지 않는다. |
-| `read-files <manifest-path>` | positional 1 | 매니페스트의 `files` 배열을 줄 단위 stdout. 각 항목의 `\` 를 `/` 로 정규화한 뒤 출력한다 (이전에 Windows 에서 `\` 구분자로 기록된 매니페스트 호환 — 정규화하지 않으면 PREV − CURRENT 에서 모든 항목이 OBSOLETE 가 된다). 비존재/손상 JSON/`files` 키 부재/배열 아님 → 빈 출력 + stderr 경고 + exit 0 (silent failure 의도, 첫 deploy 시나리오 안전). 정규화 **후** emit 단계에서 path traversal 항목(`..` 세그먼트, 절대경로, `\0`/`\n`/`\r` 포함)은 무시 + stderr 경고 (defense-in-depth — `..\` 형태도 차단). 복사 제외 대상 경로(제외 규칙 도입 전 매니페스트에 들어간 세션 로그 등)도 무시 + stderr 경고 — 정리·undeploy 가 대상의 로컬 데이터를 지우지 않는다. |
+| `list-src <src-dir>` | positional 1 | src-dir 에서 배포가 복사하는 다섯 최상위 항목(`AGENTS.md`, `CLAUDE.md`, `.claude`, `.agents`, `.harness`) 아래의 모든 파일을 src-dir 기준 상대 경로로 정렬(`localeCompare`)해 줄 단위 stdout. **경로 구분자는 항상 `/`** — Windows 의 `path.relative` 가 돌려주는 `\` 를 `/` 로 바꿔, 매니페스트를 플랫폼 간에 공유하고 OBSOLETE 정리의 `/` 기준 경로 분해가 동작하게 한다. **심볼릭 링크는 따라가지 않음** (`Dirent.isSymbolicLink()` skip). 디렉토리 순회는 직접 재귀로 구현해 `readdirSync({recursive:true})` 의 심링크 descent 가 외부 파일을 결과에 포함시키는 회귀를 차단. 복사 제외 대상은 출력하지 않는다. 파일 이름에 줄바꿈이 있으면 목록을 내지 않고 non-zero exit — 한 줄에 경로 하나인 출력에서 다른 경로로 갈라지는 것을 막는다. `scripts/deploy-harness.test.sh` 가 최상위 항목과 배포 스크립트의 `ITEMS` 가 같은지 검사한다. |
+| `read-files <manifest-path>` | positional 1 | 매니페스트의 `files` 배열을 줄 단위 stdout. 각 항목의 `\` 를 `/` 로 정규화한 뒤 출력한다 (이전에 Windows 에서 `\` 구분자로 기록된 매니페스트 호환 — 정규화하지 않으면 PREV − CURRENT 에서 모든 항목이 OBSOLETE 가 된다). 비존재/손상 JSON/`files` 키 부재/배열 아님 → 빈 출력 + stderr 경고 + exit 0 (silent failure 의도, 첫 deploy 시나리오 안전). 정규화 **후** emit 단계에서 path traversal 항목(`..` 세그먼트, 절대경로, `\0`/`\n`/`\r` 포함)은 무시 + stderr 경고 (defense-in-depth — `..\` 형태도 차단). 복사 제외 대상 경로(제외 규칙 도입 전 매니페스트에 들어간 세션 로그 등)도 무시 + stderr 경고 — 정리·undeploy 가 대상의 로컬 데이터를 지우지 않는다. `.graphifyinclude` 도 무시 + stderr 경고 — 옛 매니페스트에 기록됐지만 배포한 적이 없어, 대상의 같은 이름 파일은 사용자의 것이다. |
 | `write <target-manifest> <files-list-path> --commit=<sha> --branch=<name> [--dirty=true\|false]` | positional 2 + 옵션 3 | files-list 의 줄을 정렬·중복제거해 매니페스트 JSON 작성. `--commit=`/`--branch=` 빈 값 → `null` 기록. `--dirty` 는 `true`/`false` 외 값·생략이면 `null`. 부모 디렉토리 자동 생성. 원자적 쓰기: 같은 폴더에 난수 이름의 임시 파일을 새로 만들어(`wx`) 쓴 뒤 `rename` 하고, 실패하면 임시 파일을 지운다. 예측할 수 있는 이름에 미리 놓인 링크를 거쳐 대상 밖의 파일을 덮어쓰지 않으며, `.gitignore` 블록 제거도 같은 방식이다. JSON 들여쓰기 2칸 + 끝 개행. |
 | `list-excludes` | 없음 | 복사 제외 패턴(rsync 형식: `.DS_Store`, `.claude/sessions/`, `.claude/settings.local.json`, `.claude/checkpoints.log`, `.harness/runtime/.venv`)을 줄 단위 stdout. `list-src`·`read-files` 가 쓰는 규칙과 같으며, `scripts/deploy-harness.test.sh` (j) 가 `COMMON_RSYNC_OPTS` 와의 일치를 검사한다. |
 | `gitignore-block-state <gitignore-path>` | positional 1 | 하네스 블록의 상태 `none`·`intact`·`damaged` 중 하나를 한 줄로 출력한다. 기준은 아래 "`.gitignore` 하네스 블록". 파일을 읽지 못하면 stdout 없이 non-zero exit. 배포와 배포 해제가 블록이 있는지 판단할 때 쓴다. |
@@ -82,7 +82,7 @@ JSON I/O 와 `src/` 파일 열거는 `src/.harness/scripts/deploy-manifest.js` (
 3. 임시 파일 6종 + 임시 helper 디렉토리 mktemp + trap EXIT 정리 (cp stage 포함).
    끝날 때(실패 포함) 저장한 백업이 없는 이번 백업 폴더와, 이번 실행이 만든 빈 `.harness-backups` 도 지운다
 4. HELPER 존재 확인 후 임시 사본을 mktemp -d 안에 .js 확장자로 복사 (TEMP_WRITE_HELPER)
-5. HELPER list-src 호출 → CURRENT_FILES_LIST
+5. HELPER list-src 호출 → CURRENT_FILES_LIST (실패하면 대상을 바꾸기 전에 중단)
 6. git rev-parse 로 SOURCE_COMMIT, SOURCE_BRANCH 수집 (실패 시 빈 값 → 헬퍼가 null 기록)
 7. mode 분기 + TARGET_DIR 결정 + path traversal 안전 검사, info 출력 (mode/source/target/copy tool)
 7a. check_runtime_ownership: `.harness`·`.harness/runtime` 이 링크이거나 접근할 수 없거나, `setup.sh` 가 폴더이거나, 하네스의 것이 아닌 `.harness/runtime/.venv` 가 있으면
@@ -285,7 +285,7 @@ S1 self-sync / S2 첫 외부 배포 / S3 보존 대상이 있는 재배포 / S4 
   - `--no-backup` 이나 `--skip-gitignore` 로 해제하면 이전 백업이 git 에서 무시된다고 보장하지 않는다. 이미 git 이 추적하는 백업 파일도 무시 규칙의 대상이 아니다.
   - 백업을 확인하고 지우거나 되돌리는 일은 사용자가 직접 한다.
 - **external 대상 경로 형식**: Windows Git Bash 에서 대상 경로는 `/c/...` 형식으로 넘긴다 (`make_absolute_path` 는 `C:/...` 를 상대 경로로 취급한다).
-- **테스트 커버리지**: 헬퍼는 `node:test` 69 단위 테스트(하네스 블록의 상태 판정과 블록 밖 바이트 보존, 임시 파일 링크 회귀, 복사 제외 규칙·`--dirty` 포함, list-src/read-files/write 정상·엣지 + `/` 구분자 + 레거시 `\` 정규화·`..\` 차단 + 심볼릭 링크 회귀 + path traversal 가드 + non-string entry skip). 심볼릭 링크 회귀 테스트는 Windows 에서 symlink 생성이 EPERM(개발자 모드 꺼짐)이면 skip 한다. deploy-harness.sh 는 `scripts/verify-deploy-parity.sh` 의 S1~S5 시나리오로 검증한다. 상위 폴더 링크 검사와 `CDPATH` 는 `scripts/deploy-harness-runtime.test.sh` 와 `scripts/undeploy-harness.test.sh` 가 검증한다. 백업 폴더(미리 놓인 링크, 만들 수 없는 경우, 빈 폴더 정리)는 `deploy-harness-runtime.test.sh` 의 (12) 가 두 복사 도구로, `undeploy-harness.test.sh` 의 (11), (3) 의 `.venv` 삭제 실패, (4) 의 잠금 뒤 재검사가 검증한다. 임시 파일 정리는 (12) 만 검증한다. 두 시험은 시각을 고정하는 가짜 `date` 로 옛 백업 이름의 자리에 링크를 미리 놓는다. 배포 해제가 원본 헬퍼를 쓰는지는 `undeploy-harness.test.sh` 의 (10) 이 검증한다. 링크의 백업은 (12), 링크인 `.gitignore` 는 (13), 해제 뒤의 git 상태와 백업 폴더의 무시 파일은 (14) 와 (15) 가 검증한다. 하네스 블록의 상태별 동작은 `deploy-harness-runtime.test.sh` 의 (13) 과 `undeploy-harness.test.sh` 의 (16) 이, 빈 폴더 예고와 실제 결과의 비교는 각각 (14) 와 (17) 이 검증한다. 무시 파일이 있는지 확인한 직후에 다른 항목이 끼어드는 경우(`noclobber`)는 시험하지 않는다.
+- **테스트 커버리지**: 헬퍼는 `node:test` 73 단위 테스트(하네스 블록의 상태 판정과 블록 밖 바이트 보존, 임시 파일 링크 회귀, 복사 제외 규칙·`--dirty` 포함, list-src/read-files/write 정상·엣지 + `/` 구분자 + 레거시 `\` 정규화·`..\` 차단 + 심볼릭 링크 회귀 + path traversal 가드 + non-string entry skip). 심볼릭 링크 회귀 테스트는 Windows 에서 symlink 생성이 EPERM(개발자 모드 꺼짐)이면 skip 한다. deploy-harness.sh 는 `scripts/verify-deploy-parity.sh` 의 S1~S5 시나리오로 검증한다. 상위 폴더 링크 검사와 `CDPATH` 는 `scripts/deploy-harness-runtime.test.sh` 와 `scripts/undeploy-harness.test.sh` 가 검증한다. 백업 폴더(미리 놓인 링크, 만들 수 없는 경우, 빈 폴더 정리)는 `deploy-harness-runtime.test.sh` 의 (12) 가 두 복사 도구로, `undeploy-harness.test.sh` 의 (11), (3) 의 `.venv` 삭제 실패, (4) 의 잠금 뒤 재검사가 검증한다. 임시 파일 정리는 (12) 만 검증한다. 두 시험은 시각을 고정하는 가짜 `date` 로 옛 백업 이름의 자리에 링크를 미리 놓는다. 배포 해제가 원본 헬퍼를 쓰는지는 `undeploy-harness.test.sh` 의 (10) 이 검증한다. 링크의 백업은 (12), 링크인 `.gitignore` 는 (13), 해제 뒤의 git 상태와 백업 폴더의 무시 파일은 (14) 와 (15) 가 검증한다. 하네스 블록의 상태별 동작은 `deploy-harness-runtime.test.sh` 의 (13) 과 `undeploy-harness.test.sh` 의 (16) 이, 빈 폴더 예고와 실제 결과의 비교는 각각 (14) 와 (17) 이 검증한다. 무시 파일이 있는지 확인한 직후에 다른 항목이 끼어드는 경우(`noclobber`)는 시험하지 않는다.
 
 ## 관련 파일
 
@@ -295,6 +295,7 @@ S1 self-sync / S2 첫 외부 배포 / S3 보존 대상이 있는 재배포 / S4 
 - `scripts/verify-deploy-parity.sh` — 복사 경로별 S1~S5 검증과 rsync·cp 결과 비교.
 - `src/.harness/scripts/deploy-manifest.js` — JSON I/O + 파일 열거 헬퍼.
 - `src/.harness/scripts/deploy-manifest.test.js` — 헬퍼 단위 테스트.
+- [`root-drift-check.md`](root-drift-check.md) — `list-src`·`read-files` 로 루트 사본과 `src/` 를 비교하는 검사.
 - [`src-layout.md`](src-layout.md) — `src/` 레이아웃과 deploy-harness.sh 모드 요약.
 - [`../cross-platform-support.md`](../cross-platform-support.md) — 플랫폼별 지원 범위와 검증 방법.
 

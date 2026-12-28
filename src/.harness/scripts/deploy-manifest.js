@@ -17,6 +17,19 @@ const SUBCOMMANDS = ['list-src', 'read-files', 'write', 'list-excludes', 'gitign
 const GITIGNORE_BEGIN = '# BEGIN harness local ignores'
 const GITIGNORE_END = '# END harness local ignores'
 
+// 배포가 복사하는 src/ 의 최상위 항목. deploy-harness.sh 의 ITEMS 와 같아야 하며 deploy-harness.test.sh 가 확인한다.
+const DEPLOY_ITEMS = [
+  'AGENTS.md',
+  'CLAUDE.md',
+  '.claude',
+  '.agents',
+  '.harness',
+]
+
+// 옛 list-src 는 복사하지 않는 이 파일도 매니페스트에 기록했다. 대상에 있는 같은 이름의 파일은 사용자의 것이다.
+// rsync 제외 옵션과 관계없으므로 EXCLUDE_PATTERNS 에 넣지 않는다.
+const NEVER_DEPLOYED = '.graphifyinclude'
+
 // 복사 단계(deploy-harness.sh 의 COMMON_RSYNC_OPTS·apply_excludes)가 옮기지 않는 경로.
 // 매니페스트는 "설치한 파일"만 담아야 정리·undeploy 가 대상의 사용자 데이터를 지우지 않으므로
 // list-src(새 매니페스트)와 read-files(옛 매니페스트 판독)가 같은 규칙을 쓴다.
@@ -98,6 +111,7 @@ function cmdListSrc(positional) {
     die(`list-src: src path is not a directory: ${srcDir}`)
   }
 
+  // 배포가 복사하는 최상위 항목 아래만 나열한다. 그 밖의 파일을 기록하면 배포 해제가 사용자의 파일을 지운다.
   // 직접 재귀: readdirSync({recursive:true})는 심링크 디렉토리를 descent 해 외부 파일을
   // 결과에 포함시키므로 사용 불가. lstat 의미의 isSymbolicLink() 로 심링크는 모두 스킵한다.
   const files = []
@@ -106,6 +120,7 @@ function cmdListSrc(positional) {
     const dir = stack.pop()
     for (const ent of readdirSync(dir, { withFileTypes: true })) {
       if (ent.isSymbolicLink()) continue
+      if (dir === srcDir && !DEPLOY_ITEMS.includes(ent.name)) continue
       const full = join(dir, ent.name)
       if (ent.isDirectory()) {
         stack.push(full)
@@ -113,7 +128,10 @@ function cmdListSrc(positional) {
         // Windows의 path.relative는 '\'를 돌려준다. manifest는 플랫폼 간 공유되고
         // obsolete 정리가 '/'로 경로를 분해하므로 구분자를 '/'로 통일한다.
         const rel = relative(srcDir, full).split(sep).join('/')
-        if (!isExcluded(rel)) files.push(rel)
+        if (isExcluded(rel)) continue
+        // 출력은 한 줄에 경로 하나다. 줄바꿈이 든 이름은 다른 경로 둘로 갈라진다.
+        if (/[\n\r]/.test(rel)) die(`list-src: file name contains a line break: ${JSON.stringify(rel)}`)
+        files.push(rel)
       }
     }
   }
@@ -160,6 +178,10 @@ function cmdReadFiles(positional) {
     const entry = rawEntry.replaceAll('\\', '/')
     if (entry.startsWith('/') || /(?:^|\/)\.\.(?:\/|$)/.test(entry) || /[\0\n\r]/.test(entry)) {
       warn(`read-files: ignoring suspicious path: ${entry}`)
+      continue
+    }
+    if (entry === NEVER_DEPLOYED) {
+      warn(`read-files: ignoring path that was never deployed: ${entry}`)
       continue
     }
     // 제외 규칙 도입 전의 매니페스트에는 복사하지 않은 경로(세션 로그 등)가 들어 있다.

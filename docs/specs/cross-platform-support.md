@@ -71,4 +71,5 @@
 - **external deploy 대상 경로 형식**: Git Bash에서는 `/c/...` 형식으로 넘긴다. `C:/...`는 상대 경로로 취급되어 실패한다.
 - **cp 대체 경로와 rsync의 차이**: 대상에 파일↔디렉토리 타입 충돌이나 디렉토리 symlink가 있으면 동작이 다르다. dry-run 출력은 전체 복사 목록이다. 상세는 [`infrastructure/deploy-manifest.md`](infrastructure/deploy-manifest.md#제약사항).
 - **줄바꿈 정책**: `*.sh`만 `eol=lf`로 고정한다. 다른 확장자는 `core.autocrlf` 설정을 따른다.
-- **CI·WSL**: 범위 밖.
+- **CI**: macOS에서만 실행한다([`infrastructure/ci.md`](infrastructure/ci.md)). Windows와 Linux는 CI로 확인하지 않는다.
+- **WSL**: 범위 밖.

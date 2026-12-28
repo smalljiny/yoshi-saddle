@@ -544,7 +544,7 @@ HELPER="$SOURCE_DIR/.harness/scripts/deploy-manifest.js"
 [ -d "$SOURCE_DIR" ] || die "src/ layout not found at $SOURCE_DIR — run this from the harness root after Task 1"
 
 # 매니페스트 작성용 임시 파일 3종.
-# CURRENT_FILES_LIST       : src/ 의 현재 모든 파일 (deploy-manifest.js list-src 결과)
+# CURRENT_FILES_LIST       : src/ 에서 ITEMS 아래의 현재 파일 (deploy-manifest.js list-src 결과)
 # THIS_DEPLOY_SKIPPED_LIST : 이번 deploy 에서 손대지 않은 특수 파일 (CLAUDE.md/AGENTS.md/commit-scopes.md skip 케이스)
 # MANIFEST_FILES_LIST      : 매니페스트의 files 필드에 기록할 파일 (= CURRENT − THIS_DEPLOY_SKIPPED)
 #

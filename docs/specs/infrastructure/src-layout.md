@@ -30,7 +30,9 @@ harness/
 ├── CLAUDE.md                   활성
 ├── AGENTS.md                   활성
 └── scripts/
-    └── deploy-harness.sh       self-sync + 외부 배포 실행 진입점
+    ├── deploy-harness.sh       self-sync + 외부 배포 실행 진입점
+    ├── check-root-drift.mjs    루트 사본과 src/의 차이 검사 (배포 안 함)
+    └── run-tests.sh            시험 그룹 실행 (배포 안 함)
 ```
 
 `src/`에서 제외하는 런타임 로컬 파일: `.claude/sessions/`, `.claude/settings.local.json`, `.claude/checkpoints.log`, `docs/_local/`, `node_modules/`, `references/`.
@@ -251,7 +253,7 @@ Codex CLI는 `@import` 구문을 지원하지 않는다. 따라서 AGENTS.md는 
 
 ### harness-guide.md 동기화 의무
 
-루트 `.harness/harness-guide.md`와 `src/.harness/harness-guide.md`는 항상 동일해야 한다. self-sync(`./scripts/deploy-harness.sh`) 실행이 이 일치를 보장한다. 어느 한쪽을 직접 편집한 경우에는 반드시 self-sync를 실행해 일치 상태를 복원한다.
+루트 `.harness/harness-guide.md`와 `src/.harness/harness-guide.md`는 항상 동일해야 한다. self-sync(`./scripts/deploy-harness.sh`) 실행이 이 일치를 보장한다. 어느 한쪽을 직접 편집한 경우에는 반드시 self-sync를 실행해 일치 상태를 복원한다. 루트 사본이 `src/`와 다르면 세션 시작 때 알림이 나온다([`root-drift-check.md`](root-drift-check.md)). 추적되는 `CLAUDE.md`는 CI도 비교한다([`ci.md`](ci.md)).
 
 ### /flow-init 마커 의존성
 

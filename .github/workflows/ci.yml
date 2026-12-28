@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+# PR은 새 커밋이 오면 앞선 실행을 취소한다. develop push는 실행마다 묶음이 달라 취소되거나 밀려나지 않는다.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: test (${{ matrix.group }})
+    runs-on: macos-26
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [harness, hooks, deploy, runtime, worktree]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 이미지의 도구를 그대로 쓰므로, 버전이 바뀌면 시험이 실패하기 전에 원인을 알린다.
+      - name: Check tool versions
+        run: |
+          bash --version
+          node --version
+          git --version
+          bash_version="$(bash -c 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"')"
+          if [ "$bash_version" != 3.2 ]; then
+            echo "::error::Expected bash 3.2 but found $bash_version"
+            exit 1
+          fi
+          node_version="$(node --version)"
+          case "$node_version" in
+            v24.*) ;;
+            *)
+              echo "::error::Expected Node 24 but found $node_version"
+              exit 1
+              ;;
+          esac
+
+      # 시험은 uv 캐시를 임시 폴더에 둔다. 액션의 캐시를 켜면 저장할 것이 없어 job이 실패한다.
+      - name: Install uv
+        if: matrix.group == 'runtime'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Show uv version
+        if: matrix.group == 'runtime'
+        run: uv --version
+
+      - name: Run tests
+        id: tests
+        env:
+          GROUP: ${{ matrix.group }}
+        run: bash scripts/run-tests.sh "$GROUP" 2>&1 | tee "$RUNNER_TEMP/tests.log"
+
+      # uv가 없으면 실제 uv 시험이 건너뛴 채 통과하므로 건너뛴 시험을 실패로 본다.
+      - name: Check for skipped tests
+        if: ${{ !cancelled() && matrix.group == 'runtime' && steps.tests.outcome != 'skipped' }}
+        run: |
+          status=0
+          grep '^SKIP ' "$RUNNER_TEMP/tests.log" || status=$?
+          case "$status" in
+            0)
+              echo "::error::The runtime group skipped the tests listed above"
+              exit 1
+              ;;
+            1) echo "No skipped tests" ;;
+            *)
+              echo "::error::Could not read the test log"
+              exit 1
+              ;;
+          esac
+
+      - name: Check that the tests left the working tree clean
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        run: |
+          changes="$(git status --porcelain)"
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            echo "::error::The tests changed the working tree"
+            exit 1
+          fi
+
+  checks:
+    name: checks
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that every test file belongs to one group
+        run: bash scripts/run-tests.sh --check
+
+      - name: Compare CLAUDE.md with src/CLAUDE.md
+        if: ${{ !cancelled() }}
+        run: |
+          if ! cmp CLAUDE.md src/CLAUDE.md; then
+            echo "::error::CLAUDE.md differs from src/CLAUDE.md. Run 'bash scripts/deploy-harness.sh' and commit CLAUDE.md."
+            exit 1
+          fi

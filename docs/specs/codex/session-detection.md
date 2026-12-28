@@ -70,7 +70,7 @@ TTL 기반 캐시(1시간)로 매 세션의 동기 블로킹을 막고, 감지 �
 
 세션 시작마다 실행한다.
 
-1. `dev-context.json`을 읽어 이전 컨텍스트를 `console.log`로 출력한다. 출력은 영어이며 `[Context restore]` 태그로 시작한다(`Topic: <topic> | phase: <phase>`, `Next Story: <story>`와 `  → Continue with /flow-impl.`, `Plan file: <path>`).
+1. `dev-context.json`을 읽어 이전 컨텍스트를 표준 출력으로 낸다. 출력은 영어이며 `[Context restore]` 태그로 시작한다(`Topic: <topic> | phase: <phase>`, `Next Story: <story>`와 `  → Continue with /flow-impl.`, `Plan file: <path>`). 하네스 원본 저장소에서는 이보다 먼저 루트 사본이 `src/`와 다른지 검사하고, 알릴 것이 있으면 알림과 이전 컨텍스트를 JSON 객체 하나로 낸다([`../infrastructure/root-drift-check.md`](../infrastructure/root-drift-check.md)).
 2. 감지 스크립트를 `spawnSync`로 호출한다(호출당 상한 30초).
    - codex 감지는 항상 실행한다(`/flow-review`의 adversarial-review가 사용).
    - antigravity 감지(`--engine=antigravity`)는 `config.review.engine`이 `antigravity`일 때만 실행한다. 이 값은 `hasOwn` 가드로 읽고, 없으면 빈 문자열로 본다.

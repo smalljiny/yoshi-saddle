@@ -31,6 +31,7 @@ import {
   readRegularFile,
   contextOutput,
   systemMessageOutput,
+  contextWithMessageOutput,
   MAX_OUTPUT_CHARS,
   TRUNCATION_MARK,
 } from './hook-io.js'
@@ -191,6 +192,16 @@ describe('contextOutput / systemMessageOutput', () => {
   test('systemMessageOutput의 키 구조', () => {
     const parsed = JSON.parse(systemMessageOutput('checklist'))
     assert.deepEqual(parsed, { systemMessage: 'checklist' })
+  })
+
+  test('contextWithMessageOutput의 키 구조와 길이 제한', () => {
+    assert.deepEqual(JSON.parse(contextWithMessageOutput('SessionStart', 'notice', 'context')), {
+      systemMessage: 'notice',
+      hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'context' },
+    })
+    const long = JSON.parse(contextWithMessageOutput('SessionStart', 'm'.repeat(2500), 'c'.repeat(2500)))
+    assert.equal(long.systemMessage, 'm'.repeat(2000) + TRUNCATION_MARK)
+    assert.equal(long.hookSpecificOutput.additionalContext, 'c'.repeat(2000) + TRUNCATION_MARK)
   })
 
   test('2,000자 이하는 그대로 둔다', () => {

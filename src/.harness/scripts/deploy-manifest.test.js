@@ -101,12 +101,12 @@ describe('deploy-manifest.js', () => {
     // Windows에서는 '\'가 섞여 나와 실패한다 (obsolete 정리·플랫폼 간 manifest 비교 보호).
     test('출력 경로 구분자는 OS와 무관하게 "/"이다', () => {
       const srcDir = workPath('src')
-      mkdirSync(join(srcDir, 'a', 'b'), { recursive: true })
-      writeFileSync(join(srcDir, 'a', 'b', 'c.md'), 'c\n', 'utf8')
+      mkdirSync(join(srcDir, '.claude', 'a', 'b'), { recursive: true })
+      writeFileSync(join(srcDir, '.claude', 'a', 'b', 'c.md'), 'c\n', 'utf8')
 
       const result = run('list-src', srcDir)
       assert.ok(!result.stdout.includes('\\'), `'\\' 구분자가 없어야 함: ${result.stdout}`)
-      assert.deepEqual(result.stdout.split('\n').filter(Boolean), ['a/b/c.md'])
+      assert.deepEqual(result.stdout.split('\n').filter(Boolean), ['.claude/a/b/c.md'])
     })
 
     test('빈 디렉토리는 결과에 포함되지 않음 (파일만)', () => {
@@ -135,18 +135,45 @@ describe('deploy-manifest.js', () => {
     test('심볼릭 링크는 따라가지 않음 (회귀 보호)', (t) => {
       const srcDir = workPath('src')
       const outsideDir = workPath('outside')
-      mkdirSync(srcDir, { recursive: true })
+      mkdirSync(join(srcDir, '.claude'), { recursive: true })
       mkdirSync(outsideDir, { recursive: true })
-      writeFileSync(join(srcDir, 'real.md'), 'r\n', 'utf8')
+      writeFileSync(join(srcDir, '.claude', 'real.md'), 'r\n', 'utf8')
       writeFileSync(join(outsideDir, 'should-not-appear.md'), 'x\n', 'utf8')
       // src/ 안에 외부 디렉토리/파일을 가리키는 심링크를 만든다.
-      if (!symlinkOrSkip(t, outsideDir, join(srcDir, 'link-to-outside'))) return
-      if (!symlinkOrSkip(t, join(outsideDir, 'should-not-appear.md'), join(srcDir, 'link-to-file.md'))) return
+      if (!symlinkOrSkip(t, outsideDir, join(srcDir, '.claude', 'link-to-outside'))) return
+      if (!symlinkOrSkip(t, join(outsideDir, 'should-not-appear.md'), join(srcDir, '.claude', 'link-to-file.md'))) return
 
       const result = run('list-src', srcDir)
       const lines = result.stdout.split('\n').filter(Boolean)
       // 실제 파일만 포함, 심링크는 isFile()=false 또는 외부 descend 안 됨.
-      assert.deepEqual(lines, ['real.md'])
+      assert.deepEqual(lines, ['.claude/real.md'])
+    })
+
+    for (const [label, name] of [['LF', 'a\nb.md'], ['CR', 'a\rb.md']]) {
+      test(`이름에 줄바꿈(${label})이 있으면 목록을 내지 않고 실패한다`, { skip: process.platform === 'win32' && 'Windows는 이 이름을 허용하지 않는다' }, () => {
+        const srcDir = workPath('src')
+        mkdirSync(join(srcDir, '.claude'), { recursive: true })
+        writeFileSync(join(srcDir, '.claude', 'ok.md'), 'x\n', 'utf8')
+        writeFileSync(join(srcDir, '.claude', name), 'x\n', 'utf8')
+        const result = runExpectFail('list-src', srcDir)
+        assert.notEqual(result.status, 0)
+        assert.equal(result.stdout, '')
+        assert.match(result.stderr, /line break/)
+        assert.ok(result.stderr.includes(JSON.stringify(`.claude/${name}`)))
+      })
+    }
+
+    test('배포하는 다섯 항목 아래의 파일만 출력한다', () => {
+      const srcDir = workPath('src')
+      const deployed = ['.agents/skills/a/SKILL.md', '.claude/a.md', '.harness/scripts/x.js', 'AGENTS.md', 'CLAUDE.md']
+      // 이름이 앞부분만 같은 항목과, 하위에 같은 이름이 있는 항목도 배포하지 않는다
+      const others = ['.graphifyinclude', 'extra/a.md', 'extra/.claude/a.md', '.claude-old/a.md', 'CLAUDE.md.bak']
+      for (const rel of [...deployed, ...others]) {
+        mkdirSync(dirname(join(srcDir, rel)), { recursive: true })
+        writeFileSync(join(srcDir, rel), 'x\n', 'utf8')
+      }
+      const lines = run('list-src', srcDir).stdout.split('\n').filter(Boolean)
+      assert.deepEqual(lines, deployed)
     })
   })
 
@@ -411,14 +438,14 @@ describe('deploy-manifest.js', () => {
 
     test('list-src: "/"가 든 패턴도 rsync 처럼 어느 깊이에서든 맞는다', () => {
       const srcDir = workPath('src')
-      mkdirSync(join(srcDir, 'pkg', '.claude', 'sessions'), { recursive: true })
-      writeFileSync(join(srcDir, 'pkg', '.claude', 'sessions', 'a.jsonl'), '{}\n', 'utf8')
-      writeFileSync(join(srcDir, 'pkg', '.claude', 'checkpoints.log'), 'x\n', 'utf8')
-      writeFileSync(join(srcDir, 'pkg', '.claude', 'keep.md'), 'k\n', 'utf8')
+      mkdirSync(join(srcDir, '.claude', 'pkg', '.claude', 'sessions'), { recursive: true })
+      writeFileSync(join(srcDir, '.claude', 'pkg', '.claude', 'sessions', 'a.jsonl'), '{}\n', 'utf8')
+      writeFileSync(join(srcDir, '.claude', 'pkg', '.claude', 'checkpoints.log'), 'x\n', 'utf8')
+      writeFileSync(join(srcDir, '.claude', 'pkg', '.claude', 'keep.md'), 'k\n', 'utf8')
 
       const lines = run('list-src', srcDir).stdout.split('\n').filter(Boolean)
       assert.ok(!lines.some((l) => l.includes('sessions/') || l.endsWith('checkpoints.log')), lines.join(','))
-      assert.ok(lines.includes('pkg/.claude/keep.md'))
+      assert.ok(lines.includes('.claude/pkg/.claude/keep.md'))
     })
 
     test('read-files: 옛 매니페스트의 제외 경로는 내보내지 않고 stderr 경고', () => {
@@ -434,6 +461,20 @@ describe('deploy-manifest.js', () => {
       assert.deepEqual(result.stdout.split('\n').filter(Boolean), ['.claude/agents/a.md', 'CLAUDE.md'])
       assert.ok(result.stderr.includes('ignoring excluded path: .claude/sessions/2026-11-13.jsonl'))
       assert.ok(result.stderr.includes('ignoring excluded path: .claude/checkpoints.log'))
+    })
+
+    // 복사하지 않는데도 기록하던 옛 매니페스트의 항목. 대상의 같은 이름 파일은 사용자의 것이다
+    test('read-files: 최상위 .graphifyinclude 만 건너뛰고 예전에 배포한 다른 항목은 내보낸다', () => {
+      const manifestPath = workPath('manifest.json')
+      writeFileSync(manifestPath, JSON.stringify({
+        files: ['.codex/skills/spec-review/SKILL.md', '.graphifyinclude', 'docs/.graphifyinclude', 'docs\\.graphifyinclude'],
+      }), 'utf8')
+
+      const result = run('read-files', manifestPath)
+      assert.deepEqual(result.stdout.split('\n').filter(Boolean), [
+        '.codex/skills/spec-review/SKILL.md', 'docs/.graphifyinclude', 'docs/.graphifyinclude',
+      ])
+      assert.equal(result.stderr, 'read-files: ignoring path that was never deployed: .graphifyinclude\n')
     })
 
     test('list-src: 하네스 가상환경은 폴더든 링크든 출력하지 않는다', () => {

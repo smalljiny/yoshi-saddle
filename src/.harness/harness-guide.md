@@ -1,5 +1,5 @@
 ---
-version: 36
+version: 39
 ---
 
 # 하네스 가이드
@@ -124,7 +124,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 
 | 타이밍 | 훅 | 동작 |
 |--------|-----|------|
-| 세션 시작 | SessionStart | dev-context.json 로드, 이전 컨텍스트 복원 |
+| 세션 시작 | SessionStart | dev-context.json 로드, 이전 컨텍스트 복원. 하네스 원본 저장소에서는 루트 사본이 `src/`와 다르면 알림 |
 | `.ts`·`.tsx` 파일 편집 후 (`Edit\|Write`) | PostToolUse (async) | 프로젝트 타입 체크 (`tsconfig.json`과 로컬 `node_modules/.bin/tsc`가 있을 때만). 연속 편집은 마지막 요청 하나로 묶고, 오류가 있으면 다음 턴에 모델에 알림 |
 | JS/TS 파일(`.ts`·`.tsx`·`.js`·`.jsx`·`.mjs`·`.cjs`) 편집 후 (`Edit\|Write`) | PostToolUse | Prettier 포맷 (Prettier 설정 파일과 로컬 `node_modules/prettier`가 있을 때만) |
 | 모든 도구 사용 후 | PostToolUse (async) | 세션 로그 기록 (sessions/<date>.jsonl) |
@@ -133,6 +133,8 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 | 턴 종료 | Stop | console.log 감사. 위반 목록이 바뀔 때만 모델에 알림 |
 
 훅은 `.claude/settings.json`에만 정의하고 command에 인자를 넘기지 않는다. SessionStart를 뺀 훅 스크립트는 이벤트 정보를 stdin JSON으로 받는다.
+
+하네스 원본 저장소의 세션 시작 알림은 체크아웃한 브랜치의 `scripts/check-root-drift.mjs`와 `src/.harness/scripts/deploy-manifest.js`를 실행한다. 새 세션뿐 아니라 세션을 이어서 열 때, `/clear`, 대화 압축 때도 실행한다. 믿지 않는 PR은 내용을 확인하기 전에 세션이 열린 폴더에 체크아웃하지 않고, 체크아웃한 폴더에서 세션을 열거나 self-sync를 실행하지 않는다. 모두 그 PR의 코드를 실행할 수 있고 자동으로 막는 장치는 없다. self-sync가 복사한 루트 사본은 브랜치를 바꿔도 남는다.
 
 ## 컴포넌트 추가 방법
 

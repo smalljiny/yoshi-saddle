@@ -79,7 +79,8 @@ check() {
   if "$@"; then pass "$name"; else fail "$name"; fi
 }
 
-git_q() { git -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
+# maintenance.auto=false: 커밋 뒤 백그라운드 maintenance가 시험 중에 픽스처의 .git을 바꾸지 않게 한다
+git_q() { git -c init.defaultBranch=main -c maintenance.auto=false "$@" >/dev/null 2>&1; }
 
 # wt_ctx <removed|remaining> — worktree docs/_local/dev-context.json 을 쓴다.
 wt_ctx() {
