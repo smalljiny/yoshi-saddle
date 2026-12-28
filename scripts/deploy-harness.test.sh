@@ -17,6 +17,8 @@
 #   (d)–(f) 이전 매니페스트에 없는 .agents/skills/spec-review → 백업/무백업/dry-run 별 덮어쓰기 경고
 #   (g) 보존되는 AGENTS.md 에 .codex/skills/ 문자열      → 파일 보존 + 경고
 #   (h) .agents/skills 를 기록한 매니페스트 위 재배포            → 예약 이름 경고 없음
+#   (n) 매니페스트 헬퍼의 항목 목록                      → deploy-harness.sh 의 ITEMS 와 같음
+#   (o) .graphifyinclude 가 기록된 옛 매니페스트 위 배포  → 대상의 파일을 지우지 않고 새 매니페스트에서 빠짐
 #   (k) 원본·대상의 가상환경이 링크                      → 복사·백업·매니페스트에서 빠지고 링크와 대상 폴더 유지
 #   (l) .harness 나 .harness/runtime 이 링크             → apply_excludes 가 링크를 거쳐 지우지 않음
 #   (m) cp 배포·백업이 중간에 실패                       → 임시 stage 와 백업에 가상환경이 없고 대상 유지
@@ -312,6 +314,30 @@ if [ -s "$WORK/j.rsync" ] && cmp -s "$WORK/j.rsync" "$WORK/j.helper"; then
   pass "(j) rsync excludes match manifest helper excludes"
 else
   fail "(j) rsync excludes match manifest helper excludes"; diff "$WORK/j.rsync" "$WORK/j.helper" | sed 's/^/    /'
+fi
+
+# (n) 매니페스트 헬퍼의 항목 목록과 배포가 복사하는 항목이 같다 (어긋나면 복사하지 않은 파일이 매니페스트에 들어가거나 빠진다).
+sed -n "/^ITEMS=(/,/^)/s/^  \\([^ ]*\\)$/\\1/p" "$DEPLOY" | sort > "$WORK/n.items"
+sed -n "/^const DEPLOY_ITEMS = \\[/,/^\\]/s/^  '\\(.*\\)',$/\\1/p" "$REPO_DIR/src/.harness/scripts/deploy-manifest.js" | sort > "$WORK/n.helper"
+if [ -s "$WORK/n.items" ] && [ -s "$WORK/n.helper" ] && cmp -s "$WORK/n.items" "$WORK/n.helper"; then
+  pass "(n) deploy items match manifest helper items"
+else
+  fail "(n) deploy items match manifest helper items"; diff "$WORK/n.items" "$WORK/n.helper" | sed 's/^/    /'
+fi
+
+# (o) 복사하지 않는 .graphifyinclude 를 기록하던 옛 매니페스트 위에 배포해도 사용자의 같은 이름 파일이 남는다
+TO="$WORK/to"; mkdir -p "$TO/.harness"
+printf 'mine\n' > "$TO/.graphifyinclude"
+printf '.graphifyinclude\nCLAUDE.md\n' > "$WORK/to.files"
+"$REAL_NODE" "$REPO_DIR/src/.harness/scripts/deploy-manifest.js" write \
+  "$TO/.harness/.deploy-manifest.json" "$WORK/to.files" --commit=old --branch=old > /dev/null
+run_deploy so "$WORK" pass -- "$DEPLOY" --no-backup --skip-gitignore "$TO"
+if [ "$(rc_of so)" = 0 ] && grep -qx mine "$TO/.graphifyinclude" \
+  && grep -qF '"CLAUDE.md"' "$TO/.harness/.deploy-manifest.json" \
+  && ! grep -qF '.graphifyinclude"' "$TO/.harness/.deploy-manifest.json"; then
+  pass "(o) old manifest with .graphifyinclude -> user file kept, not in the new manifest"
+else
+  fail "(o) old manifest with .graphifyinclude (rc=$(rc_of so))"; sed 's/^/    /' "$WORK/so.out"
 fi
 
 # ---------- 하네스 가상환경(.harness/runtime/.venv) 제외 ----------
