@@ -29,6 +29,7 @@ src/.harness/scripts/
   review-guard-lib.js                         # 이름·수락 검사·기록·복구 도우미
   review-guard-git.js                         # git 실행 고정·작업 트리 지문·git 메타데이터 무결성
   validate-path.js                            # 등록 경로 검증
+  spec-anchor-check.js                        # spec-review의 결정 기록 앵커 검사 (읽기 전용)
 src/.harness/review/antigravity-settings.json # agy 세션 설정 프로필
 src/.harness/contracts/{spec,plan}-review.md  # 보고서 형식 계약
 ```
@@ -90,7 +91,7 @@ Path Check는 필드마다(spec은 `spec`, plan은 `plan` 다음 `spec`) 다음 
 | R1 엔진 선택, R2 경로 확인 | 실행 | 실행 |
 | R3 게이트 | 감지 후 캐시 확인. 실패는 `switchable` | 건너뜀 |
 | R4 snapshot | 실행 | 실행 |
-| R5 코드 해시 | 가드 스크립트·`dev-context.js`·`validate-path.js`·`antigravity-settings.json`의 `shasum -a 256` | 건너뜀 |
+| R5 코드 해시 | 가드 스크립트·`dev-context.js`·`validate-path.js`·`spec-anchor-check.js`·`antigravity-settings.json`의 `shasum -a 256` | 건너뜀 |
 | R6 리뷰 | 엔진 호출(`mktemp` 로그 디렉토리, 한 번의 Bash 호출, 제한 codex 360초·antigravity 600초) | C1–C4 |
 | R7 코드 해시 재확인 | R5와 비교 | 건너뜀 |
 | R8 verify | 실행 | 건너뜀 |
@@ -260,7 +261,7 @@ snapshot 이후의 git 호출은 기록된 위치(`GIT_DIR`·`GIT_COMMON_DIR`·`
 | `toolPermission` | `request-review` |
 | `enableTerminalSandbox` | `true` |
 | `allowNonWorkspaceAccess` | `false` |
-| `permissions.allow` | `command(node .harness/scripts/dev-context.js)`, `command(node .harness/scripts/lang.js)`, `command(grep)`, `command(date)` |
+| `permissions.allow` | `command(node .harness/scripts/dev-context.js)`, `command(node .harness/scripts/lang.js)`, `command(node .harness/scripts/spec-anchor-check.js)`, `command(grep)`, `command(date)` |
 
 세션 `--settings`의 `permissions`는 사용자 전역 allow 규칙을 대체한다. agy는 최소 버전 1.5.18 이상에서 가용으로 판정한다.
 
@@ -288,7 +289,12 @@ snapshot 이후의 git 호출은 기록된 위치(`GIT_DIR`·`GIT_COMMON_DIR`·`
 - **agy 질문 분기**: 호출자 기록 모드 프롬프트에 대상 경로가 없고 `dev-context.js`로도 해결하지 못하면 질문 없이 멈춘다(plan-review 1회 실측). 발행과 상태 변경은 없다.
 - **시간 제한**: agy `--print-timeout 600s`. 120s에서는 실제 스펙의 spec-review가 시간 초과로 끝났다(60KB 스펙은 113.6초로 여유가 작았다). 어댑터의 Bash 호출 제한은 codex 360000ms, antigravity 600000ms(도구 최대치)라 agy가 600s를 다 쓰면 Bash 호출이 먼저 끝나 시간 초과로 처리될 수 있다. 넘으면 `switchable`로 분류된다(발행 없음, 미측정).
 - **agy 할당량 초과 문구**: 미확인. 비-0 종료로 처리한다.
-- **알려진 제한**: spec-review의 결정 기록 앵커 검사(`node -e`)가 agy allowlist 밖이라, 결정 행이 있는 `spec-decisions.md`를 가진 토픽을 agy로 리뷰하면 자동 거부될 수 있다(미측정).
+- **앵커 검사 명령**: spec-review는 결정 기록이 있으면 `node .harness/scripts/spec-anchor-check.js "<decisions-path>" "<spec-path>"`를 실행해 기각한 지적의 앵커 줄이 현재 스펙에 있는지 확인한다. 이 명령은 agy allowlist에 있고, `accepted` 행과 `rejected` 행이 있는 토픽의 agy 리뷰가 발행까지 끝났다(2026-12-28, agy 1.6.4, 2회).
+  - 완전한 앵커마다 `R<n>-<k> present` 또는 `R<n>-<k> absent` 한 줄을 낸다. 앵커를 읽는 규칙은 `.harness/contracts/spec-decisions.md`의 Parsing 0–5다.
+  - 종료 코드는 결정 기록이 없거나 검사를 마치면 0, 스펙을 읽지 못하면 1, 인자가 두 개가 아니면 2다.
+  - 0이 아닌 종료 코드는 검사 실패다. 리뷰어는 인자를 고쳐 한 번 더 실행하고, 또 실패하면 보고서를 쓰지 않고 멈춘다(실패 상황은 미측정).
+  - `doc-reviewer`는 이 명령을 실행하지 않고 같은 규칙으로 파일을 읽어 검사한다.
+  - `spec-anchor-check.test.js`는 스킬 지침, allowlist, R5 해시 목록이 이 명령과 일치하는지 확인한다.
 - **git 설정**: 실행 전부터 있던 사용자 전역 설정(`~/.gitconfig`의 필터 등)은 신뢰한다. 서브모듈 작업 트리 안의 변경은 검사하지 않는다(gitlink 변경과 추적되지 않는 새 중첩 저장소는 잡힌다).
 
 ## Constraints
@@ -320,3 +326,8 @@ snapshot 이후의 git 호출은 기록된 위치(`GIT_DIR`·`GIT_COMMON_DIR`·`
 | 루트 지침 파일: 무시돼도 디스크에서 직접 비교한다 | `CLAUDE.local.md`는 보통 무시된 상태로 쓰여 목록에 더하는 것만으로는 보호되지 않는다. 6개뿐이라 비용이 없다 |
 | Antigravity의 다른 폴더 이름과 `.gemini/`: 보호 대상에 넣는다 | 공식 문서가 자동으로 읽는다고 적은 경로다. 이 이름을 다른 용도로 쓰는 저장소는 드물고, 그런 저장소에서도 리뷰 중에 바뀔 때만 영향이 있다 |
 | 엔진이 읽는 경로의 근거: Codex는 실행과 문서, 나머지는 공식 문서로 확인한다 | 문서가 경로를 명시한다. 엔진이 실제로는 읽지 않더라도 보호 대상이 하나 늘 뿐 놓치는 것은 없다 |
+| 앵커 검사: 전용 스크립트로 실행하고 그 명령만 agy에 허용한다 | `node -e`를 허용하면 리뷰어가 임의 코드를 실행할 수 있다 |
+| 앵커 검사 파일명: `spec-anchor-check.js` | 스펙 리뷰 전용임이 드러난다 |
+| 앵커 검사의 인자 개수 오류: 사용법을 내고 2로 끝난다 | 0으로 끝나면 잘못된 호출이 "앵커 없음"으로 보인다 |
+| 허용 명령 일치 시험의 범위: 앵커 검사 명령만 확인한다 | 스킬의 모든 명령을 비교하려면 Markdown 해석 규칙이 필요하고 시험이 깨지기 쉽다 |
+| Claude 리뷰의 앵커 검사: 명령 없이 한다 | `doc-reviewer`는 명령을 실행하지 않는 읽기 전용 에이전트다 |
