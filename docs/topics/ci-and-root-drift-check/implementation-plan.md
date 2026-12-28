@@ -26,34 +26,35 @@ PR과 `develop` push마다 macOS에서 전체 시험을 돌리고, 하네스 원
 
 ## Story List
 
-### [ ] Story 1: 매니페스트를 배포가 복사하는 항목으로 한정한다
+### [x] Story 1: 매니페스트를 배포가 복사하는 항목으로 한정한다
 - **Type**: infra
 - **Goal**: 새 매니페스트에 배포하는 다섯 항목만 기록하고, 옛 매니페스트의 `.graphifyinclude` 때문에 대상의 파일이 지워지지 않게 한다.
 - **Tasks**:
-  - [ ] T1.1 — Add failing tests for list-src items and the .graphifyinclude skip
+  - [x] T1.1 — Add failing tests for list-src items and the .graphifyinclude skip
     - `src/.harness/scripts/deploy-manifest.test.js`
     - `list-src`: 다섯 항목(`AGENTS.md`, `CLAUDE.md`, `.claude`, `.agents`, `.harness`)과 그 밖의 최상위 파일·폴더(`.graphifyinclude`, `extra/a.md`)가 함께 있으면 다섯 항목 아래의 파일만 출력한다. 항목 일부가 없는 `src/`는 지금처럼 있는 것만 출력한다.
     - `read-files`: `.graphifyinclude`만 건너뛰고 stderr에 알린다. 예전에 배포한 다른 최상위 항목(`.codex/skills/spec-review/SKILL.md`)은 그대로 출력한다.
     - 다섯 항목 밖의 경로를 fixture로 쓰는 기존 `list-src` 시험 세 개(`a/b/c.md`, `real.md`, `pkg/.claude/…`)는 `.claude/` 아래로 옮긴다. 검증하는 내용(구분자, 링크, 깊이와 무관한 제외)은 유지한다.
-  - [ ] T1.2 — Add failing deploy and undeploy tests for old manifests
+  - [x] T1.2 — Add failing deploy and undeploy tests for old manifests
     - `scripts/deploy-harness.test.sh`: 새 케이스 두 개와 머리말 설명을 추가한다.
       - `deploy-manifest.js`의 항목 목록과 `deploy-harness.sh`의 `ITEMS`를 각각 뽑아 정렬한 뒤 비교한다. 케이스 (j)처럼 뽑은 목록이 비어 있으면 실패로 본다.
       - `.graphifyinclude`가 기록된 옛 매니페스트와 사용자의 `.graphifyinclude`가 있는 대상에 배포하면 파일 내용이 그대로이고, 새 매니페스트에는 그 항목이 없다.
     - `scripts/undeploy-harness.test.sh`: 같은 상태의 대상에서 dry-run은 `.graphifyinclude`를 지울 대상으로 표시하지 않고, `--apply` 뒤에도 파일 내용이 그대로다.
-  - [ ] T1.3 — Limit list-src to the five deployed items
+  - [x] T1.3 — Limit list-src to the five deployed items
     - `src/.harness/scripts/deploy-manifest.js`: 항목 상수를 두고 `src/`의 최상위에서 이 이름만 고른다. 하위 순회, 링크 건너뛰기, `EXCLUDE_PATTERNS` 적용, 정렬은 바꾸지 않는다.
     - 상수 옆 주석에 `deploy-harness.sh`의 `ITEMS`와 같아야 하며 시험이 확인한다고 적는다.
-  - [ ] T1.4 — Skip .graphifyinclude in read-files with a separate rule
+  - [x] T1.4 — Skip .graphifyinclude in read-files with a separate rule
     - `EXCLUDE_PATTERNS`와 `list-excludes`의 출력은 바꾸지 않는다. 구분자를 정규화한 경로가 `.graphifyinclude`와 정확히 같을 때만 건너뛴다.
-  - [ ] T1.5 — Update the comments that describe the file list
+  - [x] T1.5 — Update the comments that describe the file list
     - `scripts/deploy-harness.sh`의 "src/ 의 현재 모든 파일" 설명과 `deploy-manifest.js`의 관련 주석을 새 동작에 맞춘다.
 - **Completion Criteria**:
-  - [ ] `(cd src && node --test .harness/scripts/deploy-manifest.test.js)`가 종료 코드 0으로 끝난다.
-  - [ ] `bash scripts/deploy-harness.test.sh`가 종료 코드 0으로 끝나고, 출력에 항목 목록 비교와 옛 매니페스트 배포의 `PASS` 줄이 있다.
-  - [ ] `bash scripts/undeploy-harness.test.sh`가 종료 코드 0으로 끝나고, 출력에 옛 매니페스트 해제(dry-run, `--apply`)의 `PASS` 줄이 있다.
-  - [ ] 기존 케이스 (j)가 수정 없이 통과한다. `EXCLUDE_PATTERNS`에 `.graphifyinclude`를 넣지 않았다.
-  - [ ] `node src/.harness/scripts/deploy-manifest.js list-src src | grep -vE '^(AGENTS\.md|CLAUDE\.md|\.(claude|agents|harness)/)'`가 출력 없이 종료 코드 1로 끝난다.
-  - [ ] `bash scripts/verify-deploy-parity.sh`가 종료 코드 0으로 끝난다.
+  - [x] `(cd src && node --test .harness/scripts/deploy-manifest.test.js)`가 종료 코드 0으로 끝난다.
+  - [x] `bash scripts/deploy-harness.test.sh`가 종료 코드 0으로 끝나고, 출력에 항목 목록 비교와 옛 매니페스트 배포의 `PASS` 줄이 있다.
+  - [x] `bash scripts/undeploy-harness.test.sh`가 종료 코드 0으로 끝나고, 출력에 옛 매니페스트 해제(dry-run, `--apply`)의 `PASS` 줄이 있다.
+  - [x] 기존 케이스 (j)가 수정 없이 통과한다. `EXCLUDE_PATTERNS`에 `.graphifyinclude`를 넣지 않았다.
+  - [x] `node src/.harness/scripts/deploy-manifest.js list-src src | grep -vE '^(AGENTS\.md|CLAUDE\.md|\.(claude|agents|harness)/)'`가 출력 없이 종료 코드 1로 끝난다.
+  - [x] `bash scripts/verify-deploy-parity.sh`가 종료 코드 0으로 끝난다.
+- **Done**: dd3dd9c2bcf40ce4f3f26f2e72b80dcd4ebc89d8
 - **Commit**: `fix(script): 매니페스트에 배포가 복사하는 항목만 기록한다`
   ```
   src/.graphifyinclude는 복사하지 않는데도 매니페스트에 적혀, 배포 해제가
