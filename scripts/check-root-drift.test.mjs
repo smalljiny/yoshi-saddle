@@ -484,10 +484,10 @@ describe('출력', () => {
   })
 
   test('보이지 않는 글자와 방향을 바꾸는 글자도 그대로 출력하지 않는다', () => {
-    const name = '.claude/\u202ea\u200bb\u2028c\u{e0041}한글.md'
+    const name = '.claude/\u202ea\u200bb\u2028c\u{e0041}d\ufe0fe\u3164한글.md'
     put(name, 'old\n')
     putManifest([...DEPLOYED, name])
-    assert.equal(check().drift.examples[0].path, '.claude/?a?b?c?한글.md')
+    assert.equal(check().drift.examples[0].path, '.claude/?a?b?c?d?e?한글.md')
   })
 
   test('src/ 의 이름에 줄바꿈이 있으면 저장소 밖을 비교하지 않고 src/ 목록을 확인하지 못했다고 남긴다', () => {

@@ -4,7 +4,7 @@
 #
 # Usage:
 #   bash scripts/run-tests.sh <group>   그룹 하나를 실행 (harness, hooks, deploy, runtime, worktree)
-#   bash scripts/run-tests.sh --check   추적되는 시험 파일이 정확히 한 그룹에 속하고 CI가 모든 그룹을 실행하는지 확인
+#   bash scripts/run-tests.sh --check   추적되는 시험 파일이 정확히 한 그룹에 속하고 CI의 matrix에 모든 그룹이 있는지 확인
 #
 # 시험 하나가 실패해도 나머지를 끝까지 실행하고, 끝에 실패한 시험의 이름을 출력한다.
 # 시험의 출력은 고치지 않고 내보낸다. CI가 'SKIP '으로 시작하는 줄을 찾는다.
@@ -120,7 +120,7 @@ check_groups() {
         ;;
     esac
   done
-  [ "$status" -ne 0 ] || echo 'Every tracked test file belongs to exactly one group, and CI runs every group'
+  [ "$status" -ne 0 ] || echo 'Every tracked test file belongs to exactly one group, and the CI matrix lists every group'
   return "$status"
 }
 

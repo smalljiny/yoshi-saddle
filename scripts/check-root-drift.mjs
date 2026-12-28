@@ -23,7 +23,7 @@ const KINDS = ['changed', 'missing', 'leftover']
 const SYNC_HINT = 'run: bash scripts/deploy-harness.sh (edits made directly in the root copies are lost)'
 // 매니페스트를 다시 만들면 옛 파일의 기록이 사라져 다음 검사가 남은 파일을 찾지 못한다.
 const LEFTOVER_WARNING =
-  'Files removed from src/ earlier may remain in the root copies. The sync does not remove them and later checks do not report them; check them yourself.'
+  'Files removed from src/ earlier may remain in the root copies. The sync may not remove them and later checks may not report them; check them yourself.'
 const MAX_DRIFT_EXAMPLES = 5
 const MAX_UNCHECKED_EXAMPLES = 3
 const MAX_HELPER_OUTPUT = 64 * 1024 * 1024
@@ -145,8 +145,8 @@ function findDrift() {
   }
 }
 
-// 이름과 이유에 든 제어 문자와 보이지 않는 서식 문자를 터미널과 모델에 그대로 내지 않는다.
-const printable = (text) => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?')
+// 이름과 이유에 든 제어 문자와 보이지 않는 글자를 터미널과 모델에 그대로 내지 않는다.
+const printable = (text) => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, '?')
 
 function summarize({ drift, unchecked }) {
   const count = (kind) => drift.filter((item) => item.kind === kind).length

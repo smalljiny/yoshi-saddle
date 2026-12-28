@@ -26,7 +26,7 @@ const MANIFEST = '.harness/.deploy-manifest.json'
 const SYNC_HINT = 'run: bash scripts/deploy-harness.sh (edits made directly in the root copies are lost)'
 // 매니페스트를 다시 만들면 옛 파일의 기록이 사라져 다음 검사가 남은 파일을 찾지 못한다.
 const LEFTOVER_WARNING =
-  'Files removed from src/ earlier may remain in the root copies. The sync does not remove them and later checks do not report them; check them yourself.'
+  'Files removed from src/ earlier may remain in the root copies. The sync may not remove them and later checks may not report them; check them yourself.'
 
 /**
  * context.config.review.engine을 hasOwn 가드로 읽는다. 없으면 빈 문자열.
