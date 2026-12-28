@@ -128,7 +128,10 @@ function cmdListSrc(positional) {
         // Windows의 path.relative는 '\'를 돌려준다. manifest는 플랫폼 간 공유되고
         // obsolete 정리가 '/'로 경로를 분해하므로 구분자를 '/'로 통일한다.
         const rel = relative(srcDir, full).split(sep).join('/')
-        if (!isExcluded(rel)) files.push(rel)
+        if (isExcluded(rel)) continue
+        // 출력은 한 줄에 경로 하나다. 줄바꿈이 든 이름은 다른 경로 둘로 갈라진다.
+        if (/[\n\r]/.test(rel)) die(`list-src: file name contains a line break: ${JSON.stringify(rel)}`)
+        files.push(rel)
       }
     }
   }

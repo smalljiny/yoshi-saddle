@@ -4,7 +4,7 @@
 #
 # Usage:
 #   bash scripts/run-tests.sh <group>   그룹 하나를 실행 (harness, hooks, deploy, runtime, worktree)
-#   bash scripts/run-tests.sh --check   추적되는 시험 파일이 정확히 한 그룹에 속하는지 확인
+#   bash scripts/run-tests.sh --check   추적되는 시험 파일이 정확히 한 그룹에 속하고 CI가 모든 그룹을 실행하는지 확인
 #
 # 시험 하나가 실패해도 나머지를 끝까지 실행하고, 끝에 실패한 시험의 이름을 출력한다.
 # 시험의 출력은 고치지 않고 내보낸다. CI가 'SKIP '으로 시작하는 줄을 찾는다.
@@ -17,6 +17,7 @@ unset CDPATH
 unset NODE_TEST_CONTEXT
 
 GROUPS_ALL='harness hooks deploy runtime worktree'
+WORKFLOW=.github/workflows/ci.yml
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 
@@ -90,7 +91,13 @@ run_group() {
 }
 
 check_groups() {
-  local tracked listed group file count status=0
+  local tracked listed group file count matrix status=0
+  # 그룹 목록은 워크플로우의 matrix 에도 있다. 다르면 그 그룹의 시험이 CI 에서 조용히 빠진다.
+  matrix="$(sed -n 's/^ *group: \[\(.*\)\]$/\1/p' "$WORKFLOW" | tr -d ',')"
+  if [ "$matrix" != "$GROUPS_ALL" ]; then
+    echo "The group matrix in $WORKFLOW must list exactly: $GROUPS_ALL (found: ${matrix:-none})"
+    status=1
+  fi
   if ! tracked="$(git -c core.quotePath=false ls-files -- \
     ':(glob)**/*.test.js' ':(glob)**/*.test.mjs' ':(glob)**/*.test.sh' ':(glob)**/verify-deploy-parity.sh')" \
     || [ -z "$tracked" ]; then
@@ -113,7 +120,7 @@ check_groups() {
         ;;
     esac
   done
-  [ "$status" -ne 0 ] || echo 'Every tracked test file belongs to exactly one group'
+  [ "$status" -ne 0 ] || echo 'Every tracked test file belongs to exactly one group, and CI runs every group'
   return "$status"
 }
 

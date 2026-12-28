@@ -1,5 +1,5 @@
 ---
-version: 37
+version: 38
 ---
 
 # 하네스 가이드
@@ -133,6 +133,8 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 | 턴 종료 | Stop | console.log 감사. 위반 목록이 바뀔 때만 모델에 알림 |
 
 훅은 `.claude/settings.json`에만 정의하고 command에 인자를 넘기지 않는다. SessionStart를 뺀 훅 스크립트는 이벤트 정보를 stdin JSON으로 받는다.
+
+하네스 원본 저장소의 세션 시작 알림은 체크아웃한 브랜치의 `scripts/check-root-drift.mjs`와 `src/.harness/scripts/deploy-manifest.js`를 실행한다. 믿지 않는 PR을 체크아웃했으면 내용을 확인하기 전에는 그 폴더에서 세션을 시작하거나 self-sync를 실행하지 않는다. 둘 다 그 PR의 코드를 실행하며, 이를 자동으로 막는 장치는 없다.
 
 ## 컴포넌트 추가 방법
 

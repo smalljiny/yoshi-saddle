@@ -201,6 +201,7 @@ process.exitCode = Number(process.env.DRIFT_EXIT)
 const PLAIN_OUTPUT = EXPECTED_LINES.join('\n') + '\n'
 const SYNC_COMMAND = 'bash scripts/deploy-harness.sh'
 const MANIFEST = '.harness/.deploy-manifest.json'
+const LEFTOVER_WARNING = /^Files removed from src\/ earlier may remain .*check them yourself\.$/m
 const NO_DRIFT = { total: 0, changed: 0, missing: 0, leftover: 0, examples: [] }
 const NO_UNCHECKED = { total: 0, examples: [] }
 const ONE_DRIFT = {
@@ -299,7 +300,8 @@ describe('session-start 루트 사본 어긋남 알림', () => {
     assert.match(notice, /^ {2}missing: \.claude\/agents\/planner\.md$/m)
     assert.ok(notice.includes(SYNC_COMMAND))
     assert.match(notice, /edits made directly in the root copies are lost/)
-    assert.doesNotMatch(notice, /could not be checked|check it yourself/)
+    assert.match(notice, /^ {2}\.\.\. and 5 more$/m)
+    assert.doesNotMatch(notice, /could not be checked|check it yourself|earlier/)
   })
 
   test('코드 1: 확인하지 못한 항목의 개수와 이유, 일반 파일이 아닌 경로의 안내를 더한다', () => {
@@ -311,6 +313,16 @@ describe('session-start 루트 사본 어긋남 알림', () => {
     assert.match(notice, /check it yourself/)
     assert.match(notice, /^4 item\(s\) could not be checked/m)
     assert.match(notice, /\.claude\/a\.md: cannot be read \(EACCES\)/)
+    assert.deepEqual(notice.match(/^ {2}\.\.\. and .*$/gm), ['  ... and 3 more'])
+    assert.doesNotMatch(notice, /earlier/)
+  })
+
+  test('코드 1: 매니페스트도 확인하지 못했으면 옛 파일이 남을 수 있다고 알린다', () => {
+    root = makeSourceRepo()
+    const unchecked = { total: 1, examples: [{ path: MANIFEST, reason: 'not valid JSON' }] }
+    const notice = noticeOf(root, runDrift(root, 1, { drift: ONE_DRIFT, unchecked }))
+    assert.match(notice, LEFTOVER_WARNING)
+    assert.equal(notice.split(SYNC_COMMAND).length, 2)
   })
 
   test('코드 2: 매니페스트를 확인하지 못했으면 다시 만드는 명령을 알린다', () => {
@@ -320,7 +332,8 @@ describe('session-start 루트 사본 어긋남 알림', () => {
     assert.match(notice, /^1 item\(s\) could not be checked/m)
     assert.ok(notice.includes(`${MANIFEST}: not found`))
     assert.ok(notice.includes(SYNC_COMMAND))
-    assert.doesNotMatch(notice, /differ from src/)
+    assert.match(notice, LEFTOVER_WARNING)
+    assert.doesNotMatch(notice, /differ from src|and \d+ more/)
   })
 
   test('코드 2: 매니페스트가 아니면 명령을 알리지 않는다', () => {
@@ -328,6 +341,7 @@ describe('session-start 루트 사본 어긋남 알림', () => {
     const unchecked = { total: 1, examples: [{ path: 'src/', reason: 'list-src failed: EACCES' }] }
     const notice = noticeOf(root, runDrift(root, 2, { drift: NO_DRIFT, unchecked }))
     assert.ok(notice.includes('src/: list-src failed: EACCES'))
+    assert.doesNotMatch(notice, LEFTOVER_WARNING)
     assert.ok(!notice.includes(SYNC_COMMAND))
   })
 

@@ -17,6 +17,7 @@ const HELPER = 'src/.harness/scripts/deploy-manifest.js'
 const HELPER_PACKAGE = 'src/.harness/scripts/package.json'
 const MANIFEST = '.harness/.deploy-manifest.json'
 const SELF_SYNC = 'bash scripts/deploy-harness.sh'
+const LEFTOVER_WARNING = /^Files removed from src\/ earlier may remain .*check them yourself\.$/m
 
 // src/ 와 루트에 똑같이 두는 파일
 const FILES = {
@@ -417,6 +418,7 @@ describe('출력', () => {
     assert.ok(stdout.includes(SELF_SYNC))
     assert.ok(!stdout.includes('not a regular file'))
     assert.ok(!stdout.includes('could not be checked'))
+    assert.doesNotMatch(stdout, LEFTOVER_WARNING)
   })
 
   test('일반 파일이 아닌 경로를 먼저 적고 직접 확인하라고 안내한다', () => {
@@ -434,6 +436,17 @@ describe('출력', () => {
     assert.equal(status, 2)
     assert.match(stdout, /^1 item\(s\) could not be checked\n {2}\.harness\/\.deploy-manifest\.json: .+\n/)
     assert.ok(!stdout.includes('match'))
+    assert.ok(stdout.includes(`To recreate the manifest, run: ${SELF_SYNC}`))
+    assert.match(stdout, LEFTOVER_WARNING)
+  })
+
+  test('다른 파일과 매니페스트 문제가 함께 있으면 명령은 한 번만 적고 옛 파일을 안내한다', () => {
+    put('CLAUDE.md', 'edited\n')
+    rmSync(at(MANIFEST))
+    const { status, stdout } = run()
+    assert.equal(status, 1)
+    assert.equal(stdout.split(SELF_SYNC).length, 2)
+    assert.match(stdout, LEFTOVER_WARNING)
   })
 
   test('다른 파일은 5개까지만 적고 전체 개수는 그대로다', () => {
@@ -468,5 +481,22 @@ describe('출력', () => {
     putManifest([...DEPLOYED, '.claude/old\u001b[31m.md'])
     assert.equal(check().drift.examples[0].path, '.claude/old?[31m.md')
     assert.ok(!run().stdout.includes('\u001b'))
+  })
+
+  test('보이지 않는 글자와 방향을 바꾸는 글자도 그대로 출력하지 않는다', () => {
+    const name = '.claude/\u202ea\u200bb\u2028c\u{e0041}한글.md'
+    put(name, 'old\n')
+    putManifest([...DEPLOYED, name])
+    assert.equal(check().drift.examples[0].path, '.claude/?a?b?c?한글.md')
+  })
+
+  test('src/ 의 이름에 줄바꿈이 있으면 저장소 밖을 비교하지 않고 src/ 목록을 확인하지 못했다고 남긴다', () => {
+    put('src/.claude/a\n../outside', 'x\n')
+    const { status, drift, unchecked } = check()
+    assert.equal(status, 2)
+    assert.equal(drift.total, 0)
+    assert.equal(unchecked.total, 1)
+    assert.equal(unchecked.examples[0].path, 'src/')
+    assert.match(unchecked.examples[0].reason, /line break/)
   })
 })

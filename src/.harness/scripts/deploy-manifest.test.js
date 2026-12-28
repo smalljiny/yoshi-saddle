@@ -149,6 +149,20 @@ describe('deploy-manifest.js', () => {
       assert.deepEqual(lines, ['.claude/real.md'])
     })
 
+    for (const [label, name] of [['LF', 'a\nb.md'], ['CR', 'a\rb.md']]) {
+      test(`이름에 줄바꿈(${label})이 있으면 목록을 내지 않고 실패한다`, { skip: process.platform === 'win32' && 'Windows는 이 이름을 허용하지 않는다' }, () => {
+        const srcDir = workPath('src')
+        mkdirSync(join(srcDir, '.claude'), { recursive: true })
+        writeFileSync(join(srcDir, '.claude', 'ok.md'), 'x\n', 'utf8')
+        writeFileSync(join(srcDir, '.claude', name), 'x\n', 'utf8')
+        const result = runExpectFail('list-src', srcDir)
+        assert.notEqual(result.status, 0)
+        assert.equal(result.stdout, '')
+        assert.match(result.stderr, /line break/)
+        assert.ok(result.stderr.includes(JSON.stringify(`.claude/${name}`)))
+      })
+    }
+
     test('배포하는 다섯 항목 아래의 파일만 출력한다', () => {
       const srcDir = workPath('src')
       const deployed = ['.agents/skills/a/SKILL.md', '.claude/a.md', '.harness/scripts/x.js', 'AGENTS.md', 'CLAUDE.md']
