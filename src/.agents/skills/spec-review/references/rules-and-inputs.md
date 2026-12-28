@@ -93,10 +93,10 @@ Read the decision record with `.harness/contracts/spec-decisions.md` > Parsing (
 
 ### Anchor check
 
-Run this command once per review when the decision record exists, from the repository root, with the decision record path and the spec path as arguments:
+Run this command once per review when the decision record exists (after a non-zero exit, one more run is allowed; see the last Behavior item), from the repository root, with the decision record path and the spec path as arguments:
 
 ```bash
-node -e 'const fs=require("fs");const d=process.argv[1],s=process.argv[2];if(fs.existsSync(d)===false)process.exit(0);const L=fs.readFileSync(d,"utf8").split(/\r?\n/);const S=new Set(fs.readFileSync(s,"utf8").split(/\r?\n/).map(x=>x.trimEnd()));let r=false,i=0;while(i<L.length){const t=L[i];if(/^## /.test(t)){r=/^## Round /.test(t);i++;continue}const m=t.match(/^### Anchor (R[0-9]+-[0-9]+)$/);if(m===null||r===false){i++;continue}let j=i+1;while(j<L.length&&L[j].trim()==="")j++;const f=j<L.length?L[j].match(/^(~{4,})text$/):null;if(f===null){i=j;continue}let k=j+1;for(;k<L.length;k++){if(L[k]===f[1])break}if(k>=L.length)break;if(k===j+2)console.log(m[1]+" "+(S.has(L[j+1].trimEnd())?"present":"absent"));i=k+1}' "<decisions-path>" "<spec-path>"
+node .harness/scripts/spec-anchor-check.js "<decisions-path>" "<spec-path>"
 ```
 
 Behavior (contract Parsing rules 0–5):
@@ -106,6 +106,7 @@ Behavior (contract Parsing rules 0–5):
 - After an Anchor heading, blank lines (whitespace only) are skipped. The next line opens the fence only if it matches `^(~{4,})text$`; the captured `~` string is `<F>`. The closing fence is the first later line exactly equal to `<F>`.
 - Lines between the fences are never read as structure tokens, so a fenced line such as `### Anchor R9-9` or `## Reset — after ...` starts no block and no section.
 - A complete Anchor has exactly one line between its fences. For each complete Anchor, in file order, it prints `R<n>-<k> present` when some spec line equals the Anchor line after removing trailing whitespace from both, otherwise `R<n>-<k> absent`. An incomplete block prints nothing. An opening fence with no closing fence fences the rest of the file.
+- A non-zero exit means the check failed, not that an Anchor is incomplete. Correct the two arguments and run the command one more time. If it exits non-zero again, state its stderr and stop without writing a report.
 
 ## Suggested evidence sources
 

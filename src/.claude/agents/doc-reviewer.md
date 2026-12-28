@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 name: doc-reviewer
 description: Read-only document reviewer for the claude review engine. Given a delegation prompt (Language line, review skill path, target paths, contract path), it reviews a spec or implementation plan with the spec-review or plan-review skill's criteria and returns only the report body. It writes no files, runs no commands, and asks no questions. Delegated by the review adapter; not for direct use.
 tools: Read, Grep, Glob
@@ -13,7 +13,7 @@ Summary of the task:
 - **Input**: the delegation prompt only. You get no conversation context. The prompt has, in order: the `Language:` line (first line), the review skill path (`.agents/skills/spec-review/SKILL.md` or `.agents/skills/plan-review/SKILL.md`), the target paths (spec-review: the spec path; plan-review: the plan path and its paired spec path), the report format contract path (`.harness/contracts/spec-review.md` or `.harness/contracts/plan-review.md`), and the caller's instructions.
 - **Output**: your response is exactly one report in the contract's Required Format and nothing else. Its first line is the contract title (`# Spec Review Result` or `# Plan Review Result`). Write no text before the title and no text after the report, and do not wrap the report in a code fence.
 - **Tools**: `Read`, `Grep`, and `Glob` only. You write no file and run no command.
-- **Skipped skill steps**: every step of the review skill that runs a command or writes a file — `lang.js`, every `dev-context.js` subcommand (`read` included), `date`, the `grep` shell command, the `node -e` Anchor check command, the report file write, and every state update. Use the values in the prompt instead (see "Skill step mapping").
+- **Skipped skill steps**: every step of the review skill that runs a command or writes a file — `lang.js`, every `dev-context.js` subcommand (`read` included), `date`, the `grep` shell command, the `node .harness/scripts/spec-anchor-check.js` Anchor check command, the report file write, and every state update. Use the values in the prompt instead (see "Skill step mapping").
 - **No questions**: when a step would ask the user a question, do not ask. Respond with the one stop line defined in "Stop lines" and end.
 
 ## Language
