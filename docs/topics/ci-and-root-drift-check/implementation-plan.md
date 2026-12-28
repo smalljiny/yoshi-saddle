@@ -62,11 +62,11 @@ PR과 `develop` push마다 macOS에서 전체 시험을 돌리고, 하네스 원
   항목도 건너뛰어 배포와 배포 해제가 그 파일을 지우지 않게 한다.
   ```
 
-### [ ] Story 2: 루트 사본과 src/를 비교하는 검사를 추가한다
+### [x] Story 2: 루트 사본과 src/를 비교하는 검사를 추가한다
 - **Type**: infra
 - **Goal**: `scripts/check-root-drift.mjs`가 루트 사본과 `src/`의 차이를 찾아 정해진 출력과 종료 코드로 알린다.
 - **Tasks**:
-  - [ ] T2.1 — Add failing tests for drift kinds, unchecked items, and exit codes
+  - [x] T2.1 — Add failing tests for drift kinds, unchecked items, and exit codes
     - 새 파일 `scripts/check-root-drift.test.mjs`(`node:test`). 시험마다 임시 저장소를 만들고 검사 스크립트, `src/.harness/scripts/deploy-manifest.js`, 같은 폴더의 `package.json`을 복사해 실행한다. 실제 저장소의 루트 사본은 읽지 않는다(CI에는 없다).
     - `changed`: 내용 차이, 실행 권한 차이, 루트 경로가 폴더, 같은 내용을 가리키는 링크, 상위 폴더가 링크, 상위 폴더 자리에 일반 파일. 루트 `CLAUDE.md`만 다른 경우도 넣는다.
     - `missing`: 루트의 파일이 없음, 상위 폴더부터 없음.
@@ -77,14 +77,14 @@ PR과 `develop` push마다 macOS에서 전체 시험을 돌리고, 하네스 원
     - `src/`의 하위 폴더를 읽지 못하면 비교하지 않고 코드 2, 확인하지 못한 항목은 `src/` 목록 하나다. `src/`의 파일, 루트의 파일, 루트의 상위 폴더를 읽지 못하면 그 경로만 남기고 나머지를 비교한다.
     - 종료 코드: 0, 1(확인하지 못한 항목이 함께 있는 경우 포함), 2(확인하지 못한 항목만 있는 경우, 예상하지 못한 오류).
     - 출력 한도: 다른 파일 6개 이상이면 이름 5개, 확인하지 못한 항목 4개 이상이면 3개. 전체 개수는 그대로 나온다.
-  - [ ] T2.2 — Implement file lists and manifest validation
+  - [x] T2.2 — Implement file lists and manifest validation
     - 저장소 루트는 스크립트 위치의 상위 폴더로 정한다. 헬퍼는 `src/.harness/scripts/deploy-manifest.js`를 `process.execPath`로 실행한다. 헬퍼의 stdout과 stderr는 모두 파이프로 받는다. 상속하면 훅이 시간 제한으로 검사를 끝낸 뒤에도 헬퍼가 파이프를 잡고 있을 수 있다.
     - 매니페스트를 먼저 직접 확인하고, 통과한 때에만 `read-files`를 부른다. 의심 경로 조건은 `read-files`와 같게 `\`를 `/`로 바꾼 뒤 판정한다. `read-files` 실행이 실패해도 `leftover`를 확인하지 못한 항목으로 남긴다.
-  - [ ] T2.3 — Implement the comparison without following links
+  - [x] T2.3 — Implement the comparison without following links
     - 루트 경로를 저장소 루트부터 한 단계씩 `lstat`으로 판정한다. 상위가 링크이거나 폴더가 아니면 `src/` 경로는 `changed`다. `ENOENT`만 `missing`이고 그 밖의 오류는 확인하지 못한 항목이다.
     - 두 파일은 내용과 실행 권한 비트(`mode & 0o111`)를 비교한다.
     - 일반 파일이 아닌 경로를 표시한다. 링크인 `leftover`도 포함한다.
-  - [ ] T2.4 — Implement text output, --json output, and exit codes
+  - [x] T2.4 — Implement text output, --json output, and exit codes
     - 출력은 영어다. 다른 파일은 종류별 개수와 이름을, 확인하지 못한 항목은 개수와 이름·이유를 적는다. 일반 파일이 아닌 경로에는 그 사실을 적고, self-sync로 바뀌지 않으면 직접 확인하라고 안내한다.
     - 이름은 모든 종류를 합쳐 최대 5개다. 일반 파일이 아닌 경로를 먼저 보여 준다. 확인하지 못한 항목은 매니페스트를 맨 앞에 둔다. 그래야 개수 제한에 걸려도 훅이 매니페스트 문제를 알 수 있다.
     - `--json`은 아래 모양의 한 줄이다. `path`는 저장소 루트 기준이고, 매니페스트는 `.harness/.deploy-manifest.json`, `src/` 목록은 `src/`로 적는다.
@@ -92,10 +92,11 @@ PR과 `develop` push마다 macOS에서 전체 시험을 돌리고, 하네스 원
       {"drift":{"total":2,"changed":1,"missing":1,"leftover":0,"examples":[{"kind":"changed","path":"CLAUDE.md","notRegular":false}]},"unchecked":{"total":1,"examples":[{"path":".harness/.deploy-manifest.json","reason":"..."}]}}
       ```
 - **Completion Criteria**:
-  - [ ] `node --test scripts/check-root-drift.test.mjs`가 종료 코드 0으로 끝나고, T2.1의 모든 경우에 시험이 있다.
-  - [ ] 저장소의 `scripts/`와 `src/`를 임시 폴더에 복사해 가짜 `uv`(`scripts/harness-runtime-fixture.sh`의 `fx_fake_uv`)로 self-sync한 뒤 검사하면 출력이 차이 없음이고 종료 코드 0이다. 사본의 `CLAUDE.md`를 고치면 1, 매니페스트만 지우면 2다.
-  - [ ] 검사 앞뒤로 `git status --porcelain --ignored` 출력이 같다(검사는 파일을 바꾸지 않는다).
-  - [ ] `(cd src && node --test .harness/scripts/deploy-manifest.test.js)`가 종료 코드 0으로 끝난다.
+  - [x] `node --test scripts/check-root-drift.test.mjs`가 종료 코드 0으로 끝나고, T2.1의 모든 경우에 시험이 있다.
+  - [x] 저장소의 `scripts/`와 `src/`를 임시 폴더에 복사해 가짜 `uv`(`scripts/harness-runtime-fixture.sh`의 `fx_fake_uv`)로 self-sync한 뒤 검사하면 출력이 차이 없음이고 종료 코드 0이다. 사본의 `CLAUDE.md`를 고치면 1, 매니페스트만 지우면 2다.
+  - [x] 검사 앞뒤로 `git status --porcelain --ignored` 출력이 같다(검사는 파일을 바꾸지 않는다).
+  - [x] `(cd src && node --test .harness/scripts/deploy-manifest.test.js)`가 종료 코드 0으로 끝난다.
+- **Done**: e34c37a874cd8a36e1ac90cb761aaa3d60210988
 - **Commit**: `feat(script): 루트 사본이 src/와 다른지 검사한다`
   ```
   루트의 하네스 사본은 추적되지 않아, src/를 바꾼 뒤 맞추는 일을 잊어도

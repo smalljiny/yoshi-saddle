@@ -4,7 +4,7 @@
  * - 프로젝트 루트 결정(resolveProjectRoot), 파일 단위 훅의 탐색 범위(resolveSearchScope)
  * - 설정 파일 상위 탐색(findUp)
  * - 사용자 전용 상태 디렉토리와 원자적 쓰기(ensureStateDir, writeFileAtomic, readRegularFile)
- * - additionalContext·systemMessage 출력 문자열(contextOutput, systemMessageOutput)
+ * - additionalContext·systemMessage 출력 문자열(contextOutput, systemMessageOutput, contextWithMessageOutput)
  * - 진입점 판정(isEntryPoint)
  * 패키지 의존성 없이 node: 내장 모듈만 쓴다.
  */
@@ -278,4 +278,12 @@ export function contextOutput(eventName, text) {
 /** 사용자에게만 보이는 systemMessage 출력 문자열. */
 export function systemMessageOutput(text) {
   return JSON.stringify({ systemMessage: truncate(text) })
+}
+
+/** 사용자에게 보이는 systemMessage와 모델에게 전달하는 additionalContext를 함께 담은 출력 문자열. */
+export function contextWithMessageOutput(eventName, message, context) {
+  return JSON.stringify({
+    systemMessage: truncate(message),
+    hookSpecificOutput: { hookEventName: eventName, additionalContext: truncate(context) },
+  })
 }

@@ -189,3 +189,191 @@ describe('session-start 루트 결정', () => {
     assert.deepEqual(r.stdout.split('\n').filter(line => line !== ''), EXPECTED_LINES)
   })
 })
+
+// 받은 인자와 cwd를 로그에 남기고, 정한 출력과 종료 코드로 끝나는 어긋남 검사 stub
+const DRIFT_STUB = `import { appendFileSync } from 'node:fs'
+appendFileSync(process.env.DRIFT_LOG, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }) + '\\n')
+if (process.env.DRIFT_SLOW) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20000)
+process.stderr.write('stub noise\\n')
+process.stdout.write(process.env.DRIFT_OUTPUT)
+process.exitCode = Number(process.env.DRIFT_EXIT)
+`
+const PLAIN_OUTPUT = EXPECTED_LINES.join('\n') + '\n'
+const SYNC_COMMAND = 'bash scripts/deploy-harness.sh'
+const MANIFEST = '.harness/.deploy-manifest.json'
+const NO_DRIFT = { total: 0, changed: 0, missing: 0, leftover: 0, examples: [] }
+const NO_UNCHECKED = { total: 0, examples: [] }
+const ONE_DRIFT = {
+  total: 1, changed: 1, missing: 0, leftover: 0,
+  examples: [{ kind: 'changed', path: 'CLAUDE.md', notRegular: false }],
+}
+
+function makeSourceRepo(context = TOPIC_CONTEXT) {
+  const root = makeRepo({})
+  writeContext(root, context)
+  mkdirSync(join(root, 'scripts'), { recursive: true })
+  mkdirSync(join(root, 'src/.claude'), { recursive: true })
+  writeFileSync(join(root, 'scripts/deploy-harness.sh'), '', 'utf8')
+  writeFileSync(join(root, 'scripts/check-root-drift.mjs'), DRIFT_STUB, 'utf8')
+  return root
+}
+
+function runDrift(root, exitCode, output, extraEnv = {}) {
+  return runHook(root, {
+    DRIFT_LOG: join(root, 'drift.log'),
+    DRIFT_EXIT: String(exitCode),
+    DRIFT_OUTPUT: typeof output === 'string' ? output : JSON.stringify(output) + '\n',
+    ...extraEnv,
+  })
+}
+
+// 알림이 있는 출력의 공통 조건을 확인하고 알림 문구를 돌려준다.
+function noticeOf(root, r) {
+  assert.equal(r.status, 0)
+  assert.equal(r.stderr, '')
+  assert.deepEqual(detectCalls(root), [[]])
+  const output = JSON.parse(r.stdout)
+  const notice = output.systemMessage
+  assert.deepEqual(output, {
+    systemMessage: notice,
+    hookSpecificOutput: {
+      hookEventName: 'SessionStart',
+      additionalContext: `${notice}\n${EXPECTED_LINES.join('\n')}`,
+    },
+  })
+  return notice
+}
+
+describe('session-start 루트 사본 어긋남 알림', () => {
+  let root
+  afterEach(() => { rmSync(root, { recursive: true, force: true }) })
+
+  for (const missing of ['scripts/deploy-harness.sh', 'scripts/check-root-drift.mjs', 'src/.claude']) {
+    test(`${missing}가 없으면 검사하지 않고 출력이 그대로다`, () => {
+      root = makeSourceRepo()
+      rmSync(join(root, missing), { recursive: true })
+      const r = runDrift(root, 1, { drift: ONE_DRIFT, unchecked: NO_UNCHECKED })
+      assert.equal(r.status, 0)
+      assert.equal(r.stdout, PLAIN_OUTPUT)
+      assert.equal(existsSync(join(root, 'drift.log')), false)
+      assert.deepEqual(detectCalls(root), [[]])
+    })
+  }
+
+  test('코드 0: 프로젝트 루트에서 --json으로 검사하고 평문을 그대로 낸다', () => {
+    root = makeSourceRepo()
+    const sub = join(root, 'nested')
+    mkdirSync(sub)
+    const env = {
+      CLAUDE_PROJECT_DIR: root,
+      DRIFT_LOG: join(root, 'drift.log'),
+      DRIFT_EXIT: '0',
+      DRIFT_OUTPUT: JSON.stringify({ drift: NO_DRIFT, unchecked: NO_UNCHECKED }),
+    }
+    const r = runHook(root, env, sub)
+    assert.equal(r.status, 0)
+    assert.equal(r.stdout, PLAIN_OUTPUT)
+    assert.deepEqual(JSON.parse(readFileSync(join(root, 'drift.log'), 'utf8')), { args: ['--json'], cwd: root })
+    assert.deepEqual(detectCalls(root), [[]])
+  })
+
+  test('코드 0이고 토픽이 없으면 출력이 없다', () => {
+    root = makeSourceRepo({ current_topic: null, topics: {}, config: {} })
+    const r = runDrift(root, 0, { drift: NO_DRIFT, unchecked: NO_UNCHECKED })
+    assert.equal(r.status, 0)
+    assert.equal(r.stdout, '')
+  })
+
+  test('코드 1: 개수, 파일 예시, 맞추는 명령, 직접 고친 내용이 사라진다는 경고를 알린다', () => {
+    root = makeSourceRepo()
+    const drift = {
+      total: 7, changed: 6, missing: 1, leftover: 0,
+      examples: [
+        { kind: 'changed', path: 'CLAUDE.md', notRegular: false },
+        { kind: 'missing', path: '.claude/agents/planner.md', notRegular: false },
+      ],
+    }
+    const notice = noticeOf(root, runDrift(root, 1, { drift, unchecked: NO_UNCHECKED }))
+    assert.match(notice, /^7 harness root path\(s\) differ from src\/$/m)
+    assert.match(notice, /^ {2}changed: CLAUDE\.md$/m)
+    assert.match(notice, /^ {2}missing: \.claude\/agents\/planner\.md$/m)
+    assert.ok(notice.includes(SYNC_COMMAND))
+    assert.match(notice, /edits made directly in the root copies are lost/)
+    assert.doesNotMatch(notice, /could not be checked|check it yourself/)
+  })
+
+  test('코드 1: 확인하지 못한 항목의 개수와 이유, 일반 파일이 아닌 경로의 안내를 더한다', () => {
+    root = makeSourceRepo()
+    const drift = { ...ONE_DRIFT, examples: [{ kind: 'changed', path: 'AGENTS.md', notRegular: true }] }
+    const unchecked = { total: 4, examples: [{ path: '.claude/a.md', reason: 'cannot be read (EACCES)' }] }
+    const notice = noticeOf(root, runDrift(root, 1, { drift, unchecked }))
+    assert.match(notice, /changed: AGENTS\.md \(not a regular file\)/)
+    assert.match(notice, /check it yourself/)
+    assert.match(notice, /^4 item\(s\) could not be checked/m)
+    assert.match(notice, /\.claude\/a\.md: cannot be read \(EACCES\)/)
+  })
+
+  test('코드 2: 매니페스트를 확인하지 못했으면 다시 만드는 명령을 알린다', () => {
+    root = makeSourceRepo()
+    const unchecked = { total: 1, examples: [{ path: MANIFEST, reason: 'not found' }] }
+    const notice = noticeOf(root, runDrift(root, 2, { drift: NO_DRIFT, unchecked }))
+    assert.match(notice, /^1 item\(s\) could not be checked/m)
+    assert.ok(notice.includes(`${MANIFEST}: not found`))
+    assert.ok(notice.includes(SYNC_COMMAND))
+    assert.doesNotMatch(notice, /differ from src/)
+  })
+
+  test('코드 2: 매니페스트가 아니면 명령을 알리지 않는다', () => {
+    root = makeSourceRepo()
+    const unchecked = { total: 1, examples: [{ path: 'src/', reason: 'list-src failed: EACCES' }] }
+    const notice = noticeOf(root, runDrift(root, 2, { drift: NO_DRIFT, unchecked }))
+    assert.ok(notice.includes('src/: list-src failed: EACCES'))
+    assert.ok(!notice.includes(SYNC_COMMAND))
+  })
+
+  const valid = { drift: ONE_DRIFT, unchecked: NO_UNCHECKED }
+  const failures = [
+    ['다른 종료 코드', 3, { ...valid, unchecked: { total: 1, examples: [{ path: 'src/', reason: 'x' }] } }],
+    ['코드 2와 빈 출력', 2, ''],
+    ['코드 1과 JSON이 아닌 출력', 1, 'not json'],
+    ['null', 1, 'null'],
+    ['빈 객체', 1, {}],
+    ['examples가 배열이 아님', 1, { ...valid, drift: { ...ONE_DRIFT, examples: 'x' } }],
+    ['examples 항목이 null', 1, { ...valid, drift: { ...ONE_DRIFT, examples: [null] } }],
+    ['path가 문자열이 아님', 1, { ...valid, drift: { ...ONE_DRIFT, examples: [{ kind: 'changed', path: 1 }] } }],
+    ['total이 숫자가 아님', 2, { drift: NO_DRIFT, unchecked: { total: '1', examples: [] } }],
+    ['reason이 없음', 2, { drift: NO_DRIFT, unchecked: { total: 1, examples: [{ path: 'src/' }] } }],
+    ['코드 1인데 다른 파일이 없음', 1, { drift: NO_DRIFT, unchecked: NO_UNCHECKED }],
+    ['코드 2인데 확인하지 못한 항목이 없음', 2, { drift: NO_DRIFT, unchecked: NO_UNCHECKED }],
+  ]
+  for (const [label, exitCode, output] of failures) {
+    test(`검사 실패(${label})면 검사하지 못했다는 한 줄을 알린다`, () => {
+      root = makeSourceRepo()
+      const notice = noticeOf(root, runDrift(root, exitCode, output))
+      assert.match(notice, /^Could not check .*$/)
+    })
+  }
+
+  test('검사가 5초를 넘으면 끝내고 검사하지 못했다는 한 줄을 알린다', () => {
+    root = makeSourceRepo()
+    const start = Date.now()
+    const notice = noticeOf(root, runDrift(root, 1, valid, { DRIFT_SLOW: '1' }))
+    assert.match(notice, /^Could not check .*$/)
+    assert.ok(Date.now() - start < 10000)
+  })
+
+  test('토픽이 없으면 additionalContext에 알림만 있다', () => {
+    root = makeSourceRepo({ current_topic: null, topics: {}, config: {} })
+    const output = JSON.parse(runDrift(root, 1, valid).stdout)
+    assert.equal(output.hookSpecificOutput.additionalContext, output.systemMessage)
+  })
+
+  test('길이 제한을 넘어도 알림이 잘리지 않는다', () => {
+    const topics = { t1: { phase: 'impl', plan: 'p'.repeat(5000) } }
+    root = makeSourceRepo({ current_topic: 't1', topics, config: {} })
+    const output = JSON.parse(runDrift(root, 1, valid).stdout)
+    const context = output.hookSpecificOutput.additionalContext
+    assert.ok(context.startsWith(`${output.systemMessage}\n[Context restore] Topic: t1`))
+    assert.match(context, /truncated/)
+  })
+})
