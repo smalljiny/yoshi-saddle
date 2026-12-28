@@ -22,11 +22,11 @@
 
 ## Story List
 
-### [ ] Story 1: 앵커 검사 스크립트를 추가한다
+### [x] Story 1: 앵커 검사 스크립트를 추가한다
 - **Type**: tdd
 - **Goal**: `spec-anchor-check.js`가 스펙 3.1의 동작을 하고, 인자 두 개를 받으면 기존 명령과 표준 출력, 종료 코드가 같다.
 - **Tasks**:
-  - [ ] T1.1 — Add failing tests for the anchor check script
+  - [x] T1.1 — Add failing tests for the anchor check script
     - 새 파일 `src/.harness/scripts/spec-anchor-check.test.js`. `docs/_local/topics/spec-anchor-check-script/reference/anchor-check.test.js`를 복사해 파일명과 import를 맞춘다. 사본이 없으면 스펙 3.1과 3.3으로 새로 쓴다.
     - 사본에 이미 있는 것: 줄 끝 공백, Round 밖의 앵커, 한 줄이 아닌 앵커, 울타리 안의 `## Reset`, 닫히지 않은 울타리, CRLF, 결정 기록 없음, 인자 1개와 3개의 종료 코드.
     - 사본에 없어 추가할 것:
@@ -38,21 +38,22 @@
       - 앵커 제목과 울타리 사이의 공백만 있는 줄은 건너뛰고, 그다음 줄이 울타리가 아니면 완전한 앵커로 보지 않음
       - 여러 Round의 앵커를 파일 순서대로 냄
     - 스크립트를 만들기 전에 실행해 실패를 확인하고 결과를 Story 보고서에 적는다.
-  - [ ] T1.2 — Implement spec-anchor-check.js as a read-only command
+  - [x] T1.2 — Implement spec-anchor-check.js as a read-only command
     - 새 파일 `src/.harness/scripts/spec-anchor-check.js`. 사본 `reference/anchor-check.js`에서 시작하고, 파일명, 사용법 문구, 주석 언어를 맞춘다.
     - 사본은 빈 문자열 인자도 개수 오류로 보아 기존 명령과 다르다. 인자의 개수만 검사하도록 고친다.
     - 앵커를 읽는 규칙은 `src/.harness/contracts/spec-decisions.md`의 Parsing 0–5를 따른다. 파일을 쓰는 코드는 넣지 않는다.
-  - [ ] T1.3 — Compare the script with the old inline command
+  - [x] T1.3 — Compare the script with the old inline command
     - 새 임시 폴더에 커밋하지 않는 비교 스크립트를 만든다. 기존 명령은 `git show HEAD:src/.agents/skills/spec-review/references/rules-and-inputs.md`의 Anchor check 코드 블록에서 뽑는다. 뽑은 코드가 비어 있으면 중단한다.
     - 각 입력에서 기존 코드(`node -e <코드> <결정 기록> <스펙>`)와 새 스크립트를 셸 없이 별도 프로세스로 실행하고 표준 출력과 종료 코드를 비교한다. 표준 오류의 문구는 비교하지 않는다.
     - 정해 둔 사례: T1.1에서 인자가 두 개인 모든 입력.
     - 무작위 사례: 시드를 고정해 1,000개 이상 만든다. Round, Reset, 앵커 제목, 길이가 다른 울타리, 빈 줄, 본문 줄, LF와 CRLF를 섞는다. `present`가 나온 사례, `absent`가 나온 사례, 출력이 없는 사례가 각각 100개 이상이어야 한다.
     - 비교한 뒤 스크립트가 바뀌면 다시 비교한다. 끝나면 임시 폴더를 지운다.
 - **Completion Criteria**:
-  - [ ] `(cd src && node --test .harness/scripts/spec-anchor-check.test.js)`가 종료 코드 0으로 끝나고, T1.1에 적은 모든 경우에 시험이 있다.
-  - [ ] Story 보고서에 구현 전 시험이 실패한 명령과 결과가 있다.
-  - [ ] Story 보고서에 기존 명령과의 비교 결과가 있다: 기존 명령을 뽑은 커밋, 시드, 정해 둔 사례와 무작위 사례의 수, `present`·`absent`·출력 없음의 사례 수, 불일치 0건.
-  - [ ] `grep -nE 'writeFile|appendFile|createWriteStream|mkdir|rename|unlink|rmSync' src/.harness/scripts/spec-anchor-check.js`가 출력 없이 종료 코드 1로 끝난다.
+  - [x] `(cd src && node --test .harness/scripts/spec-anchor-check.test.js)`가 종료 코드 0으로 끝나고, T1.1에 적은 모든 경우에 시험이 있다.
+  - [x] Story 보고서에 구현 전 시험이 실패한 명령과 결과가 있다.
+  - [x] Story 보고서에 기존 명령과의 비교 결과가 있다: 기존 명령을 뽑은 커밋, 시드, 정해 둔 사례와 무작위 사례의 수, `present`·`absent`·출력 없음의 사례 수, 불일치 0건.
+  - [x] `grep -nE 'writeFile|appendFile|createWriteStream|mkdir|rename|unlink|rmSync' src/.harness/scripts/spec-anchor-check.js`가 출력 없이 종료 코드 1로 끝난다.
+- **Done**: e67e058d793300fb24e0784c0066e5548581c728
 - **Commit**: `feat(script): 스펙 결정 기록의 앵커 검사 스크립트를 추가한다`
   ```
   긴 인라인 명령으로 하던 검사를 파일로 옮겨, 이 검사만 골라 실행을

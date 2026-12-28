@@ -1,5 +1,5 @@
 ---
-version: 18
+version: 19
 name: spec-review
 description: >-
   Review a spec document against an 8-point quality gate. Resolves spec path from:

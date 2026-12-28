@@ -96,7 +96,7 @@ Read the decision record with `.harness/contracts/spec-decisions.md` > Parsing (
 Run this command once per review when the decision record exists, from the repository root, with the decision record path and the spec path as arguments:
 
 ```bash
-node -e 'const fs=require("fs");const d=process.argv[1],s=process.argv[2];if(fs.existsSync(d)===false)process.exit(0);const L=fs.readFileSync(d,"utf8").split(/\r?\n/);const S=new Set(fs.readFileSync(s,"utf8").split(/\r?\n/).map(x=>x.trimEnd()));let r=false,i=0;while(i<L.length){const t=L[i];if(/^## /.test(t)){r=/^## Round /.test(t);i++;continue}const m=t.match(/^### Anchor (R[0-9]+-[0-9]+)$/);if(m===null||r===false){i++;continue}let j=i+1;while(j<L.length&&L[j].trim()==="")j++;const f=j<L.length?L[j].match(/^(~{4,})text$/):null;if(f===null){i=j;continue}let k=j+1;for(;k<L.length;k++){if(L[k]===f[1])break}if(k>=L.length)break;if(k===j+2)console.log(m[1]+" "+(S.has(L[j+1].trimEnd())?"present":"absent"));i=k+1}' "<decisions-path>" "<spec-path>"
+node .harness/scripts/spec-anchor-check.js "<decisions-path>" "<spec-path>"
 ```
 
 Behavior (contract Parsing rules 0–5):

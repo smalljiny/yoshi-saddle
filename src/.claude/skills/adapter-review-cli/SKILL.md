@@ -1,5 +1,5 @@
 ---
-version: 28
+version: 29
 name: adapter-review-cli
 description: Run one spec-review or plan-review round with the engine selected by `config.review.engine` (codex, antigravity, or claude), verify the result with `review-guard.js`, and publish only a verified report ("Run Review"); or build the engine's manual review command ("Manual Command"). Callers name one of these two sections with a topic and a kind. Loop control is owned by the calling command, not this skill.
 origin: harness
@@ -187,7 +187,7 @@ For claude, continue at C1.
 Run this command and keep its stdout verbatim as CODE_HASHES:
 
 ```bash
-shasum -a 256 .harness/scripts/review-guard.js .harness/scripts/review-guard-lib.js .harness/scripts/review-guard-git.js .harness/scripts/dev-context.js .harness/scripts/validate-path.js .harness/review/antigravity-settings.json
+shasum -a 256 .harness/scripts/review-guard.js .harness/scripts/review-guard-lib.js .harness/scripts/review-guard-git.js .harness/scripts/dev-context.js .harness/scripts/validate-path.js .harness/scripts/spec-anchor-check.js .harness/review/antigravity-settings.json
 ```
 
 When it exits non-zero, run the reject command (R9) and go to R10 as class `other` with the reason set to its stderr.

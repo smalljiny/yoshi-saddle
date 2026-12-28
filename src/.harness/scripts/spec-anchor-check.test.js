@@ -1,9 +1,9 @@
 // spec-anchor-check.js — 결정 기록의 앵커 검사 시험
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { after, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { checkAnchors } from './spec-anchor-check.js'
@@ -57,6 +57,22 @@ describe('checkAnchors', () => {
   test('앵커 제목으로 파일이 끝나면 완전한 앵커로 보지 않는다', () => {
     assert.deepEqual(checkAnchors([ROUND, '### Anchor R1-1', ''], ['x']), [])
   })
+  test('울타리 없는 앵커 바로 다음의 제목은 건너뛰지 않는다', () => {
+    const next = [ROUND, '### Anchor R1-1', '', ...block('R1-2', 'x')]
+    const reset = [ROUND, '### Anchor R1-1', '## Reset — after a.md', ...block('R1-2', 'x')]
+    assert.deepEqual(checkAnchors(next, ['x']), ['R1-2 present'])
+    assert.deepEqual(checkAnchors(reset, ['x']), [])
+  })
+  test('여는 울타리와 완전히 같은 줄만 닫는 울타리로 본다', () => {
+    const lines = [ROUND, '### Anchor R1-1', '~~~~text', 'x', '~~~~ ', '~~~~~', '~~~~', ...block('R1-2', 'x')]
+    assert.deepEqual(checkAnchors(lines, ['x']), ['R1-2 present'])
+  })
+  test('형식이 다른 여는 울타리와 앵커 제목은 인정하지 않는다', () => {
+    const fenced = (heading, open, close) => [ROUND, heading, open, 'x', close]
+    assert.deepEqual(checkAnchors(fenced('### Anchor R1-1', '~~~text', '~~~'), ['x']), [])
+    assert.deepEqual(checkAnchors(fenced('### Anchor R1-1', '~~~~text foo', '~~~~'), ['x']), [])
+    assert.deepEqual(checkAnchors(fenced('### Anchor R1-1 메모', '~~~~text', '~~~~'), ['x']), [])
+  })
   test('여러 Round의 앵커를 파일 순서대로 낸다', () => {
     const lines = [
       '## Round 2 — b.md',
@@ -101,4 +117,71 @@ describe('명령', () => {
       assert.match(stderr, /^Usage: .*spec-anchor-check\.js/)
     })
   }
+})
+
+// 하네스 원본 저장소(상위에 scripts/deploy-harness.sh가 있는 src/)에서만 실행한다.
+// 이 파일도 배포되므로, 대상 프로젝트가 고친 스킬과 설정은 검사하지 않는다.
+const TREE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const IS_HARNESS_SOURCE = existsSync(join(TREE_ROOT, '..', 'scripts', 'deploy-harness.sh')) && basename(TREE_ROOT) === 'src'
+const SCRIPT_PATH = '.harness/scripts/spec-anchor-check.js'
+
+const readTree = (path) => readFileSync(join(TREE_ROOT, path), 'utf8').replaceAll('\r\n', '\n')
+
+// `### <제목>` 절에 있는 bash 코드 블록의 본문 목록. 절은 다음 1~3단계 제목 앞에서 끝난다.
+// 코드 블록 안의 `# ` 줄은 제목으로 보지 않는다.
+function bashBlocks(text, heading) {
+  const lines = text.split('\n')
+  const start = lines.findIndex((line) => line === heading || line.startsWith(`${heading} `))
+  assert.notEqual(start, -1, `'${heading}' 절을 찾지 못했다`)
+  const blocks = []
+  let body = null
+  let isBash = false
+  for (const line of lines.slice(start + 1)) {
+    if (body === null) {
+      if (/^#{1,3} /.test(line)) break
+      if (line.startsWith('```')) {
+        body = []
+        isBash = line === '```bash'
+      }
+    } else if (line === '```') {
+      if (isBash) blocks.push(body.join('\n'))
+      body = null
+    } else {
+      body.push(line)
+    }
+  }
+  assert.ok(blocks.length > 0, `'${heading}' 절에서 bash 코드 블록을 찾지 못했다`)
+  return blocks
+}
+
+// node 허용 항목 가운데 `.harness/scripts/` 아래의 .js 파일 하나를 지정하지 않은 것
+const broadNodeEntries = (allow) =>
+  allow.filter(
+    (entry) => /^command\(\s*node/.test(entry) && !/^command\(node \.harness\/scripts\/[\w-]+\.js\)$/.test(entry),
+  )
+
+describe('새 명령과의 일치', { skip: !IS_HARNESS_SOURCE }, () => {
+  const allowList = () => JSON.parse(readTree('.harness/review/antigravity-settings.json')).permissions.allow
+
+  test('스킬 지침의 Anchor check 명령이 새 스크립트를 실행한다', () => {
+    const text = readTree('.agents/skills/spec-review/references/rules-and-inputs.md')
+    assert.deepEqual(bashBlocks(text, '### Anchor check'), [`node ${SCRIPT_PATH} "<decisions-path>" "<spec-path>"`])
+  })
+  test('agy 허용 목록에 새 스크립트 명령이 있다', () => {
+    assert.ok(allowList().includes(`command(node ${SCRIPT_PATH})`))
+  })
+  test('리뷰 어댑터의 R5 해시 목록에 새 스크립트가 있다', () => {
+    const blocks = bashBlocks(readTree('.claude/skills/adapter-review-cli/SKILL.md'), '### R5')
+    const command = blocks.find((block) => block.startsWith('shasum -a 256 '))
+    assert.ok(command, 'R5 절에서 shasum 명령을 찾지 못했다')
+    assert.ok(command.split(/\s+/).includes(SCRIPT_PATH))
+  })
+  test('agy 허용 목록의 node 항목은 모두 스크립트 하나를 지정한다', () => {
+    assert.deepEqual(broadNodeEntries(allowList()), [])
+  })
+})
+
+test('스크립트를 지정하지 않은 node 허용 항목을 찾아낸다', () => {
+  const broad = ['command(node)', 'command(node -e)', 'command(node .harness/scripts/)']
+  assert.deepEqual(broadNodeEntries([...broad, `command(node ${SCRIPT_PATH})`, 'command(grep)']), broad)
 })
