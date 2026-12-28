@@ -57,7 +57,7 @@ search-adapter 스킬이 설치되지 않아 리서치를 건너뜁니다.
 ## RESEARCH_ASK_Q
 
 ```text
-스펙을 쓰기 전에 이 주제로 웹 리서치를 할까요?
+{reason} 스펙을 쓰기 전에 이 주제로 웹 리서치를 할까요?
 ```
 
 ## RESEARCH_ASK_HEADER
@@ -75,19 +75,19 @@ search-adapter 스킬이 설치되지 않아 리서치를 건너뜁니다.
 ## RESEARCH_ASK_YES_DESC
 
 ```text
-브레인스토밍 전에 웹 리서치를 실행합니다
+접근 방식을 비교하기 전에 웹 리서치를 실행합니다
 ```
 
 ## RESEARCH_ASK_NO_LABEL
 
 ```text
-아니오, 바로 브레인스토밍
+아니오, 리서치 없이 진행
 ```
 
 ## RESEARCH_ASK_NO_DESC
 
 ```text
-리서치를 건너뛰고 바로 브레인스토밍합니다
+리서치를 건너뛰고 접근 방식 비교로 넘어갑니다
 ```
 
 ## RESEARCH_QUERY_Q
@@ -123,7 +123,7 @@ search-adapter 스킬이 설치되지 않아 리서치를 건너뜁니다.
 ## RESEARCH_QUERY_CANCEL_DESC
 
 ```text
-리서치 없이 브레인스토밍으로 진행합니다
+리서치 없이 접근 방식 비교로 넘어갑니다
 ```
 
 ## RESEARCH_NO_FILE

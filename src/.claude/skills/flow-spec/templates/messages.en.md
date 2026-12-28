@@ -57,7 +57,7 @@ No search-adapter skill is installed, so research is skipped.
 ## RESEARCH_ASK_Q
 
 ```text
-Run web research on this topic before writing the spec?
+{reason} Run web research on this topic before writing the spec?
 ```
 
 ## RESEARCH_ASK_HEADER
@@ -75,19 +75,19 @@ Yes, run research
 ## RESEARCH_ASK_YES_DESC
 
 ```text
-Run web research before brainstorming
+Run web research before comparing approaches
 ```
 
 ## RESEARCH_ASK_NO_LABEL
 
 ```text
-No, start brainstorming
+No, continue without research
 ```
 
 ## RESEARCH_ASK_NO_DESC
 
 ```text
-Skip research and go straight to brainstorming
+Skip research and go on to comparing approaches
 ```
 
 ## RESEARCH_QUERY_Q
@@ -123,7 +123,7 @@ Cancel research
 ## RESEARCH_QUERY_CANCEL_DESC
 
 ```text
-Continue to brainstorming without research
+Go on to comparing approaches without research
 ```
 
 ## RESEARCH_NO_FILE
