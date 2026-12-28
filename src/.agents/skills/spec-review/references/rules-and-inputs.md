@@ -93,7 +93,7 @@ Read the decision record with `.harness/contracts/spec-decisions.md` > Parsing (
 
 ### Anchor check
 
-Run this command once per review when the decision record exists, from the repository root, with the decision record path and the spec path as arguments:
+Run this command once per review when the decision record exists (after a non-zero exit, one more run is allowed; see the last Behavior item), from the repository root, with the decision record path and the spec path as arguments:
 
 ```bash
 node .harness/scripts/spec-anchor-check.js "<decisions-path>" "<spec-path>"

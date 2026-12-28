@@ -289,7 +289,7 @@ snapshot 이후의 git 호출은 기록된 위치(`GIT_DIR`·`GIT_COMMON_DIR`·`
 - **agy 질문 분기**: 호출자 기록 모드 프롬프트에 대상 경로가 없고 `dev-context.js`로도 해결하지 못하면 질문 없이 멈춘다(plan-review 1회 실측). 발행과 상태 변경은 없다.
 - **시간 제한**: agy `--print-timeout 600s`. 120s에서는 실제 스펙의 spec-review가 시간 초과로 끝났다(60KB 스펙은 113.6초로 여유가 작았다). 어댑터의 Bash 호출 제한은 codex 360000ms, antigravity 600000ms(도구 최대치)라 agy가 600s를 다 쓰면 Bash 호출이 먼저 끝나 시간 초과로 처리될 수 있다. 넘으면 `switchable`로 분류된다(발행 없음, 미측정).
 - **agy 할당량 초과 문구**: 미확인. 비-0 종료로 처리한다.
-- **앵커 검사 명령**: spec-review는 결정 기록이 있으면 `node .harness/scripts/spec-anchor-check.js "<decisions-path>" "<spec-path>"`를 실행해 기각한 지적의 앵커 줄이 현재 스펙에 있는지 확인한다. 이 명령은 agy allowlist에 있고, `accepted` 행과 `rejected` 행이 있는 토픽의 agy 리뷰가 발행까지 끝났다(2026-12-28, agy 1.6.4, 2회).
+- **앵커 검사 명령**: spec-review는 결정 기록이 있으면 `node .harness/scripts/spec-anchor-check.js "<decisions-path>" "<spec-path>"`를 실행해 기각한 지적의 앵커 줄이 현재 스펙에 있는지 확인한다. 이 명령은 agy allowlist에 있고, `accepted` 행과 `rejected` 행이 있는 토픽의 agy 리뷰가 발행까지 끝났다(2026-12-28, agy 1.6.4, 3회).
   - 완전한 앵커마다 `R<n>-<k> present` 또는 `R<n>-<k> absent` 한 줄을 낸다. 앵커를 읽는 규칙은 `.harness/contracts/spec-decisions.md`의 Parsing 0–5다.
   - 종료 코드는 결정 기록이 없거나 검사를 마치면 0, 스펙을 읽지 못하면 1, 인자가 두 개가 아니면 2다.
   - 0이 아닌 종료 코드는 검사 실패다. 리뷰어는 인자를 고쳐 한 번 더 실행하고, 또 실패하면 보고서를 쓰지 않고 멈춘다(실패 상황은 미측정).

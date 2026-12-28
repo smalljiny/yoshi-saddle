@@ -67,6 +67,11 @@ describe('checkAnchors', () => {
     const lines = [ROUND, '### Anchor R1-1', '~~~~text', 'x', '~~~~ ', '~~~~~', '~~~~', ...block('R1-2', 'x')]
     assert.deepEqual(checkAnchors(lines, ['x']), ['R1-2 present'])
   })
+  test('더 긴 울타리로 감싼 한 줄 앵커도 읽는다', () => {
+    const lines = [ROUND, '### Anchor R1-1', '~~~~~text', '~~~~', '~~~~~']
+    assert.deepEqual(checkAnchors(lines, ['~~~~']), ['R1-1 present'])
+    assert.deepEqual(checkAnchors(lines, ['x']), ['R1-1 absent'])
+  })
   test('형식이 다른 여는 울타리와 앵커 제목은 인정하지 않는다', () => {
     const fenced = (heading, open, close) => [ROUND, heading, open, 'x', close]
     assert.deepEqual(checkAnchors(fenced('### Anchor R1-1', '~~~text', '~~~'), ['x']), [])
@@ -94,6 +99,10 @@ describe('명령', () => {
     const decisions = write('d.md', [ROUND, ...block('R1-1', 'x'), ...block('R1-2', 'gone')].join('\r\n'))
     const { status, stdout } = run(decisions, write('s.md', 'x\r\n'))
     assert.deepEqual([status, stdout], [0, 'R1-1 present\nR1-2 absent\n'])
+  })
+  test('결정 기록이 없으면 스펙이 없어도 아무것도 내지 않고 0으로 끝난다', () => {
+    const { status, stdout, stderr } = run(join(dir, 'none.md'), join(dir, 'none-spec.md'))
+    assert.deepEqual([status, stdout, stderr], [0, '', ''])
   })
   test('완전한 앵커가 없으면 아무것도 내지 않고 0으로 끝난다', () => {
     const decisions = write('d.md', '# Spec Decisions\n\n- Spec: s.md\n- Initial spec lines: 1\n')

@@ -246,7 +246,7 @@ codex "plan-review 스킬을 실행해줘"
 - **agy 질문 분기**: 호출자 기록 모드 프롬프트에 대상 경로가 빠지고 `dev-context.js`로도 경로를 해결하지 못하면 리뷰 스킬은 질문하지 않고 멈춘다(plan-review 1회 실측). 보고서 발행과 상태 변경은 없다(헤드리스 빈 답 버그가 발현될 질문 호출 자체가 일어나지 않음).
 - **시간 제한**: agy는 `--print-timeout 600s`다. 120s에서는 실제 스펙의 spec-review가 시간 초과로 끝났다(60KB 스펙은 113.6s로 여유가 작았다). 어댑터의 Bash 호출 제한도 도구 최대치인 600000ms라, agy가 600s를 다 쓰면 Bash 호출이 먼저 끝나 `exit=` 줄이 없는 시간 초과로 처리될 수 있다. 넘으면 변조 신호가 없는 한 전환 가능한 실패로 분류되어 그 회차만 Claude 전환을 묻는다(발행 없음, 설계 동작이며 미측정).
 - **agy 할당량 초과 문구**: 미확인. 확인 전까지 "그 밖의 비-0 종료"로 처리한다.
-- **앵커 검사 명령**: spec-review의 결정 기록 앵커 검사는 `node .harness/scripts/spec-anchor-check.js`로 실행하며, 이 명령은 agy allowlist에 있다. 이전의 `node -e` 형식은 결정 행이 있는 토픽에서 3회 모두 자동 거부됐다(2026-12-24, agy 1.6.4). 지금 형식은 `accepted` 행과 `rejected` 행이 있는 토픽에서 발행까지 끝났다(2026-12-28, agy 1.6.4, 2회).
+- **앵커 검사 명령**: spec-review의 결정 기록 앵커 검사는 `node .harness/scripts/spec-anchor-check.js`로 실행하며, 이 명령은 agy allowlist에 있다. 이전의 `node -e` 형식은 결정 행이 있는 토픽에서 3회 모두 자동 거부됐다(2026-12-24, agy 1.6.4). 지금 형식은 `accepted` 행과 `rejected` 행이 있는 토픽에서 발행까지 끝났다(2026-12-28, agy 1.6.4, 3회).
 
 ### spec-review 스킬
 
