@@ -76,7 +76,7 @@ Claude Task 도구(`TaskCreate`·`TaskUpdate`)는 진행 표시용이다. Task �
 - **Commit**: `<type>(<scope>): <subject>`
 ```
 
-계층 구조는 Story List → Story N → Tasks(`T<storyN>.<taskM>`) → Completion Criteria → Commit이다. 각 Task 불릿의 첫 줄은 한 줄 명령형 subject이며, `TaskCreate`의 `subject`로 그대로 쓴다. sub-bullet·코드 블록·표는 구현자용 detail로 허용하며 Task 도구 entries에는 반영하지 않는다.
+계층 구조는 Story List → Story N → Tasks(`T<storyN>.<taskM>`) → Completion Criteria → Commit이다. 각 Task 불릿의 첫 줄은 한 줄 명령형 subject이며, `TaskCreate`의 `subject`로 그대로 쓴다. sub-bullet·코드 블록·표는 구현자용 세부 내용으로 허용하며 Task 도구 항목에는 반영하지 않는다.
 
 Story가 완료되면 같은 Edit에서 헤더를 `### [x] Story N`으로 바꾸고, `- **Commit**:` 줄 바로 위에 Done 줄을 넣는다.
 
@@ -145,7 +145,7 @@ Story가 완료되면 같은 Edit에서 헤더를 `### [x] Story N`으로 바꾸
 
 ### 배치 상태 필드
 
-서브 에이전트 완료 후 세션 메모리의 `batch` 변수가 사라져도 배치 루프가 이어지도록, 배치 상태를 `dev-context.json`에 저장한다.
+서브에이전트 완료 후 세션 메모리의 `batch` 변수가 사라져도 배치 루프가 이어지도록, 배치 상태를 `dev-context.json`에 저장한다.
 
 | 필드 | 위치 | 설명 |
 |------|------|------|
@@ -188,7 +188,7 @@ Story가 완료되면 같은 Edit에서 헤더를 `### [x] Story N`으로 바꾸
   - 이번 호출에서 Story를 완료한 배치: 배치 완료로 끝난다.
   - 그 밖: 모든 Story가 완료됐다고 알리고 정지한다.
 - **기록 확인 질문**: 커밋 직후·계획 갱신 전에 중단된 Story에 대해 묻는다.
-  - `RECORD`: Step 2–8을 건너뛰고 HEAD를 완료로 기록한다(Step 9·10).
+  - `RECORD`: Step 2~8을 건너뛰고 HEAD를 완료로 기록한다(Step 9·10).
   - `RERUN`: Step 2부터 다시 실행한다.
 
 **Step 2 — Story 상세 파악**
@@ -236,7 +236,7 @@ Story가 완료되면 같은 Edit에서 헤더를 `### [x] Story N`으로 바꾸
 
 모든 타입에 적용한다. 리뷰어가 이슈를 분류하고 CRITICAL·HIGH는 즉시 수정한다.
 
-- `tdd` 타입: code-reviewer 직후 외부 plugin 스킬 `simplify`로 재사용·효율성·품질을 다시 검토한다. `simplify`가 등록되지 않은 환경에서는 건너뛴다.
+- `tdd` 타입: code-reviewer 직후 외부 플러그인 스킬 `simplify`로 재사용·효율성·품질을 다시 검토한다. `simplify`가 등록되지 않은 환경에서는 건너뛴다.
 - `prompt` 타입: code-reviewer는 comment-only로, 평가 대상 프롬프트 파일을 수정하지 않는다. 수정이 필요하면 prompt-engineer를 다시 불러 eval 게이트를 다시 통과한다.
 
 **Step 6.5 — 커밋 대상 확정과 재시험**

@@ -6,7 +6,7 @@
 
 Opus 4.7(2026-04 출시)은 4.6 대비 리터럴 해석이 강화되었다. 4.6에서 정중함 신호로 읽혔던 hedge(`try to`, `if possible`)가 4.7에서는 약한 지시로 처리되고, anti-laziness 스캐폴딩(`CRITICAL: You MUST`)이 과활성화 트리거가 되며, 명시 CoT 지시(`think step by step`)가 adaptive thinking과 충돌한다. 추가로 스코프 미명시 시 첫 매칭 항목에만 적용되고, 추상 필터어(`be conservative`)가 충실히 적용되어 recall이 떨어지며, 첫 turn front-load 부재 시 품질 저하, 도구 호출 기본 빈도 감소가 관찰된다.
 
-이 가이드는 일곱 행동 변경 각각에 1:1 대응하는 작성 규칙을 단일 파일에 정의하고, 모든 하네스 컴포넌트(에이전트·스킬·커맨드·규칙)가 작성·수정 시 따르도록 강제한다.
+이 가이드는 일곱 가지 행동 변경 각각에 1:1 대응하는 작성 규칙을 단일 파일에 정의하고, 모든 하네스 컴포넌트(에이전트·스킬·커맨드·규칙)가 작성·수정 시 따르도록 강제한다.
 
 ## 구조 / 스키마
 
@@ -61,7 +61,7 @@ Opus 4.7(2026-04 출시)은 4.6 대비 리터럴 해석이 강화되었다. 4.6�
 | `agents/planner.md` | 컴포넌트 신규·수정 Task 본문(Plan) 작성 직전 | `### 4.6. Component Authoring — load prompt-authoring rule` |
 | `agents/prompt-engineer.md` | PROPOSE 단계 진입 직전 | `## Behavior on Invocation` 안 stack-prompt 로드 위 |
 
-세 사이트 모두 표준 문구 한 줄을 본문 평문으로 포함한다:
+세 곳 모두 표준 문구 한 줄을 본문 평문으로 포함한다:
 
 ```
 Load .claude/rules/common/prompt-authoring.md and follow its process.
@@ -75,7 +75,7 @@ Load .claude/rules/common/prompt-authoring.md and follow its process.
 Load <rule-path> and follow its process.
 ```
 
-Skill 위임과 동일 form을 규칙 경로에 적용한다. 본 토픽의 메타 컴포넌트 3종이 첫 적용 사례다. 자세한 동작은 `command-skill-boundary.md`의 표준 위임 패턴 섹션 참조.
+Skill 위임과 동일한 형식을 규칙 경로에 적용한다. 본 토픽의 메타 컴포넌트 3종이 첫 적용 사례다. 자세한 동작은 `command-skill-boundary.md`의 표준 위임 패턴 섹션 참조.
 
 ### 컴포넌트 추가 진입점 노출
 
@@ -85,7 +85,7 @@ Skill 위임과 동일 form을 규칙 경로에 적용한다. 본 토픽의 메�
 
 - **단일 권위 — 중복 정의 금지**: 7가지 규칙의 정의·예시·적용 대상은 `prompt-authoring.md`에만 존재한다. 다른 컴포넌트는 4.7 규칙을 중복 정의하지 않고 이 파일을 참조한다.
 - **Reinforcement 비대상**: `code-reviewer`, `security-reviewer`, `database-reviewer` 및 모든 도메인 스킬·에이전트는 베이스라인 채널만 받는다. lint 검증·일제 점검은 별도 토픽(`harness-prompt-47-audit`).
-- **기존 컴포넌트 일제 점검 미포함**: 30+ 기존 컴포넌트의 hedge·anti-laziness 스캐폴딩·CoT 스캐폴딩 검출·수정은 본 토픽 범위 밖. 별도 토픽으로 분리한다.
+- **기존 컴포넌트 일제 점검 미포함**: 30개 이상의 기존 컴포넌트의 hedge·anti-laziness 스캐폴딩·CoT 스캐폴딩 검출·수정은 본 토픽 범위 밖. 별도 토픽으로 분리한다.
 - **lint 검증 메커니즘 미도입**: `code-reviewer`/`security-reviewer`가 컴포넌트 파일 수정 시 7가지 규칙 위반을 명시 검출하는 자동화는 본 토픽 범위 밖.
 - **Anthropic 공식 스킬 안티 패턴 미통합**: over-explaining / vague descriptions / deeply nested references / time-sensitive content / inconsistent terminology 5종은 별도 토픽(`meta-skill-creator-anti-patterns`).
 - **Codex / AGENTS.md 영향 없음**: Codex(GPT-5 계열)는 행동이 다르며 본 가이드는 Opus 4.7 특화이므로 Codex 컨텍스트 파일은 수정하지 않는다.

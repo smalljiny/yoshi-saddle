@@ -96,7 +96,7 @@ AGENTS.md는 `<!-- harness-guide:begin -->` 마커 유무로 신규·업데이�
 | `differs:<v>` | AGENTS.md 값 `<v>`와 다름 |
 
 - `files`에 `malformed`인 파일이 있으면 "<파일>의 malformed 언어 블록을 발견해 재생성"을 덧붙인다.
-- `recommend`가 실패하거나(exit ≠ 0, JSON 해석 불가, `value`가 `ko`·`en`이 아님) 세 키 모두 `ko`를 권장하고 "권장값 계산 실패"를 표시한다.
+- `recommend`가 실패하면(exit ≠ 0, JSON 해석 불가, `value`가 `ko`·`en`이 아님) 세 키 모두 `ko`를 권장하고 "권장값 계산 실패"를 표시한다.
 - 저장 허용값은 `ko`·`en`뿐이며, Other 입력이 그 밖이면 다시 묻는다.
 - 기술 스택 답변은 항목마다 bullet로 바꾸되, 이미 Markdown 헤더인 줄(`## graphify` 등)과 그 아래 본문은 그대로 둔다. 그래야 Step 3의 graphify 중복 섹션 제거가 적용된다.
 

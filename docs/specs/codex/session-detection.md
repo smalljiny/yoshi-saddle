@@ -55,7 +55,7 @@ TTL 기반 캐시(1시간)로 매 세션의 동기 블로킹을 막고, 감지 �
 
 ### 감지 흐름
 
-공통: `--engine` 값이 허용 밖이면 stderr에 안내를 내고 종료 코드 2로 끝난다. `config.<engine>.checked_at`이 TTL(1시간) 이내이면 스킵하며, `--force`가 있으면 무시하고 갱신한다. 결과는 4개 필드를 `dev-context.js set-field`로 저장한다. 모든 감지 실패는 4개 필드 전체를 초기화(`available=false`, 나머지 기본값)한다.
+공통: `--engine` 값이 허용 범위 밖이면 stderr에 안내를 내고 종료 코드 2로 끝난다. `config.<engine>.checked_at`이 TTL(1시간) 이내이면 스킵하며, `--force`가 있으면 무시하고 갱신한다. 결과는 4개 필드를 `dev-context.js set-field`로 저장한다. 모든 감지 실패는 4개 필드 전체를 초기화(`available=false`, 나머지 기본값)한다.
 
 **codex**
 1. `~/.claude/plugins/cache/openai-codex/codex/*/scripts/codex-companion.mjs`를 탐지한다. 버전 디렉터리는 끝 앵커 정규식 `/^\d+\.\d+\.\d+$/`로 거르고 semver 내림차순으로 정렬하며, `resolve()` containment 검증으로 baseDir 밖 경로를 막는다. companion이 없으면 초기화한다.

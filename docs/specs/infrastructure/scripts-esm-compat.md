@@ -19,7 +19,7 @@ Node.js는 `.js` 파일의 module system을 결정할 때 nearest-package.json �
 | `.harness/scripts/` | `{"type": "module"}` | 하위 모든 `.js` 파일이 ESM으로 해석됨 |
 | `.claude/scripts/` | `{"type": "module"}` | 하위(`hooks/`, `codex/` 포함) 모든 `.js` 파일이 ESM으로 해석됨 |
 
-각 `package.json`은 정확히 한 줄(`{"type": "module"}` + 끝 개행 1개)로 유지한다 — `name`/`version`/`private`/`exports` 등 publish 의도가 있는 필드는 두지 않는다. 하네스 하위 디렉토리는 publishable이 아니다.
+각 `package.json`은 정확히 한 줄(`{"type": "module"}` + 끝 개행 1개)로 유지한다 — `name`/`version`/`private`/`exports` 등 publish 의도가 있는 필드는 두지 않는다. 하네스 하위 디렉토리는 배포(publish) 대상이 아니다.
 
 ### 스크립트 작성 컨벤션
 
@@ -60,7 +60,7 @@ Node가 `.js` 파일의 module system을 결정하는 순서:
 | `.claude/settings.json` hooks | `.claude/scripts/hooks/<name>.js` |
 | `.claude/skills/*/SKILL.md` | `.harness/scripts/<name>.js`, `.claude/scripts/<name>.js` |
 | `.claude/commands/**/*.md` | 동일 |
-| Node 스크립트 간 `import` | 상대경로 + `.js` 확장자 |
+| Node 스크립트 간 `import` | 상대 경로 + `.js` 확장자 |
 
 확장자 변경(`.mjs`/`.cjs`)은 발생하지 않는다 — 모든 호출 지점에서 `.js`를 유지한다.
 
@@ -84,4 +84,4 @@ Node가 `.js` 파일의 module system을 결정하는 순서:
 
 ### Node 버전 요구사항
 
-ESM 안정 지원은 Node 22.6+의 `--experimental-detect-module` stable화 이후 권장된다. 본 저장소의 검증 환경은 Node v24.13.0이다.
+ESM 안정 지원은 Node 22.6+의 `--experimental-detect-module` 안정화 이후 권장된다. 본 저장소의 검증 환경은 Node v24.13.0이다.

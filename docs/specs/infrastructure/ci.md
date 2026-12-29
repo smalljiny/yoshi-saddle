@@ -57,7 +57,7 @@ CI와 로컬이 같은 스크립트를 쓴다. 시험 파일은 정확히 한 �
 1. 도구 버전을 출력하고, bash가 3.2가 아니거나 Node의 주 버전이 24가 아니면 실패한다.
 2. `runtime` 그룹만 uv를 설치한다. 시험이 uv 캐시를 임시 폴더에 두므로 액션의 캐시는 끈다.
 3. `run-tests.sh <group>`을 실행한다.
-4. `runtime` 그룹의 출력에 `SKIP `으로 시작하는 줄이 있으면 실패한다. uv가 없으면 실제 uv 시험이 건너뛴 채 통과하기 때문이다.
+4. `runtime` 그룹의 출력에 `SKIP `으로 시작하는 줄이 있으면 실패한다. uv가 없으면 실제 uv 시험을 건너뛴 채 통과하기 때문이다.
 5. `git status --porcelain`에 출력이 있으면 실패한다.
 
 `checks` job은 `run-tests.sh --check`와 `cmp CLAUDE.md src/CLAUDE.md`를 실행한다. 두 파일이 다르면 `bash scripts/deploy-harness.sh`를 실행하고 `CLAUDE.md`를 커밋하라고 안내한다.

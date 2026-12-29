@@ -124,7 +124,7 @@ Replies to the user follow the Claude Code `language` setting.
 
 | 실행 방법 | 모드 | 동작 |
 |-----------|------|------|
-| `./scripts/deploy-harness.sh` | self-sync | `src/` → 루트. 모든 항목을 동기화. 매니페스트 기반 selective cleanup 으로 이전 deploy 가 설치한 파일 중 현재 src/ 에 없는 것만 백업 후 삭제(stale 잔존 방지). 백업 생성 없음. |
+| `./scripts/deploy-harness.sh` | self-sync | `src/` → 루트. 모든 항목을 동기화. 매니페스트 기반 selective cleanup으로 이전 deploy가 설치한 파일 중 현재 `src/`에 없는 것만 백업 후 삭제(stale 잔존 방지). 백업 생성 없음. |
 | `./scripts/deploy-harness.sh /path/to/project` | external | `src/` → 외부 프로젝트. 파일별 보존 정책 적용. 사용자가 추가한 `.claude/`/`.agents/`/`.harness/` 파일은 매니페스트에 없으므로 보존됨. 백업(`TARGET_DIR/.harness-backups/`) 생성. |
 
 selective cleanup 메커니즘과 매니페스트 스키마 상세는 [`deploy-manifest.md`](deploy-manifest.md).
@@ -160,13 +160,13 @@ CLAUDE.md (4-state):
 |------|------|
 | 대상 파일 없음 | 신규 생성 (`<!-- harness-rules:begin/end -->` 마커 포함) |
 | `<!-- harness-rules:begin -->` 마커 존재 | 업데이트 (마커 사이만 재생성, 마커 외부 손대지 않음) |
-| `<!-- harness-rules:begin -->` 마커 없음 + `@.harness/harness-guide.md` 라인 있음 | 일회 마이그레이션 (harness-guide 직후 연속된 `@.harness/rules/<rel-path>` 라인만 marker로 감싸 in-place 변환; 비-인접 위치 라인은 사용자 콘텐츠로 간주, 손대지 않음) |
-| `@.harness/harness-guide.md` 라인 없음 | 경고 출력 + `AskUserQuestion` (백업 후 재생성 or 중단) |
+| `<!-- harness-rules:begin -->` 마커 없음 + `@.harness/harness-guide.md` 라인 있음 | 일회 마이그레이션 (harness-guide 직후 연속된 `@.harness/rules/<rel-path>` 라인만 marker로 감싸 in-place 변환; 비인접 위치 라인은 사용자 콘텐츠로 간주, 손대지 않음) |
+| `@.harness/harness-guide.md` 라인 없음 | 경고 출력 + `AskUserQuestion` (백업 후 재생성 또는 중단) |
 
 AGENTS.md:
 - 파일 없음 → 신규 생성
 - `<!-- harness-guide:begin -->` 마커 존재 → 업데이트
-- 마커 없음 → 경고 출력 + `AskUserQuestion` (백업 후 재생성 or 중단)
+- 마커 없음 → 경고 출력 + `AskUserQuestion` (백업 후 재생성 또는 중단)
 
 각 파일의 모드는 독립적으로 결정되며, 한 파일이 "중단"을 선택해도 다른 파일은 계속 진행할 수 있다.
 
@@ -181,9 +181,9 @@ AGENTS.md:
 
 **Step 4 — CLAUDE.md 작성 (marker-bounded)**
 
-- 신규 생성: 프로젝트 섹션 + `@.harness/harness-guide.md` + `<!-- harness-rules:begin -->` + glob 정렬한 `@.harness/rules/<rel-path>` 라인 N개 + `<!-- harness-rules:end -->`을 작성한다. `version: 1`.
+- 신규 생성: 프로젝트 섹션 + `@.harness/harness-guide.md` + `<!-- harness-rules:begin -->` + glob 정렬한 `@.harness/rules/<rel-path>` 라인 N개 + `<!-- harness-rules:end -->`를 작성한다. `version: 1`.
 - 업데이트: begin/end 마커 사이를 glob 결과로 완전 재생성한다 (기존 사이 내용 폐기). 마커 외부의 `@.harness/rules/<rel-path>` 접두사 라인은 사용자 콘텐츠로 간주해 검사·수정·삭제 없이 그대로 보존한다. 프로젝트 섹션은 Step 3 수집 정보로 갱신, 사용자 정의 영역(end 마커 직후 ~ 파일 끝)은 그대로 둔다. 최종 조립 후 SHA-256 hash 비교(frontmatter `version` 라인 제외)로 변경 감지: 동일하면 `[변경 없음]`, 다르면 `version +1` 후 원자적 쓰기.
-- 일회 마이그레이션: `<!-- harness-rules:begin -->` 마커 없는 기존 파일에서 `@.harness/harness-guide.md` 직후 연속된 `@.harness/rules/<rel-path>` 라인만 marker로 감싼 뒤 업데이트 모드와 동일한 작성·hash 비교 흐름을 적용한다. 비-인접 위치의 rules-prefix 라인은 사용자 콘텐츠로 간주해 손대지 않는다.
+- 일회 마이그레이션: `<!-- harness-rules:begin -->` 마커 없는 기존 파일에서 `@.harness/harness-guide.md` 직후 연속된 `@.harness/rules/<rel-path>` 라인만 marker로 감싼 뒤 업데이트 모드와 동일한 작성·hash 비교 흐름을 적용한다. 비인접 위치의 rules-prefix 라인은 사용자 콘텐츠로 간주해 손대지 않는다.
 - `.harness/rules/` 부재 시: 마커 사이를 빈 상태로 둔다 (마커 자체는 유지 — 차후 실행이 marker 기반 업데이트 모드로 진입하도록 idempotency 보장). Step 6 결과에 `[정보] .harness/rules/ 부재로 마커 사이 비움` 1줄을 추가한다.
 - 신규 import 블록 구조 (예시):
 
@@ -245,7 +245,7 @@ self-sync 모드에서는 `--no-backup` 옵션 지정 여부와 무관하게 `BA
 - `.claude/checkpoints.log` — 체크포인트 로그 (git-ignored)
 - `.DS_Store` — 깊이와 무관하게 제외
 
-rsync 가 없으면(예: Windows Git Bash) cp 대체 경로가 임시 디렉토리에서 위 항목을 지운 뒤 대상에 덮어쓴다. 복사 도구별 동작은 [`deploy-manifest.md`](deploy-manifest.md#복사-도구) 참조.
+rsync가 없으면(예: Windows Git Bash) cp 대체 경로가 임시 디렉토리에서 위 항목을 지운 뒤 대상에 덮어쓴다. 복사 도구별 동작은 [`deploy-manifest.md`](deploy-manifest.md#복사-도구) 참조.
 
 ### AGENTS.md @import 미지원
 
@@ -257,8 +257,8 @@ Codex CLI는 `@import` 구문을 지원하지 않는다. 따라서 AGENTS.md는 
 
 ### /flow-init 마커 의존성
 
-`/flow-init`의 업데이트 모드는 경계 마커 존재에 의존한다. AGENTS.md는 `<!-- harness-guide:begin/end -->` 마커가, CLAUDE.md는 `<!-- harness-rules:begin/end -->` 마커가 자동 관리 영역을 bound한다 (마커 외부는 사용자 영역으로 보존).
+`/flow-init`의 업데이트 모드는 경계 마커 존재에 의존한다. AGENTS.md는 `<!-- harness-guide:begin/end -->` 마커가, CLAUDE.md는 `<!-- harness-rules:begin/end -->` 마커가 자동 관리 영역의 경계를 지정한다 (마커 외부는 사용자 영역으로 보존).
 
-- AGENTS.md 마커 없음 → 업데이트 불가 상태로 간주, `AskUserQuestion`으로 백업 후 재생성 or 중단.
-- CLAUDE.md `<!-- harness-rules:begin -->` 마커 없음 + `@.harness/harness-guide.md` 라인 있음 → 일회 마이그레이션 모드로 진입 (harness-guide 직후 연속된 `@.harness/rules/<rel-path>` 라인만 marker로 in-place 변환; 비-인접 위치 라인은 사용자 콘텐츠로 간주, 손대지 않음).
-- CLAUDE.md `@.harness/harness-guide.md` 라인 자체가 없음 → 업데이트 불가 상태로 간주, `AskUserQuestion`으로 백업 후 재생성 or 중단.
+- AGENTS.md 마커 없음 → 업데이트 불가 상태로 간주, `AskUserQuestion`으로 백업 후 재생성 또는 중단.
+- CLAUDE.md `<!-- harness-rules:begin -->` 마커 없음 + `@.harness/harness-guide.md` 라인 있음 → 일회 마이그레이션 모드로 진입 (harness-guide 직후 연속된 `@.harness/rules/<rel-path>` 라인만 marker로 in-place 변환; 비인접 위치 라인은 사용자 콘텐츠로 간주, 손대지 않음).
+- CLAUDE.md `@.harness/harness-guide.md` 라인 자체가 없음 → 업데이트 불가 상태로 간주, `AskUserQuestion`으로 백업 후 재생성 또는 중단.

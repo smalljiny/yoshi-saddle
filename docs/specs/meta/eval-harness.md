@@ -10,7 +10,7 @@ status: Active
 
 ## 개요
 
-`eval-harness`는 스킬 수정 시 회귀 여부를 `codex "eval-harness 스킬로 <name>을 eval해줘"` 한 줄로 확인하는 포게이트 스킬이다. eval 케이스를 `.claude/evals/`에 1급 아티팩트로 관리하고 code-based(Bash exit code) grader로 결정론적 판정을 수행한다. v1 범위는 스킬 컴포넌트만 대상으로 하며, 커맨드·에이전트 eval과 LLM-as-judge grader는 v2 과제다.
+`eval-harness`는 스킬 수정 시 회귀 여부를 `codex "eval-harness 스킬로 <name>을 eval해줘"` 한 줄로 확인하는 품질 게이트 스킬이다. eval 케이스를 `.claude/evals/`에 1급 아티팩트로 관리하고 code-based(Bash exit code) grader로 결정론적 판정을 수행한다. v1 범위는 스킬 컴포넌트만 대상으로 하며, 커맨드·에이전트 eval과 LLM-as-judge grader는 v2 과제다.
 
 ## 구조
 
@@ -30,7 +30,7 @@ status: Active
 codex "eval-harness 스킬로 <skill-name>을 eval해줘"
 ```
 
-`<skill-name>`은 영문자·숫자·하이픈·언더스코어만 허용한다(경로 트라버설 차단). 인자 없이 호출하거나 대응하는 `.claude/evals/<skill-name>.md`가 없으면 오류 메시지와 함께 종료한다.
+`<skill-name>`은 영문자·숫자·하이픈·언더스코어만 허용한다(경로 트래버설 차단). 인자 없이 호출하거나 대응하는 `.claude/evals/<skill-name>.md`가 없으면 오류 메시지와 함께 종료한다.
 
 ### 실행 흐름
 
@@ -73,7 +73,7 @@ v1에서는 trial을 3회 실행하므로 pass@1 지표는 사용하지 않는�
 - Decision: PASS
 ```
 
-파일 쓰기가 실패하면 로그 내용을 표준 출력으로 출력하고 수동 저장을 안내한다.
+파일 쓰기가 실패하면 로그 내용을 표준 출력으로 내보내고 수동 저장을 안내한다.
 
 ## Eval 케이스 형식
 
@@ -130,11 +130,11 @@ v1에서는 trial을 3회 실행하므로 pass@1 지표는 사용하지 않는�
 
 `.claude/evals/*.md`의 `Command:` 필드는 `bash -c`로 직접 실행된다. **eval 케이스 파일은 실행 코드**이므로 추가·수정은 셸 스크립트 커밋과 동등한 코드 리뷰 대상이다.
 
-eval-harness는 프로덕션 API 키·인증 토큰 등 민감 환경변수가 있는 셸에서 실행하지 않는다. 환경 격리가 필요하면 별도 셸에서 `env -i` 패턴을 사용한다.
+eval-harness는 프로덕션 API 키·인증 토큰 등 민감한 환경변수가 있는 셸에서 실행하지 않는다. 환경 격리가 필요하면 별도 셸에서 `env -i` 패턴을 사용한다.
 
 ### Baseline 부트스트랩
 
-`.claude/evals/baseline.json`이 없으면 Regression eval을 전부 스킵하고 Capability eval만 실행한다. 첫 `Decision: PASS` 후 baseline.json을 신규 생성한다.
+`.claude/evals/baseline.json`이 없으면 Regression eval을 전부 건너뛰고 Capability eval만 실행한다. 첫 `Decision: PASS` 후 baseline.json을 신규 생성한다.
 
 ### v2 이후 범위 밖 항목
 

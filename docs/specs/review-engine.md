@@ -1,6 +1,6 @@
 # 리뷰 엔진 시스템
 
-> `config.review.engine`으로 spec·plan 리뷰 엔진(codex · antigravity · claude)을 고르고, 어댑터가 실행 결과를 검증한 보고서만 발행하는 시스템.
+> `config.review.engine`으로 spec·plan 리뷰 엔진(codex·antigravity·claude)을 고르고, 어댑터가 실행 결과를 검증한 보고서만 발행하는 시스템.
 
 ## Overview
 
@@ -9,7 +9,7 @@ spec-review와 plan-review는 세 엔진 중 하나로 실행한다. 엔진은 `
 - `codex`, `antigravity`: 외부 CLI가 `.agents/skills/`의 리뷰 스킬을 실행한다. 두 CLI는 이 경로를 자동 탐색한다.
 - `claude`: 외부 CLI 없이 읽기 전용 에이전트 `doc-reviewer`가 같은 스킬 기준으로 리뷰한다.
 
-자동 실행(`config.spec.auto_review` / `config.plan.auto_review` 가 `true`)은 `adapter-review-cli` 스킬의 "Run Review"가 맡는다. 어댑터는 엔진 호출 전에 실행 기록을 남기고, 호출 뒤 `review-guard.js`로 검증하며, 검증을 통과한 보고서만 발행한다. 리뷰 상태(`specReview`·`planReview`·`plan:confirmed`/`plan:ready`)는 자동 실행에서는 어댑터가, 수동 실행에서는 리뷰 스킬이 기록한다. 루프 제어(최대 3회)는 호출 명령(`/flow-spec`, `/flow-plan`)이 소유하고 어댑터는 한 회차만 실행한다.
+자동 실행(`config.spec.auto_review` / `config.plan.auto_review`가 `true`)은 `adapter-review-cli` 스킬의 "Run Review"가 맡는다. 어댑터는 엔진 호출 전에 실행 기록을 남기고, 호출 뒤 `review-guard.js`로 검증하며, 검증을 통과한 보고서만 발행한다. 리뷰 상태(`specReview`·`planReview`·`plan:confirmed`/`plan:ready`)는 자동 실행에서는 어댑터가, 수동 실행에서는 리뷰 스킬이 기록한다. 루프 제어(최대 3회)는 호출 명령(`/flow-spec`, `/flow-plan`)이 소유하고 어댑터는 한 회차만 실행한다.
 
 ## Structure / Schema
 
@@ -169,7 +169,7 @@ manual 모드는 보고서 이름 계산과 상태 전이를 스킬이 직접 �
 | 분류 | 조건 |
 |---|---|
 | `tamper` | 위 변조 사유가 하나라도 있음 |
-| `switchable` | 시간 초과, 비-0 종료(codex는 출력의 `usage limit`이면 할당량 사유), antigravity JSON `status`가 `SUCCESS`가 아님 |
+| `switchable` | 시간 초과, 비-0 종료(codex는 출력에 `usage limit`이 있으면 할당량 사유), antigravity JSON `status`가 `SUCCESS`가 아님 |
 | `other` | pending 미작성, 수락 검사 실패(제목 줄, 대상 경로 줄 1회·등록값 일치, `- Decision:` 줄 1회·허용 값, 체크리스트와 판정 일관성) |
 
 ### 보호 대상과 알림

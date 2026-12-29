@@ -72,7 +72,7 @@ prompt-engineer 호출
 | 전략 | 적용 기준 | Pass 조건 |
 |---|---|---|
 | `direct` (기본) | 정확한 텍스트·구조 일치 | Expected 일치 |
-| `rubric` | 주관적 품질 | score >= Pass 임계값 (1-5 척도) |
+| `rubric` | 주관적 품질 | score >= Pass 임계값 (1~5 척도) |
 | `judge` | 복잡한 추론·정확성 | VERDICT == ACCEPT |
 
 전략 태그(`[rubric]`, `[judge]`)가 없으면 `direct`로 해석한다.
@@ -128,4 +128,4 @@ N=M인 경우도 명시한다. N > M 또는 N < 1이면 plan-review NOT READY.
 - **최대 5회 반복**: 초과 시 최선 초안을 저장하고 사용자에게 판단을 위임한다.
 - **simplify 미적용**: `prompt` 타입은 REFINE 사이클이 품질 개선을 담당한다.
 - **경로 검증**: 쓰기 대상 파일은 프로젝트 루트 내부여야 하며 `.git/`, `*.pem`, `*.key`, `.env*` 패턴은 거부한다.
-- **plan-review 검증**: `prompt` 타입 Task는 Eval Case 최소 2개·Input 필드·Acceptance 라인을 검증한다 (세부 규칙은 `impl-workflow.md` 참조).
+- **plan-review 검증**: `prompt` 타입 Task는 Eval Case 최소 2개·Input 필드·Acceptance 라인을 검증한다(세부 규칙은 `impl-workflow.md` 참조).

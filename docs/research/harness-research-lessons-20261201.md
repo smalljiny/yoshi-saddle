@@ -29,7 +29,7 @@
 | `paths` 없는 규칙 | `src/.claude/rules/common/*.md` 5개 | 770 | 42,508 |
 | **합계** | | **1,820** | **84,622** |
 
-- `.claude/rules/common/*.md` 5개는 frontmatter에 `version`만 있고 `paths`가 없다(각 파일 1-3행). 그래서 세션 시작 때 모두 로드된다. 이 세션의 시스템 컨텍스트에 다섯 파일이 모두 들어 있는 것으로도 확인했다.
+- `.claude/rules/common/*.md` 5개는 frontmatter에 `version`만 있고 `paths`가 없다(각 파일 1~3행). 그래서 세션 시작 때 모두 로드된다. 이 세션의 시스템 컨텍스트에 다섯 파일이 모두 들어 있는 것으로도 확인했다.
 - 여기에 스킬 46개의 description이 더 붙는다. `disable-model-invocation`을 쓴 스킬은 0개다.
 - Codex 쪽 `src/AGENTS.md`는 390줄, 21,928바이트다. Codex 기본 한도 32 KiB의 약 67%다.
 
@@ -380,7 +380,7 @@
 - **위반(같은 결함이 TARGET에서 재현됨).** `session-logger.js:11`의 `|| 'unknown'`. 최신 로그(`.claude/sessions/2026-11-30.jsonl`)의 마지막 줄도 `"tool":"unknown"`이다(이 문서 작성 중 확인). 1차 분석 D1의 2,364줄과 같다.
 - **위반(수리 방법에 대한 교훈).** D1을 고칠 때 stdin 파싱이 실패하면 다시 기본값으로 떨어지게 만들면 같은 실패가 반복된다. 없는 값은 `null`로 쓰고, "기록이 기록하지 않는다"를 자기 검사 항목에 넣는다. `harness-audit.js`의 `memory-session-logger`(`:259`)는 파일 존재만 본다(**추정**: 본문 미확인).
 - **위반(상태 줄).** `settings.json:2-5`가 추적되는 프로젝트 설정에 상대 경로 `statusLine`을 둔다. 배포 대상 프로젝트에서 사용자 상태 줄을 가린다. `status-line.sh`는 갱신마다 `node dev-context.js`를 실행하고 트랜스크립트 끝 200줄을 읽는다(research/18 §2.1). 300ms 디바운스 안에 끝나는지는 재지 않았다(**추정**).
-- **위반(훅 예산).** `PostToolUse`에 매처 없는 로거가 모든 도구 호출마다 Node 프로세스를 띄운다(`settings.json:54-62`). 지금은 쓸모 없는 줄만 쓰므로 비용만 든다.
+- **위반(훅 예산).** `PostToolUse`에 매처 없는 로거가 모든 도구 호출마다 Node 프로세스를 띄운다(`settings.json:54-62`). 지금은 쓸모없는 줄만 쓰므로 비용만 든다.
 - **위반(보존).** 회전·보존 장치가 없다. worktree마다 흩어지고 worktree와 함께 사라진다(1차 분석 G7).
 
 ### 19. 하네스 배포와 설정 병합
@@ -477,7 +477,7 @@ SOURCE는 2026-10-30에 얼렸고 구현 저장소는 `v0.1.0` 이전이다. 즉
 |---|---|---|---|---|
 | 1 | **훅은 stdin JSON을 읽고, 없는 값을 기본값으로 숨기지 않는다. 모델에 알릴 것은 `additionalContext`로 낸다** | **강.** 공식 훅 계약 + grid-fin 13,342건 100% `unknown` + TARGET 2,364줄 전부 `unknown`(오늘 로그도 같음) | `settings.json:41,50,58,89`(없는 환경 변수). `session-logger.js:11`(`\|\| 'unknown'`). `type-check.js:49-53`, `git-push-review.js:19-27`, `suggest-compact.js:42-51`(종료 코드 0 + stdout/stderr라 모델에 닿지 않음, 추정). `settings.json:59`(`timeout: 10000`초). `suggest-compact.js:16`(틀린 환경 변수 이름) | 1차 분석 D1에 네 가지를 더한다. ① 값이 없으면 `null`을 쓰고 한 줄 경고를 남긴다. ② 알림 훅 3종의 출력을 `hookSpecificOutput.additionalContext` JSON으로 바꾼다. ③ `timeout`을 10으로 고친다. ④ 세션 ID와 cwd를 stdin의 `session_id`·`cwd`에서 읽는다. 실제 훅 입력 fixture로 시험한다(`*.test.js` 선례 있음) |
 | 2 | **상시 로드에서 저장소 개요·중복·시점 한정 안내를 뺀다. 남기는 것은 코드에서 알 수 없는 관례뿐이다** | **강.** ETH ICLR 2026(개요는 효과 없음, 비용 +20% 이상) + 공식 문서 200줄 권고와 "`@`는 컨텍스트를 줄이지 않는다" + TARGET에서 개요가 실제와 어긋난 3건 확인. 단, 연구 표본은 작다(U4) | 상시 1,820줄·84.6KB(§0). `harness-guide.md:9-53`(트리), `:88-109`(에이전트·훅 표), `:141-212`(Codex 리뷰 항목, contracts와 중복), `:254-377`(graphify 124줄). 어긋남: `:47`(17 vs 16), `:41`(8 vs 9), `:88-99`(8 vs 11) | `harness-guide.md`를 관례만 남긴 60줄 안팎으로 줄인다(질문 규칙, 버전 증가 규칙, 설정 키 조회 명령, 문서 지도). 트리·표·graphify·Codex 리뷰 항목은 `docs/` 아래 참조 문서로 옮기고 경로만 남긴다. 1차 분석 G4의 범위를 graphify 절에서 가이드 전체로 넓힌다 |
-| 3 | **`.claude/rules`에 `paths`를 쓴다** | **강.** 공식 문서의 조건부 로드 동작. TARGET에서 `paths` 0건 확인 | `src/.claude/rules/common/*.md` 5개 모두 1-3행에 `version`만 있음. 합계 770줄·42.5KB | `prompt-authoring.md`와 `component-boundaries.md`에 `paths: [".claude/**/*.md", ".codex/**/*.md", ".harness/**/*.md", "src/**/*.md"]`를 준다(컴포넌트 편집 때만 로드). `performance.md`는 삭제 후보다(4.5·4.6·4.7 모델 표는 시점 한정 정보). `CLAUDE.md:37-38`의 TypeScript 규칙 가져오기는 배포 대상의 스택에 따라 넣게 하고 TARGET 자신에서는 뺀다. 전후를 `/context`로 잰다 |
+| 3 | **`.claude/rules`에 `paths`를 쓴다** | **강.** 공식 문서의 조건부 로드 동작. TARGET에서 `paths` 0건 확인 | `src/.claude/rules/common/*.md` 5개 모두 1~3행에 `version`만 있음. 합계 770줄·42.5KB | `prompt-authoring.md`와 `component-boundaries.md`에 `paths: [".claude/**/*.md", ".codex/**/*.md", ".harness/**/*.md", "src/**/*.md"]`를 준다(컴포넌트 편집 때만 로드). `performance.md`는 삭제 후보다(4.5·4.6·4.7 모델 표는 시점 한정 정보). `CLAUDE.md:37-38`의 TypeScript 규칙 가져오기는 배포 대상의 스택에 따라 넣게 하고 TARGET 자신에서는 뺀다. 전후를 `/context`로 잰다 |
 | 4 | **리뷰 결과를 리뷰한 문서 버전에 묶는다** | **강.** GitHub `commit_id`, Gerrit patchset SHA, b4 patch-id가 모두 같은 원리 + TARGET은 파일명 정렬 | 1차 분석 R4·S1의 위치 그대로(`flow-spec/SKILL.md:62,230`, `dev-context.js:145-155`) | 1차 분석 R4·S1을 그대로 진행한다. 이 문서가 보태는 것은 근거와 선행 조건이다: plan 체크박스(`flow-impl/SKILL.md:334-373`)를 해시에서 빼거나 완료 기록을 plan 밖으로 옮긴 뒤에 넣는다(O3) |
 | 5 | **닫기 키워드는 기본 브랜치로 가는 PR에서만 동작한다. 병합 확인 뒤 직접 닫는다** | **강.** GitHub 공식 문서 원문 + TARGET 실제 사례(#47 OPEN) | `pr-body.md:61`(주석 한 줄). `flow-pr`·`flow-done`에 `gh issue` 호출 0건 | `flow-done`에 "병합 확인 → 이슈가 열려 있으면 `gh issue close --reason completed --comment <PR 링크>`"를 넣는다(1차 분석 P4). base가 기본 브랜치가 아닐 때는 PR 본문에 `Closes` 대신 `Refs`를 쓰게 한다 |
 | 6 | **차단은 결정적 판정으로만 하고, 차단 훅에는 `onFailure: "block"`을 단다** | **중.** 공식 문서(CLAUDE.md는 맥락이지 강제가 아님)는 강함. 기본 fail-open은 SOURCE 실험(Windows, 2.1.310)이고 커뮤니티 정리와 어긋나는 미확인 정보가 있음(U8) | 차단 훅 0건. `git-push-review.js:27`은 항상 0. phase 게이트는 LLM이 표를 읽어 판정(`flow-impl/SKILL.md:82-96`) | ① `dev-context.js`에 게이트 판정 명령을 두고(종료 코드 3 = 거부, 1차 분석 S5) 스킬은 그 결과만 따른다. ② G2의 최소판(`push --force`, `--amend`, `gh pr merge`)을 종료 코드 2로 막고 `onFailure: "block"`을 단다. ③ macOS·2.1.332에서 "훅 스크립트를 일부러 깨뜨렸을 때 통과하는지"를 먼저 실험한다. ④ 알림·포맷 훅에는 달지 않는다 |
@@ -511,7 +511,7 @@ SOURCE는 2026-10-30에 얼렸고 구현 저장소는 `v0.1.0` 이전이다. 즉
 | **Markdown보다 JSON을 모델이 덜 함부로 고친다**(research/04) | Anthropic의 경험적 관찰이고 측정이 아니다. TARGET의 plan 체크박스를 옮길 이유는 이 관찰이 아니라 해시 결합과의 충돌(O3)이다 |
 | **ExecPlan "7시간 넘게 작업"**(research/04) | 사례 소개이며 "보관된 레시피"다. 설계 근거로 쓰기 어렵다 |
 | **System One 모델(jev, laya)**(research/14) | 수치가 모두 개발사·개발자 주장이고 SOURCE는 실행하지 않았다. SOURCE 스스로 1차 범위에서 뺐다. TARGET에 무관하다. 원칙 하나("확률 판정은 차단에 쓰지 않는다")만 가져온다 |
-| **mods로 하네스를 옮기기**(research/16) | early access, fail-open, 다른 mod의 결함이 관문을 끌 수 있음. SOURCE도 "이르다"고 결론냈다. TARGET은 상태바 선택지로만 본다 |
+| **mods로 하네스를 옮기기**(research/16) | early access, fail-open, 다른 mod의 결함이 관문을 끌 수 있음. SOURCE도 "이르다"고 결론 냈다. TARGET은 상태바 선택지로만 본다 |
 | **mattpocock의 스타 수와 "토큰 63% 감소"**(research/12) | SOURCE가 스타 수는 검증 신호가 아니라고 적었고 63% 주장은 원 출처를 찾지 못했다. 효과 측정이 없다. 가져올 것은 실제 실패에서 나온 수정(#426 → Skill 도구 문구)뿐이다 |
 | **네이티브 질문 UI 거절**(mattpocock `.out-of-scope/`) | 한 사람의 취향이다. TARGET은 반대 규칙(`harness-guide.md:135`, 사용자 메모리 "질문은 AskUserQuestion으로")을 실제 사용 경험으로 정했다. TARGET의 규칙을 유지한다. 다만 열린 탐색 질문(`wf-brainstorming`)에서 객관식이 답을 좁히는지는 TARGET이 직접 볼 만한 관찰점이다 |
 | **uv 기반 Python, Windows 대응, PowerShell 훅, BatBadBut 방어**(research/15 §6, 결정 0020) | TARGET은 Node·Bash와 macOS가 전제다. `prettier-format.js:29-47`에 이미 Windows 분기가 있으나 범위를 넓힐 이유가 없다 |

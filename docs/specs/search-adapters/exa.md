@@ -6,7 +6,7 @@
 
 `adapter-exa`는 `skill-registry` 어댑터 패턴 계약을 구현한 두 번째 search-adapter 스킬이다. Claude가 직접 curl 명령을 실행해 Exa API를 호출하므로 MCP 서버 의존성이 없다. `/search`, `/contents`, `/answer`, `/findSimilar` 네 연산을 지원하며, `/search`·`/contents`·`/findSimilar`는 `adapter-firecrawl`과 호환되는 공통 스키마(`query / results / source / operation`)로 정규화한다. `/answer`는 citations를 포함하는 별도 Answer 스키마를 사용한다.
 
-Exa의 차별점은 search type 파라미터와 `/answer` endpoint다. `deep`·`deep-reasoning` type은 멀티 에이전트 쿼리 확장을 통해 더 깊은 검색을 수행하며, `/answer`는 검색 결과를 기반으로 LLM이 citations를 포함한 직접 답변을 생성한다.
+Exa의 차별점은 search type 파라미터와 `/answer` 엔드포인트다. `deep`·`deep-reasoning` type은 멀티 에이전트 쿼리 확장을 통해 더 깊은 검색을 수행하며, `/answer`는 검색 결과를 기반으로 LLM이 citations를 포함한 직접 답변을 생성한다.
 
 ## 구조
 
@@ -39,28 +39,28 @@ Exa의 차별점은 search type 파라미터와 `/answer` endpoint다. `deep`·`
 
 **`/search`** — 쿼리 기반 웹 검색
 
-- 입력: `QUERY` (필수), `TYPE` (필수, 기본값 없음), `NUM_RESULTS` (선택, 기본값 10)
+- 입력: `QUERY`(필수), `TYPE`(필수, 기본값 없음), `NUM_RESULTS`(선택, 기본값 10)
 - `TYPE`이 `deep`·`deep-reasoning`이면 `--max-time 90`, 그 외 `--max-time 30`
-- `contents: {text: true, highlights: ..., summary: true}` 를 명시적으로 요청해야 해당 필드가 반환됨
+- `contents: {text: true, highlights: ..., summary: true}`를 명시적으로 요청해야 해당 필드가 반환됨
 - 응답 필드: `results[].title`, `results[].url`, `results[].highlights[]`, `results[].text`, `results[].summary`
 
 **`/contents`** — URL 목록 → 텍스트 본문 추출
 
-- 입력: `URLS_JSON` (JSON 배열 문자열, 필수). 단일 URL은 배열 1개로 래핑
+- 입력: `URLS_JSON`(JSON 배열 문자열, 필수). 단일 URL은 배열 1개로 래핑
 - `contents: {text: true, highlights: ..., summary: true}` 명시 필요
 - 응답 필드: `results[].title`, `results[].url`, `results[].text`, `results[].summary`
-- 정규화 `query` 필드에는 `URLS_JSON[0]` (첫 번째 URL)을 사용
+- 정규화 `query` 필드에는 `URLS_JSON[0]`(첫 번째 URL)을 사용
 
 **`/answer`** — 검색 + LLM grounded 답변
 
-- 입력: `QUERY` (필수)
+- 입력: `QUERY`(필수)
 - V1 미지원: `outputSchema`, `systemPrompt`
 - 응답 필드: `answer`, `citations[].title`, `citations[].url`, `citations[].text`, `citations[].highlights[]`
 - **search-adapter 계약 범위 외**: Answer 스키마는 표준 `results[]` 구조와 비호환. 호출자가 Answer 스키마를 명시적으로 처리할 때만 사용
 
 **`/findSimilar`** — 시드 URL 기반 유사 페이지 탐색
 
-- 입력: `SEED_URL` (필수), `NUM_RESULTS` (선택, 기본값 10)
+- 입력: `SEED_URL`(필수), `NUM_RESULTS`(선택, 기본값 10)
 - `contents: {text: true, highlights: ..., summary: true}` 명시 필요
 - 응답 필드: `results[].title`, `results[].url`, `results[].highlights[]`, `results[].text`, `results[].summary`
 - 정규화 `query` 필드에는 `SEED_URL`을 사용
@@ -103,7 +103,7 @@ Exa의 차별점은 search type 파라미터와 `/answer` endpoint다. `deep`·`
 | `/answer` citations | `citations[].text` | 앞 300자; 없으면 `highlights[0]` |
 | `/findSimilar` | `results[].highlights[0]` | `/search`와 동일 |
 
-title이 없으면 URL 도메인을 fallback으로 사용한다 (`jq -r '.url | capture("^[a-z]+://(?<host>[^/:]+)").host'`).
+title이 없으면 URL 도메인을 fallback으로 사용한다(`jq -r '.url | capture("^[a-z]+://(?<host>[^/:]+)").host'`).
 
 ### search type 파라미터
 
@@ -116,8 +116,8 @@ title이 없으면 URL 도메인을 fallback으로 사용한다 (`jq -r '.url | 
 | `auto` | neural + keyword 자동 조합 (~1s) |
 | `neural` | Exa 임베딩 기반 의미 검색 |
 | `keyword` | 전통적 키워드 매칭 |
-| `deep` | 쿼리 확장 + 멀티 에이전트 병렬 검색 (4–12s, `--max-time 90`) |
-| `deep-reasoning` | LLM 추론 + 멀티 에이전트 병렬 검색 (12–50s, `--max-time 90`) |
+| `deep` | 쿼리 확장 + 멀티 에이전트 병렬 검색 (4~12s, `--max-time 90`) |
+| `deep-reasoning` | LLM 추론 + 멀티 에이전트 병렬 검색 (12~50s, `--max-time 90`) |
 
 ### 오류 처리 정책
 
@@ -148,6 +148,6 @@ Load `.claude/skills/adapter-exa/SKILL.md` and follow its process.
 - **MCP 도구 코드 없음**: curl 직접 호출만 사용. MCP Exa 환경은 MCP 경로 사용
 - **SSE 스트리밍 미지원**: `deep-reasoning` 호출도 동기 응답으로 처리
 - **`/answer`는 표준 search-adapter 계약 외**: `results[]` 스키마를 기대하는 제네릭 호출자와 비호환
-- **캐싱 없음**: 응답 캐싱은 호출측 커맨드 책임
+- **캐싱 없음**: 응답 캐싱은 호출 측 커맨드 책임
 - **`outputSchema`·`systemPrompt` V1 미지원**: 구조화 답변은 별도 토픽에서 확장
 - **contents 필드 opt-in**: `text`, `highlights`, `summary`는 요청 바디에 명시해야 반환됨

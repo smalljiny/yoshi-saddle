@@ -4,7 +4,7 @@
 
 ## 개요
 
-Claude Code의 `statusLine` 기능은 `settings.json`의 `statusLine.command` 필드에 스크립트 경로를 지정하면 하단 상태바를 커스텀 정보로 채운다. harness는 `.claude/scripts/status-line.sh`를 통해 다음을 표시한다.
+Claude Code의 `statusLine` 기능은 `settings.json`의 `statusLine.command` 필드에 스크립트 경로를 지정하면 하단 상태바를 커스텀 정보로 채운다. 하네스는 `.claude/scripts/status-line.sh`를 통해 다음을 표시한다.
 
 ```
 <model> | 📌<current_topic> | <bar> <pct>%
@@ -61,9 +61,9 @@ Claude Code가 상태바를 업데이트할 때 스크립트를 실행하며 JSO
                   max_context
 ```
 
-기본 `max_context`는 1,000,000 (Opus 4.x 1M 창). `STATUSLINE_MAX_CONTEXT` 환경변수로 오버라이드 가능. 0 또는 비정수 값 입력 시 1,000,000으로 fallback (division by zero 방지).
+기본 `max_context`는 1,000,000(Opus 4.x 1M 창)이다. `STATUSLINE_MAX_CONTEXT` 환경 변수로 재정의할 수 있다. 0 또는 비정수 값 입력 시 1,000,000으로 폴백한다(0으로 나누기 방지).
 
-블록 바 문자: `█` (≥8%), `▄` (≥3%), `░` (<3%). 10개 블록으로 10% 단위 시각화.
+블록 바 문자: `█`(≥8%), `▄`(≥3%), `░`(<3%). 10개 블록으로 10% 단위 시각화.
 
 ### jq 미설치 폴백
 
@@ -82,5 +82,5 @@ winget install jqlang.jq
 - **Git 상태 미표시** — 브랜치, 미커밋 파일 수 없음
 - **마지막 메시지 미표시**
 - **디렉토리 이름 미표시**
-- **컨텍스트 창 크기 자동 감지 없음** — 1M 하드코딩 (환경변수로 조정)
+- **컨텍스트 창 크기 자동 감지 없음** — 1M 하드코딩(환경 변수로 조정)
 - **transcript tail -200** — 마지막 200줄만 파싱하므로 200줄 안에 usage 엔트리가 없는 극단적 경우 0%로 표시될 수 있음

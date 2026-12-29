@@ -6,7 +6,7 @@ status: Active
 
 # harness-knowledge-index
 
-> graphify는 본 하네스의 사용자 호출형 도구이며 default-on lookup layer가 아니다. 워크플로우 가이드는 `src/.harness/harness-guide.md`가 단일 진실 원천이고, `src/CLAUDE.md`는 `@import`로 `src/AGENTS.md`는 marker block embed로 같은 본문을 두 세션에 노출한다. 분석 대상 디렉토리는 `dev-context.json`의 `config.graphify.targets`가 데이터 레이어로 소유한다.
+> graphify는 본 하네스의 사용자 호출형 도구이며 default-on lookup layer가 아니다. 워크플로우 가이드는 `src/.harness/harness-guide.md`가 단일 진실 원천이고, `src/CLAUDE.md`는 `@import`로, `src/AGENTS.md`는 marker block embed로 같은 본문을 두 세션에 노출한다. 분석 대상 디렉토리는 `dev-context.json`의 `config.graphify.targets`가 데이터 레이어로 소유한다.
 
 ## 1. 개요
 
@@ -49,19 +49,19 @@ graphify는 코드·문서 그래프를 추출해 cross-module 질문·dead code
 
 ## 4. 제약사항
 
-- `config.graphify.targets`이 미설정·빈 배열이면 풀 빌드를 거부하고 사용자에게 명시 설정을 요구한다 (hard error). 본 하네스·배포 하네스·임의 프로젝트 분석 대상이 다르므로 전역 디폴트는 두지 않는다.
+- `config.graphify.targets`가 미설정·빈 배열이면 풀 빌드를 거부하고 사용자에게 명시 설정을 요구한다 (hard error). 본 하네스·배포 하네스·임의 프로젝트 분석 대상이 다르므로 전역 디폴트는 두지 않는다.
 - graphify CLI는 user-level 설치 (`pip install graphifyy && graphify install`, 또는 uv 변형)가 사전 조건이다. 본 하네스 저장소는 의존성을 재배포하지 않는다.
 - 풀 빌드는 LLM 의미 추출 비용을 동반한다. 비용 추정치는 본 문서에 두지 않고 `graphify-out/cost.json`을 권위 원천으로 한다 — 빌드마다 변동하므로 reference 안정성을 우선한다.
-- graphify CLI 버전 라벨은 본문에 명시하지 않는다. 행동만 기술해 업스트림 마이너 업데이트가 본 reference를 outdated로 만들지 않게 한다. 실제 호출 패턴은 `harness-guide.md`의 `### 권장 호출 형태` 절이 단일 진실 원천이다.
+- graphify CLI 버전 라벨은 본문에 명시하지 않는다. 행동만 기술해 업스트림 마이너 업데이트가 본 reference를 구버전으로 만들지 않게 한다. 실제 호출 패턴은 `harness-guide.md`의 `### 권장 호출 형태` 절이 단일 진실 원천이다.
 
 ## 5. 관련 문서
 
 - `docs/specs/dev-context-config.md` `### config.graphify.targets` — 권장값 표 권위 문서
 - `docs/specs/graphify-integration.md` — Stage 1 시범 빌드 통합 문서 (역사 기록 그대로 유지)
-- `docs/_local/active/harness-knowledge-index-refresh/spec.md` — 본 reference 의 작성 스펙 (gitignored)
+- `docs/_local/active/harness-knowledge-index-refresh/spec.md` — 본 reference의 작성 스펙 (gitignored)
 - `src/.claude/skills/flow-init/SKILL.md` — `/flow-init` 스킬 본문 (Step 6에서 `config.graphify.targets` 추천·확정)
 - `src/.harness/harness-guide.md` — graphify 워크플로우 가이드 본문
-- `src/CLAUDE.md` / `src/AGENTS.md` — harness-guide.md 를 import / embed 하는 진입 파일
+- `src/CLAUDE.md` / `src/AGENTS.md` — harness-guide.md를 import/embed하는 진입 파일
 
 ## 6. 결정 내역
 

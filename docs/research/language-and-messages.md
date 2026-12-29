@@ -44,7 +44,7 @@
 
 ### 지시문 언어와 지시 준수율
 
-- 시스템 프롬프트를 번역하면 사람이 읽기에는 같은 의미여도 모델의 지시 준수가 달라진다. M-IFEval, XIFBench, Marco-Bench-MIF 등을 인용해, 영어에서 90% 지켜지던 지시가 비영어 프롬프트에서 8–22%p 떨어진다고 정리한다 ([Tian Pan](https://tianpan.co/blog/2026/06/02/the-localized-system-prompt-your-model-performs-worse-against-than-the-english-original)). *(블로그의 2차 정리이며, 수치는 원 논문별로 다르다고 저자가 명시)*
+- 시스템 프롬프트를 번역하면 사람이 읽기에는 같은 의미여도 모델의 지시 준수가 달라진다. M-IFEval, XIFBench, Marco-Bench-MIF 등을 인용해, 영어에서 90% 지켜지던 지시가 비영어 프롬프트에서 8~22%p 떨어진다고 정리한다 ([Tian Pan](https://tianpan.co/blog/2026/06/02/the-localized-system-prompt-your-model-performs-worse-against-than-the-english-original)). *(블로그의 2차 정리이며, 수치는 원 논문별로 다르다고 저자가 명시)*
 - 35개 언어 실험에서, 프롬프트를 지시·컨텍스트·예시·출력 네 부분으로 나눠 일부만 영어로 바꾸는 선택적 번역이 전체 번역이나 원어 그대로 추론하는 방식보다 일관되게 우수했다 ([Mondshine et al., NAACL 2025](https://arxiv.org/html/2502.09331v1)). *(실험 모델이 GPT-4급이 아닌 점은 논문의 한계로 명시됨)*
 
 ### 언어 지시의 작성 방식과 위치
@@ -111,7 +111,7 @@
 
 ### 지시문 언어와 출력 언어의 분리
 
-- 시스템 프롬프트는 "번역 가능한 문자열"이 아니라 모델을 조건화하는 계약이다. 비영어로 옮긴 지시문은 같은 모델·과제에서 지시 준수율이 8–22%p 떨어진다는 다국어 IFEval 계열 결과를 종합하며, 기본 선택지로 "지시문은 영어, 사용자 대면 표면만 현지화"를 권한다 ([Tian Pan](https://tianpan.co/blog/2026/06/02/the-localized-system-prompt-your-model-performs-worse-against-than-the-english-original)).
+- 시스템 프롬프트는 "번역 가능한 문자열"이 아니라 모델을 조건화하는 계약이다. 비영어로 옮긴 지시문은 같은 모델·과제에서 지시 준수율이 8~22%p 떨어진다는 다국어 IFEval 계열 결과를 종합하며, 기본 선택지로 "지시문은 영어, 사용자 대면 표면만 현지화"를 권한다 ([Tian Pan](https://tianpan.co/blog/2026/06/02/the-localized-system-prompt-your-model-performs-worse-against-than-the-english-original)).
 - 지시 언어와 출력 언어를 분리하고, **출력 언어는 코드가 결정해 명시적으로 넣으며** 모델이 입력에서 추론하게 하지 말라는 권고가 있다. 짧은 입력·혼합 언어 입력에서 추론이 실패하기 때문이다. 기계 판독 필드(키·enum)는 한 언어로 고정하고 그 사실을 명시한다 ([Belgavi.AI](https://aicassindra.com/blogs/prompt_engineering/prompt_multilingual.html)).
 - 긴 출력에서 인용된 영어 구간 뒤에 영어로 미끄러지는 **언어 이탈**이 흔하므로, 긴 컨텍스트 뒤에 언어 지시를 다시 두라고 권한다 ([Belgavi.AI](https://aicassindra.com/blogs/prompt_engineering/prompt_multilingual.html), [AI Tools Guidebook](https://aitoolsguidebook.com/en/articles/model-output-language-drift/)).
 

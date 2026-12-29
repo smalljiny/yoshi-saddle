@@ -8,7 +8,7 @@
 
 *조사: 2026-11-28*
 
-**현재 상태**: 차단 기준(B1–B5), 결정 기록, 조기 경보로 일부 반영했다. 처방별 효과는 아직 재지 않았고 #72에서 실험한다.
+**현재 상태**: 차단 기준(B1~B5), 결정 기록, 조기 경보로 일부 반영했다. 처방별 효과는 아직 재지 않았고 #72에서 실험한다.
 
 ### 반복 리뷰는 저절로 수렴하지 않는다
 
@@ -36,14 +36,14 @@
 
 ### 반복 횟수와 체감 수익
 
-- Self-Refine은 피드백·개선을 정지 조건까지 반복하며, 개선 폭이 첫 회에 가장 크고 이후 체감한다(예: Code Opt +5.0 → +0.9 → +0.9) ([Self-Refine](https://arxiv.org/abs/2303.17651), [AIWG 요약](https://docs.aiwg.io/pages/references--REF-015-self-refine-iterative-refinement.html)). 실무 요약은 N=2–4를 작업 범위로, N=3에서 시작하라고 권한다 ([go4-llm-design-patterns](https://github.com/jlldavies/go4-llm-design-patterns/blob/main/patterns/R8-Self-Refine.md)). 정지 조건은 "더 개선할 것이 없다는 자기 판단" 또는 "고정 예산" 두 가지다 ([agentwiki](https://agentwiki.org/self_refine)).
+- Self-Refine은 피드백·개선을 정지 조건까지 반복하며, 개선 폭이 첫 회에 가장 크고 이후 체감한다(예: Code Opt +5.0 → +0.9 → +0.9) ([Self-Refine](https://arxiv.org/abs/2303.17651), [AIWG 요약](https://docs.aiwg.io/pages/references--REF-015-self-refine-iterative-refinement.html)). 실무 요약은 N=2~4를 작업 범위로, N=3에서 시작하라고 권한다 ([go4-llm-design-patterns](https://github.com/jlldavies/go4-llm-design-patterns/blob/main/patterns/R8-Self-Refine.md)). 정지 조건은 "더 개선할 것이 없다는 자기 판단" 또는 "고정 예산" 두 가지다 ([agentwiki](https://agentwiki.org/self_refine)).
 
 ### 조사 당시 결론
 
 - 리뷰 판정에 심각도를 넣는다: blocking 지적만 NOT READY를 만든다. non-blocking은 기록하고 진행한다.
 - 지적 처분(수용·이월·기각)을 결정 기록으로 남기고 다음 리뷰 입력에 넣는다. 재제기는 "어떤 가정·근거가 바뀌었는가"를 댈 때만 허용한다.
 - 리뷰어에게 직전 보고서와 변경분을 준다(무상태 리뷰어는 진동이 크다 — 단, 근거는 단일 프리프린트).
-- 반복 상한과 정지 신호를 둔다: 고정 상한(2–4회) 외에, 새 지적이 직전 수정분에 몰리면 멈추고 사람에게 범위 점검을 맡긴다.
+- 반복 상한과 정지 신호를 둔다: 고정 상한(2~4회) 외에, 새 지적이 직전 수정분에 몰리면 멈추고 사람에게 범위 점검을 맡긴다.
 - 스펙 단계는 정해지지 않은 답을 Open Questions로 허용하고, 구현으로 확정할 세부는 계획·테스트 단계로 넘긴다.
 
 ## B. 중단된 단계의 재개

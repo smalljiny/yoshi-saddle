@@ -10,7 +10,7 @@ status: Active (Stage 1 — Stage 2는 docs/specs/harness-knowledge-index.md 참
 
 ## 개요
 
-graphify는 코드베이스·문서를 지식 그래프로 변환해 god nodes·surprising connections·community 구조를 시각화하는 외부 도구다 (PyPI 패키지명: `graphifyy`). Stage 1은 1회 시범 빌드로 채택 가치를 경험적으로 검증하는 단계다. 자동 빌드·incremental update·CodexCLI 통합은 Stage 2 범위이며 본 문서에서 다루지 않는다.
+graphify는 코드베이스·문서를 지식 그래프로 변환해 god nodes·surprising connections·community 구조를 시각화하는 외부 도구다 (PyPI 패키지명: `graphifyy`). Stage 1은 1회 시범 빌드로 채택 가치를 경험적으로 검증하는 단계다. 자동 빌드·incremental update·Codex CLI 통합은 Stage 2 범위이며 본 문서에서 다루지 않는다.
 
 Stage 1 시범 빌드 결과는 `docs/_local/active/graphify-integration/graphify-trial-evaluation.md`에 기록되어 있다. 5/5 기준 충족으로 Stage 2 spec 작성이 권고된다.
 
@@ -83,4 +83,4 @@ Stage 1 빌드는 1회 수동 실행이다. 이후 재빌드는 동일 절차를
   ```
   추가하지 않으면 `graph.json`, `graph.html`, `cache/`, `.venv/` 등이 커밋 대상으로 노출된다.
 - `graphify codex install` (Codex 환경 통합), `graphify --update` 증분 빌드, `graphify hook install`, `graphify . --watch`, `--backend gemini` 등 직접 API 백엔드는 Stage 1 범위 밖이다.
-- Stage 1은 1회 시범 빌드만 포함한다. 자동 빌드·incremental update·CodexCLI 통합은 Stage 2에서 별도 spec으로 다룬다. Stage 1 평가 결과 5/5 기준 충족으로 Stage 2 spec 작성이 권고됐고, 후속 토픽 `harness-knowledge-index`(`docs/specs/harness-knowledge-index.md`)가 Stage 2 메커니즘을 문서화한다 (`config.graphify.targets` 설정, `CLAUDE.md`/`AGENTS.md` 5-rule, `harness-guide.md` 워크플로우 확장).
+- Stage 1은 1회 시범 빌드만 포함한다. 자동 빌드·incremental update·Codex CLI 통합은 Stage 2에서 별도 spec으로 다룬다. Stage 1 평가 결과 5/5 기준 충족으로 Stage 2 spec 작성이 권고됐고, 후속 토픽 `harness-knowledge-index`(`docs/specs/harness-knowledge-index.md`)가 Stage 2 메커니즘을 문서화한다 (`config.graphify.targets` 설정, `CLAUDE.md`/`AGENTS.md` 5-rule, `harness-guide.md` 워크플로우 확장).

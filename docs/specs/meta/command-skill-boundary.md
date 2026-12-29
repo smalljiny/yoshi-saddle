@@ -6,7 +6,7 @@
 
 본 메타 문서는 `.claude/skills/`의 **5-tier 체계**(flow / wf / adapter / stack / meta)를 정의한다. 과거 본 문서가 표현했던 "커맨드 vs 스킬" 이분법은 폐기됐다. `commands/dev/` 전체가 `flow-*` 스킬로 흡수되면서, 워크플로우 진입점과 단위 로직·외부 도구 어댑터·기술 패턴·하네스 인프라가 동일한 스킬 시스템 안에서 prefix로 구분되기 때문이다.
 
-규칙 본문은 `.claude/rules/common/component-boundaries.md` (canonical) 에 있고, 본 문서는 그 규칙을 5-tier 관점에서 설명·인용한다.
+규칙 본문은 `.claude/rules/common/component-boundaries.md`(canonical)에 있고, 본 문서는 그 규칙을 5-tier 관점에서 설명·인용한다.
 
 ## 구조
 
@@ -24,8 +24,8 @@
 | Tier | Prefix | 역할 | 호출 방식 | 판별 기준 |
 |------|--------|------|-----------|----------|
 | Orchestration | `flow-` | 워크플로우 단계 전체 소유 — 상태 머신, 시퀀싱, dev-context 전환 | 사용자 직접 (`/flow-impl`) | 사용자가 직접 시작하는 진입점인가? |
-| Unit | `wf-` | 재사용 단위 작업 — 오케스트레이터·에이전트가 `Load ... and follow` | 스킬 Load 지시 | 항상 실행 가능하며 내부 전제 조건 없는가? |
-| Adapter | `adapter-` | 외부 도구 래퍼 — 가용성 게이트·폴백 보유 | 오케스트레이터·다른 스킬이 Load | 외부 도구 없으면 자체적으로 skip/fallback하는가? |
+| Unit | `wf-` | 재사용 단위 작업 — 오케스트레이터·에이전트가 `Load ... and follow` | 스킬 Load 지시 | 항상 실행 가능하며 내부 전제 조건이 없는가? |
+| Adapter | `adapter-` | 외부 도구 래퍼 — 가용성 게이트·폴백 보유 | 오케스트레이터·다른 스킬이 Load | 외부 도구가 없으면 자체적으로 skip/fallback하는가? |
 | Stack | `stack-` | 기술 패턴 가이드 — capabilities 기반 발견 | skill-registry 탐색 | 기술 지식 제공인가? |
 | Meta | `meta-` | 하네스 인프라 — 스킬 생성·상태 관리 | 직접 로드 (capabilities 미등록) | 하네스 자체를 관리하는가? |
 
@@ -50,7 +50,7 @@
                     → 아니오 : wf-* (단위 작업)
 ```
 
-판별 흐름의 우선 순위는 의도적이다. `meta-*`를 먼저 가른 다음 `flow-*`를 거르고, 그 다음 가용성 게이트가 있는 어댑터를 분리하고, 마지막에 stack vs wf를 결정한다. 이렇게 하면 한 스킬이 두 tier 후보를 동시에 만족하는 모호 케이스(예: 외부 도구를 쓰지만 사용자 진입점이기도 한 경우)도 일관되게 `flow-*`로 결정된다 — 사용자 진입점 여부가 가용성 게이트보다 우선한다.
+판별 흐름의 우선순위는 의도적이다. `meta-*`를 먼저 가른 다음 `flow-*`를 거르고, 그다음 가용성 게이트가 있는 어댑터를 분리하고, 마지막에 stack vs wf를 결정한다. 이렇게 하면 한 스킬이 두 tier 후보를 동시에 만족하는 모호한 케이스(예: 외부 도구를 쓰지만 사용자 진입점이기도 한 경우)도 일관되게 `flow-*`로 결정된다 — 사용자 진입점 여부가 가용성 게이트보다 우선한다.
 
 ## 동작
 
@@ -112,7 +112,7 @@ Load .claude/skills/meta-skill-creator/SKILL.md and follow its process.
 Load .claude/skills/meta-dev-context/SKILL.md and follow its process.
 ```
 
-호출 시점: 새 스킬을 작성할 때 (`meta-skill-creator`), dev-context.json을 조회·갱신할 때 (`meta-dev-context`). meta-* 스킬은 capabilities 발견 대상이 아니므로 호출자가 이름을 알고 있어야 한다.
+호출 시점: 새 스킬을 작성할 때(`meta-skill-creator`), dev-context.json을 조회·갱신할 때(`meta-dev-context`). meta-* 스킬은 capabilities 발견 대상이 아니므로 호출자가 이름을 알고 있어야 한다.
 
 ### `flow-*` 스킬 내부 구조
 
@@ -154,4 +154,4 @@ Load .claude/skills/wf-verification/SKILL.md and run its checklist.
 
 - 에이전트(`.claude/agents/`)와 스킬 간 경계는 별도 문서(`docs/specs/agents/`)에서 다룬다 — 본 문서 범위 밖.
 - 5-tier 체계의 canonical 규칙 본문은 `.claude/rules/common/component-boundaries.md`이며, 본 메타 문서는 참조 자료다. 규칙 자체를 변경할 때는 canonical 파일을 먼저 갱신하고 본 문서를 동기화한다.
-- 본 문서 파일명(`command-skill-boundary.md`)은 5-tier 체계 도입 후에도 보존된다. `skill-boundary.md`로의 rename은 후속 cleanup 토픽에서 진행한다 — 본 토픽은 명칭 변경 없이 본문만 재작성한다.
+- 본 문서 파일명(`command-skill-boundary.md`)은 5-tier 체계 도입 후에도 보존된다. `skill-boundary.md`로의 이름 변경은 후속 cleanup 토픽에서 진행한다 — 본 토픽은 명칭 변경 없이 본문만 재작성한다.

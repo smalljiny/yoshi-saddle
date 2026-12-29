@@ -84,7 +84,7 @@
 
 ### 종료 코드 관례
 
-- 사용법 오류는 2, 일반 오류는 1, 구분이 필요한 범주는 3–125 범위에서 일관되게 쓰라는 관례가 있다. `sysexits.h`를 참고할 수 있다 ([dmyersturnbull CLI conventions](https://dmyersturnbull.github.io/convention/cli/), [Python CLI Toolcraft](https://python-cli-toolcraft.com/advanced-input-parsing-user-experience/error-handling-and-exit-codes/choosing-exit-codes-for-cli-tools/)).
+- 사용법 오류는 2, 일반 오류는 1, 구분이 필요한 범주는 3~125 범위에서 일관되게 쓰라는 관례가 있다. `sysexits.h`를 참고할 수 있다 ([dmyersturnbull CLI conventions](https://dmyersturnbull.github.io/convention/cli/), [Python CLI Toolcraft](https://python-cli-toolcraft.com/advanced-input-parsing-user-experience/error-handling-and-exit-codes/choosing-exit-codes-for-cli-tools/)).
 - `sysexits.h` 값: `EX_USAGE`(64) 잘못된 사용, `EX_DATAERR`(65) 입력 데이터 오류, `EX_SOFTWARE`(70) 내부 오류, `EX_IOERR`(74) I/O 오류, `EX_CONFIG`(78) 잘못 구성된 상태. 다만 OpenBSD 매뉴얼은 이 값들을 "비이식적이니 쓰지 말라"고 적고, 값 선택이 자주 모호하다고 인정한다 ([OpenBSD sysexits(3)](https://man.openbsd.org/sysexits), [man7 sysexits.h](https://man7.org/linux/man-pages/man3/sysexits.h.3head.html)). 출처 간 권고가 갈리는 지점이다.
 - Square의 `exit` 라이브러리는 sysexits와 별도의 의미 기반 코드 체계를 두고 대응표를 제공한다 ([square/exit](https://github.com/square/exit/blob/main/docs/sysexits.md)). 이것으로 보아 "어떤 값을 쓰느냐"보다 "문서화된 일관된 체계"가 핵심이다(추론).
 

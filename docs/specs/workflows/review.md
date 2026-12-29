@@ -86,7 +86,7 @@ Step 1은 `phase:status`가 `impl:in-progress`나 `review:in-progress`가 아니
 
 | 입력 | 규칙 |
 |---|---|
-| `localDir` | 읽기 실패·빈 값이면 멈춘다. 값이 정확히 `docs/_local/topics/<topic>`가 아니어도 멈춘다. 두 경우 모두 `review-run/`을 지우거나 만들지 않고 상태도 쓰지 않는다 |
+| `localDir` | 읽기 실패·빈 값이면 멈춘다. 값이 정확히 `docs/_local/topics/<topic>`이 아니어도 멈춘다. 두 경우 모두 `review-run/`을 지우거나 만들지 않고 상태도 쓰지 않는다 |
 | `pullRemote` | `config.git.pullRemote`. 빈 값(exit 0)은 `origin` |
 | `baseBranch` | `resolve-base --topic=<topic>`(고정하지 않음). 미설정이면 설정 안내 후 멈추고, 그 밖의 비-0이면 stderr를 보이고 멈춘다. 첫 실행은 새 회차 시작 직전(Step 3 동작 0)에 `--pin`으로 고정한다 |
 
@@ -116,7 +116,7 @@ git log -1 --format=%cd --date=format-local:%y%m%d%H%M%S HEAD
 | 그 밖 | — | KEEP (Recommended), RUN |
 
 - KEEP: 기존 보고서를 유지하고 `/flow-verify`를 안내한 뒤 멈춘다.
-- RUN: Step 3 동작 1–3을 실행(상태 전환 없음, Step 2와 동작 0·4는 건너뜀)하고 Step 4로 간다.
+- RUN: Step 3 동작 1~3을 실행(상태 전환 없음, Step 2와 동작 0·4는 건너뜀)하고 Step 4로 간다.
 
 **한계**: 보고서보다 먼저 다른 곳에서 만든 뒤 나중에 pull·merge·다른 worktree로 들어온 커밋은 committer date가 보고서보다 앞서므로 감지하지 못한다. 이 검사는 권장 옵션만 바꾸며 선택은 사용자가 한다.
 
@@ -149,7 +149,7 @@ git log -1 --format=%cd --date=format-local:%y%m%d%H%M%S HEAD
 3. `reviewStartSha`에 기록한다.
 4. 재개 안내 후 Step 4로 간다. 회차 폴더가 새것이므로 Step 5가 두 리뷰어를 모두 부른다.
 
-`dev-context.js read`는 저장된 값을 검사하지 않으므로, 값이 있으면 경로나 명령에 쓰기 전에 `^[0-9a-f]{40}$` 형식과 `git cat-file -e '<sha>^{commit}'`로 커밋 존재를 확인한다. 하나라도 실패하면 `review-run/`을 건드리지 않고 상태도 쓰지 않은 채 멈춘다. 다시 시작하려면 `reviewStartSha`를 `null`로 비우고 재실행해 아래 대체 시작 커밋 경로로 간다.
+`dev-context.js read`는 저장된 값을 검사하지 않으므로, 값이 있으면 경로나 명령에 쓰기 전에 `^[0-9a-f]{40}$` 형식과 `git cat-file -e '<sha>^{commit}'`로 커밋 존재를 확인한다. 하나라도 실패하면 `review-run/`을 건드리지 않고 상태도 쓰지 않은 채 멈춘다. 다시 시작하려면 `reviewStartSha`를 `null`로 비우고 재실행해 위 대체 시작 커밋 경로로 간다.
 
 **`reviewStartSha`가 있음**(위 확인 통과): 재개 안내 후 회차 폴더의 남은 `*.tmp`를 지우고, 저장된 출력으로 재개 지점을 고른다.
 
@@ -218,9 +218,9 @@ git log -1 --format=%cd --date=format-local:%y%m%d%H%M%S HEAD
 | `status: run` | 설정·조건·companion 호출 없이 저장된 `adversarial-review.md`로 수정 단계 진입 |
 | `status: skipped` | 설정·조건·companion 호출 없이 `step7.done`을 쓰고 Step 8로. Step 9는 기록된 사유를 쓴다 |
 
-skipped로 끝나는 모든 결과(조건 1–3, invalid baseBranch, companion 미발견, companion 비-0 종료)는 `adversarial-result.md`를 먼저, `step7.done`을 그다음에 쓰고 Step 8로 간다.
+skipped로 끝나는 모든 결과(조건 1~3, invalid baseBranch, companion 미발견, companion 비-0 종료)는 `adversarial-result.md`를 먼저, `step7.done`을 그다음에 쓰고 Step 8로 간다.
 
-아래 순서로 평가하며 첫 매치만 적용한다. 미정의/빈값은 `false`로 취급한다.
+아래 순서로 평가하며 첫 매치만 적용한다. 미정의/빈 값은 `false`로 취급한다.
 
 `config.codex.available`·`config.codex.authenticated` 값은 `codex-session-detection` 시스템이 세션 시작 시 캐싱한다. 캐시 스키마·TTL·갱신 방법은 `codex-session-detection.md` 참조.
 

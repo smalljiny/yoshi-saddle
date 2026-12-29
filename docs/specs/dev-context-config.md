@@ -11,7 +11,7 @@
 - `config.dev_impl` — `/flow-impl` 실행 동작 제어 (`auto_start`, `auto_commit`, `batch_mode`, `currentBatchRunning`, `currentBatchTopic`)
 - `config.spec` — `/flow-spec` 자동 리뷰 루프 제어 (`auto_review`)
 - `config.plan` — `/flow-plan` 자동 리뷰 루프 제어 (`auto_review`)
-- `config.git` — `/flow-docs`·`/flow-pr` 에서 참조하는 git 원격 설정
+- `config.git` — `/flow-docs`·`/flow-pr`에서 참조하는 git 원격 설정
 - `config.review` — 리뷰 엔진 선택(`engine`)과 `/flow-review` 옵션 설정 (adversarial-review opt-in)
 - `config.codex` — Codex CLI 감지 캐시 (쓰기 전용: 세션 감지 시스템 소유. 소비: 리뷰 어댑터 게이트·`/flow-review`)
 - `config.antigravity` — Antigravity CLI 감지 캐시 (쓰기 전용: 세션 감지 시스템 소유. 소비: 리뷰 어댑터 게이트)
@@ -82,7 +82,7 @@
 ### `dev-context.js` — config 경로 읽기/쓰기
 
 - `read --field=config.<ns>.<key>`: `--topic` 금지. `Object.hasOwn` 가드로 own property만 조회하며, 경로상 어느 세그먼트가 없어도 빈 줄을 출력한다(exit 0). 상속 속성(`toString`, `valueOf` 등)은 반환하지 않는다. **배열 값이면 원소를 한 줄씩 출력**한다. 빈 배열·미설정 모두 빈 출력(호출자는 빈 출력을 "필터 없음"으로 처리).
-- `set-field --field=config.<ns>.<key> --value=<V>`: `--topic` 금지. 누락된 `config` · `config.<ns>` 객체를 auto-create한다. 값은 config 경로 전용 타입 추론으로 저장된다:
+- `set-field --field=config.<ns>.<key> --value=<V>`: `--topic` 금지. 누락된 `config`·`config.<ns>` 객체를 자동 생성한다. 값은 config 경로 전용 타입 추론으로 저장된다:
   - `"true"`/`"false"` → boolean
   - `/^-?\d+$/` 매칭 → Number
   - `/^\s*\[.*\]\s*$/s` 매칭 (완전한 JSON 배열 리터럴) → JSON 배열. 원소가 모두 문자열이어야 하며 줄바꿈(`\r\n`) 포함 불가. 나머지 `[`로 시작하는 값(예: `[A-Z].*` 정규식)은 문자열로 저장된다.
@@ -219,7 +219,7 @@ node .harness/scripts/dev-context.js set-field \
   --value='[".claude/", ".harness/", "src/"]'
 ```
 
-자동 감지값으로 강제 초기화하려면 빈 값으로 reset 후 `/flow-init`을 재실행한다:
+자동 감지값으로 강제 초기화하려면 빈 값으로 초기화한 후 `/flow-init`을 재실행한다:
 ```bash
 node .harness/scripts/dev-context.js set-field \
   --field=config.docs.sourceFilter --value='[]'
@@ -235,7 +235,7 @@ node .harness/scripts/dev-context.js set-field \
 git diff <pullRemote>/<baseBranch>...HEAD
 ```
 
-`set-field --field=config.git.baseBranch`는 상태 파일을 읽기 전에 값을 브랜치 이름 규칙(`^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$`, `..` 금지, `null`·`true`·`false`·정수 문자열 금지)으로 검사한다. literal `null`도 거부하므로 이 키는 `set-field`로 비울 수 없다.
+`set-field --field=config.git.baseBranch`는 상태 파일을 읽기 전에 값을 브랜치 이름 규칙(`^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$`, `..` 금지, `null`·`true`·`false`·정수 문자열 금지)으로 검사한다. 리터럴 `null`도 거부하므로 이 키는 `set-field`로 비울 수 없다.
 
 `/flow-pr`의 push 및 PR 생성 시 `config.git.pushRemote`와 `config.git.branchPattern`을 참조한다. 상세 동작은 `pr-workflow.md` 참조.
 

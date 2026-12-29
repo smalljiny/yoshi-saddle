@@ -6,7 +6,7 @@
 
 `/flow-docs`는 `/flow-review`와 `/flow-pr` 사이에 위치한 독립 단계이다. 이 커맨드가 `docs/specs/<name>.md` 참조 문서를 생성·갱신하는 책임을 진다. 다음 세 단계로 동작한다:
 
-1. **스펙 정합성 확인**: `git diff <base>...HEAD`로 실제 변경 내용을 파악하고 스펙과 비교해 불일치를 도출. 사용자 승인 후 스펙 내용을 수정본으로 반영한다.
+1. **스펙 정합성 확인**: `git diff <base>...HEAD`로 실제 변경 내용을 파악하고 스펙과 비교해 불일치를 도출하고, 사용자 승인 후 스펙 내용을 수정본으로 반영한다.
 2. **업데이트 대상 식별**: 변경 파일과 수정된 스펙을 분석해 기존 `docs/specs/` 파일 중 수정이 필요한 후보를 추론하고 사용자가 최종 승인한다.
 3. **문서 업데이트**: 승인된 파일을 부분 수정(섹션 단위) 또는 전체 재작성으로 갱신하고, 기존 파일이 없는 내용은 신규 생성한다. 스펙과 결정 기록에서 아직 유효한 결정은 참조 문서의 `## Decisions` 절(`Decision | Rationale` 표)로 옮긴다. 완료 후 대표 문서를 선정해 `refDoc`에 기록하고, 같은 커밋에서 추적 토픽 폴더 `docs/topics/<topic>/`를 삭제한다.
 
@@ -89,7 +89,7 @@ docs/
 
    **결정 이전**: 스펙과 결정 기록에서 아직 유효한 결정(기각 행 포함)을 선택해 선택한 문서의 `## Decisions` 절에 `Decision | Rationale` 표로 쓴다. 절이 있으면 중복 없이 병합하고, 없으면 문서 끝에 추가하며, 선택한 결정이 없으면 절을 만들지 않는다. 새 결정은 만들지 않는다.
 
-8. **단일 커밋**: 업데이트된 모든 `docs/specs/*.md` 파일을 `git add`하고, 추적 폴더 `docs/topics/<topic>`가 있으면 `git rm -r -q -f --ignore-unmatch -- 'docs/topics/<topic>'`과 `rm -rf`로 지워(마지막 Story의 진행 표시처럼 커밋되지 않은 변경과 추적되지 않는 파일 포함) 같은 커밋에 넣는다. 폴더가 이미 없으면(삭제 커밋 뒤 재진입) 건너뛴다. HEREDOC 패턴으로 커밋한다. amend 금지. 커밋 메시지: first-run은 `docs: add <representative-name> reference`, re-entry는 `docs: update <representative-name> reference`.
+8. **단일 커밋**: 업데이트된 모든 `docs/specs/*.md` 파일을 `git add`하고, 추적 폴더 `docs/topics/<topic>`이 있으면 `git rm -r -q -f --ignore-unmatch -- 'docs/topics/<topic>'`과 `rm -rf`로 지워(마지막 Story의 진행 표시처럼 커밋되지 않은 변경과 추적되지 않는 파일 포함) 같은 커밋에 넣는다. 폴더가 이미 없으면(삭제 커밋 뒤 재진입) 건너뛴다. HEREDOC 패턴으로 커밋한다. amend 금지. 커밋 메시지: first-run은 `docs: add <representative-name> reference`, re-entry는 `docs: update <representative-name> reference`.
 
 9. **상태 전환**: `update-state --phase=docs --status=generated`. 완료 메시지에 업데이트 파일 목록과 대표 문서 경로를 함께 표시한다.
 
@@ -109,4 +109,4 @@ docs/
 - `refDoc`은 단일 대표 경로만 지원한다. `/flow-pr`의 PR body 계약이 단일 경로를 요구하므로 복수 경로 확장은 범위 밖이다.
 - 스펙 수정이 구현 목표를 변경하면 `/flow-docs`를 즉시 중단하고 `/flow-plan` 또는 `/flow-review`부터 재검토해야 한다.
 - `config.git.pullRemote` 미설정 시 기본값 `origin`을 쓴다. 기준 브랜치는 기본값이 없다(`resolve-base`, 스키마는 `dev-context-config.md` 참조).
-- `config.docs.sourceFilter` 미설정 또는 빈 배열은 "필터 없음"과 동일하다. 하네스 저장소는 `/flow-init`을 한 번 실행해 소스 필터 기본값 `src/`·`scripts/`·`CLAUDE.md`를 초기화한다. `/flow-init`을 다시 실행하면 하네스 저장소에서 O1·O2와 원소·순서까지 정확히 같은 옛 기본값만 새 기본값으로 이전되고, 그 밖의 값(일반 저장소의 O1·O2 포함)은 보존하되 정확히 `.codex/`인 원소만 `.agents/`로 치환된다. 따라서 일반 저장소의 O1은 O2가 되고 O2는 그대로 남는다 (`/add-language-rules` 안내에 따른 import 블록 재생성 호출과 호환되며, 사용자 명시 설정이 의도치 않게 덮어쓰이지 않는다) — O1·O2 값과 상세는 `../dev-context-config.md` 참조.
+- `config.docs.sourceFilter` 미설정 또는 빈 배열은 "필터 없음"과 동일하다. 하네스 저장소는 `/flow-init`을 한 번 실행해 소스 필터 기본값 `src/`·`scripts/`·`CLAUDE.md`를 초기화한다. `/flow-init`을 다시 실행하면 하네스 저장소에서 O1·O2와 원소·순서까지 정확히 같은 옛 기본값만 새 기본값으로 이전되고, 그 밖의 값(일반 저장소의 O1·O2 포함)은 보존하되 정확히 `.codex/`인 원소만 `.agents/`로 치환된다. 따라서 일반 저장소의 O1은 O2가 되고 O2는 그대로 남는다(`/add-language-rules` 안내에 따른 import 블록 재생성 호출과 호환되며, 사용자 명시 설정이 의도치 않게 덮어쓰이지 않는다) — O1·O2 값과 상세는 `../dev-context-config.md` 참조.

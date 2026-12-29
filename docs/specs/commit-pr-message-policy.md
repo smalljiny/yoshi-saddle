@@ -1,6 +1,6 @@
 # Commit/PR Message Content Policy
 
-> 커밋·PR 메시지에서 하네스 워크플로우 도구(슬래시 커맨드·서브에이전트·스킬 이름)를 노출하지 않고 변경된 산출물과 그 이유만 기술하도록 강제하는 정책. 단일 진실 원천은 `.harness/rules/git-workflow.md`이며 본 문서는 시스템 reference다.
+> 커밋·PR 메시지에서 하네스 워크플로우 도구(슬래시 커맨드·서브에이전트·스킬 이름)를 노출하지 않고 변경된 산출물과 그 이유만 기술하도록 강제하는 정책. 단일 진실 원천은 `.harness/rules/git-workflow.md`이며 본 문서는 시스템 참조 문서다.
 
 ## 개요
 
@@ -53,7 +53,7 @@ code-reviewer가 이미 호출되는 두 시점에서 plan `**Commit**` 필드�
 | `/flow-impl` Step 6 (post-implementation review) | 현재 Story 1건의 `**Commit**` 필드 |
 | `/flow-review` 시작 | plan 내 모든 Story `**Commit**` 필드 일괄 |
 
-검사 입력은 항상 `docs/topics/<topic>/implementation-plan.md`의 Story `**Commit**` 필드다. 커밋 이력(`git log`)은 사용하지 않는다 — `/flow-impl` Step 6는 Step 8 커밋 전에 실행되므로 `git log -1`은 이전 Story의 커밋을 반환하는 시점 충돌이 발생한다. plan 필드는 contract(`.harness/contracts/implementation-plan.md`)에 의해 실제 커밋 메시지와 동일함이 보장되므로 동등한 검사 대상이며, 커밋 전에 위반이 감지되면 사용자가 plan을 수정해 잘못된 메시지가 git history에 남지 않는다.
+검사 입력은 항상 `docs/topics/<topic>/implementation-plan.md`의 Story `**Commit**` 필드다. 커밋 이력(`git log`)은 사용하지 않는다 — `/flow-impl` Step 6은 Step 8 커밋 전에 실행되므로 `git log -1`은 이전 Story의 커밋을 반환하는 시점 충돌이 발생한다. plan 필드는 contract(`.harness/contracts/implementation-plan.md`)에 의해 실제 커밋 메시지와 동일함이 보장되므로 동등한 검사 대상이며, 커밋 전에 위반이 감지되면 사용자가 plan을 수정해 잘못된 메시지가 git 이력에 남지 않는다.
 
 ### WARNING 출력 형식
 
@@ -77,9 +77,9 @@ PR 제목은 plan `**Commit**` 필드에서 파생되므로 planner 사전 보�
 
 ## 제약사항
 
-- **단일 진실 원천은 git-workflow.md** — 본 문서는 reference이며, 의미 충돌 시 `.harness/rules/git-workflow.md`의 "메시지 콘텐츠 정책: 워크플로우 노출 차단" 절이 우선한다.
-- **soft enforcement 한정** — pre-commit hook, commit-msg lint, plan-review Gate 등을 통한 hard block은 본 정책 범위 밖이다. 도입 여부는 운영 1∼2개월 후 별도 토픽에서 평가한다.
+- **단일 진실 원천은 git-workflow.md** — 본 문서는 참조 문서이며, 의미 충돌 시 `.harness/rules/git-workflow.md`의 "메시지 콘텐츠 정책: 워크플로우 노출 차단" 절이 우선한다.
+- **soft enforcement 한정** — pre-commit hook, commit-msg lint, plan-review Gate 등을 통한 hard block은 본 정책 범위 밖이다. 도입 여부는 운영 1~2개월 후 별도 토픽에서 평가한다.
 - **검사 입력은 plan `**Commit**` 필드만** — `git log`·post-commit hook·브랜치 비교 검사는 도입하지 않는다. plan에 등재되지 않은 커밋(review-fix, 수동 커밋)은 본 정책의 자동 감지 범위 밖이며 사용자가 직접 확인한다.
 - **자동 수정·차단 금지** — code-reviewer는 WARNING만 출력한다. 메시지 의도 재구성은 LLM이 자체 판단으로 변경하면 의미 손실 위험이 있으므로 plan 수정은 사용자가 수행한다.
 - **PR 본문 자동 검사 제외** — `/flow-pr` 렌더링 후 사용자 편집 섹션은 자동 감지 대상에서 제외한다. 템플릿 HTML 주석 힌트로만 가이드한다.
-- **carve-out은 LLM 판단** — 변경 대상과 메시지 컴포넌트 이름의 일치 여부 판정은 code-reviewer의 자연어 판단에 위임한다. deterministic 알고리즘으로 자동화하지 않는다 (false positive 비용이 측정되지 않음).
+- **carve-out은 LLM 판단** — 변경 대상과 메시지 컴포넌트 이름의 일치 여부 판정은 code-reviewer의 자연어 판단에 위임한다. 결정론적 알고리즘으로 자동화하지 않는다 (false positive 비용이 측정되지 않음).

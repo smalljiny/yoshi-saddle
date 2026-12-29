@@ -72,11 +72,11 @@
 - `baseBranch`: 토픽의 기준 브랜치. 비어 있거나 `null`이면 `config.git.baseBranch`를 쓴다. `resolve-base --pin`이 처음 사용할 때 기록하며, 기록된 뒤에는 config가 바뀌어도 이 값을 쓴다.
 - `reviewStartSha`: 최종 리뷰 라운드의 시작 커밋(40자리 소문자 hex 전체 SHA). 라운드 폴더 `<localDir>/review-run/<reviewStartSha>/`의 이름이며 재개 때 같은 범위를 다시 잡는 데 쓴다.
 - `reviewReport`: 최종 리뷰 완료 기록. 보고서 파일을 쓴 뒤 그 경로를 기록하며, `/flow-docs` 진입과 `/flow-review` 재개 판정이 이 값을 읽는다.
-- `reviewStartSha`·`reviewReport`: `update-state`·`force-state`로 목표 phase가 `spec`·`plan`·`impl`이면 상태 갱신과 같은 쓰기에서 둘 다 `null`로 바꾼다. 키가 있을 때만 바꾸고 새로 만들지 않는다.
+- `reviewStartSha`·`reviewReport`: `update-state`·`force-state`에서 목표 phase가 `spec`·`plan`·`impl`이면 상태 갱신과 같은 쓰기에서 둘 다 `null`로 바꾼다. 키가 있을 때만 바꾸고 새로 만들지 않는다.
 - `splitTopics`: 스펙을 나눈 하위 토픽 이름을 쉼표로 이은 목록. `splitFrom`: 분할로 생긴 하위 토픽의 부모 토픽 이름. 분할 하위 토픽만 `splitFrom`을 갖는다.
 
 최상위 필드:
-- `current_topic` · `topics`: 본 문서가 다루는 토픽 라이프사이클 상태
+- `current_topic`·`topics`: 본 문서가 다루는 토픽 라이프사이클 상태
 - `config`: 하네스 운영 설정 (깊이 2의 `config.<namespace>.<key>` 구조). 상세는 `dev-context-config.md`
 - `updatedAt`: 파일 전체의 마지막 쓰기 시각 (`writeContext()`가 원자적 쓰기 직전에 갱신)
 
@@ -107,9 +107,9 @@
 - `remove-topic --topic=<n>` — 토픽 제거, `current_topic` 자동 전환
 - `scope-topic --topic=<n>` — 상태 파일에 토픽 `<n>`만 남기고 `current_topic`을 `<n>`으로 둔다. `config`와 그 밖의 최상위 키는 정규화 없이 유지하고 `updatedAt`만 갱신한다. 존재 판정은 `remove-topic`과 같은 `Object.hasOwn`이며, 없으면(상태 파일 없음·`topics`가 객체 아님 포함) `scope-topic: topic '<n>' not found`로 exit 3이고 파일을 쓰거나 만들지 않는다. worktree 상태 사본 전용으로 `provision.sh` 5단계가 `DEV_CONTEXT_PATH`로 사본을 지정해 호출한다(`docs/specs/worktree-provisioning.md`)
 - `read --topic=<n> --field=<f>` / `read --field=current_topic` / `read --field=config.<ns>.<key>` — 필드 값 stdout 출력. config 경로는 `Object.hasOwn` 가드로 상속 속성을 제외하고 own property만 조회
-- `force-state --topic=<n> --phase=<p> --status=<s>` — 관리자 전용 강제 전환. `VALID_TRANSITIONS`를 우회하여 알려진 상태로 직접 전환. **역방향 복구(예: plan:confirmed → plan:reviewing)** 가 주 용도이며 플래그 없이 사용 가능. 순방향 점프는 `--allow-unsafe-force` 플래그 필요. 항상 stderr에 경고 출력. 알 수 없는 상태 값은 거부. `update-state`와 같이 목표 phase가 `spec`·`plan`·`impl`이면 같은 쓰기에서 `reviewStartSha`·`reviewReport`를 `null`로 비운다.
+- `force-state --topic=<n> --phase=<p> --status=<s>` — 관리자 전용 강제 전환. `VALID_TRANSITIONS`를 우회하여 알려진 상태로 직접 전환. **역방향 복구**(예: plan:confirmed → plan:reviewing)가 주 용도이며 플래그 없이 사용 가능. 순방향 점프는 `--allow-unsafe-force` 플래그 필요. 항상 stderr에 경고 출력. 알 수 없는 상태 값은 거부. `update-state`와 같이 목표 phase가 `spec`·`plan`·`impl`이면 같은 쓰기에서 `reviewStartSha`·`reviewReport`를 `null`로 비운다.
 
-쓰기는 원자적 (tmp → rename), 부모 디렉토리 자동 생성. `DEV_CONTEXT_PATH` 환경변수로 경로 오버라이드 가능 (테스트 격리용).
+쓰기는 원자적(tmp → rename)이며, 부모 디렉토리를 자동 생성한다. `DEV_CONTEXT_PATH` 환경 변수로 경로 오버라이드 가능(테스트 격리용).
 
 #### 입력 검증
 
@@ -129,7 +129,7 @@
 | `baseBranch` | 가능 | 브랜치 이름 규칙: `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$`, `..` 금지, `null`·`true`·`false`·정수 문자열 금지 |
 | `reviewStartSha` | 가능 | `^[0-9a-f]{40}$` (40자리 소문자 hex) |
 | `splitTopics` | 가능 | 형식 `^[a-z0-9]+(-[a-z0-9]+)+(,[a-z0-9]+(-[a-z0-9]+)+)*$`(하이픈이 든 이름을 쉼표로 이음, 빈 항목 없음). 형식을 통과한 뒤 각 항목은 글자를 포함하고(`entry '<e>' has no letter`), 토픽 이름 규칙을 통과하며(`entry '<e>' is not a valid topic name`), 중복이 없어야 한다(`entry '<e>' is repeated`). `set-field`는 `--topic`과 같은 항목을 상태 파일을 읽기 전에 `entry '<topic>' is the topic itself`로 거부한다 |
-| `splitFrom` | 가능 | 토픽 이름 규칙 (`'<값>' is not a valid topic name`). `--topic`과 같은 값은 상태 파일을 읽기 전에 거부 (`'<토픽>' is the topic itself`) |
+| `splitFrom` | 가능 | 토픽 이름 규칙(`'<값>' is not a valid topic name`). `--topic`과 같은 값은 상태 파일을 읽기 전에 거부(`'<토픽>' is the topic itself`) |
 
 값 규칙은 쓰기에만 적용한다. 규칙 전에 저장된 값은 `read`로 그대로 읽힌다. `register-topic --spec`은 같은 경로 규칙을 따르고, 빈 값과 `null`은 거부한다. 위반은 `<subcommand>: invalid value for <field>: <사유>`로 끝난다.
 
@@ -216,4 +216,4 @@
 - `/flow-done`은 `pr:created` 상태에서만 실행 가능 — 로컬 토픽 폴더(`localDir`이 `docs/_local/topics/<topic>`과 정확히 같을 때)를 지우고 `remove-topic`으로 토픽 제거. 아카이브는 없다
 - `docs/specs/` 참조 문서는 항상 git-tracked; `docs/topics/<topic>/`는 `/flow-docs`가 지울 때까지 tracked; `docs/_local/`은 git-ignored
 - 비-current 토픽 plan-review 실행 불가 — 먼저 `/flow-topic switch <topic>` 필요
-- `/flow-review`는 모든 Story가 완료된 경우에만 실행 가능 (`currentStory=null` + Story 헤더 `### [ ]` 0건 + nested Task `- [ ] T<storyN>.<taskM>` 0건). `grep -nE "^### \[ \]|^- \[ \] T"` 로 두 조건을 동시 검사한다.
+- `/flow-review`는 모든 Story가 완료된 경우에만 실행 가능 (`currentStory=null` + Story 헤더 `### [ ]` 0건 + nested Task `- [ ] T<storyN>.<taskM>` 0건). `grep -nE "^### \[ \]|^- \[ \] T"`로 두 조건을 동시 검사한다.
