@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 name: adapter-deep-research
 description: >
   Multi-source deep research workflow using skill-registry search adapters.
@@ -71,6 +71,11 @@ Names of public tools and APIs are allowed. A name that the user directly specif
 research subject (for example, a company to investigate) is also allowed; other customer names
 stay out.
 
+URLs whose content is fetched go to the same services. Fetch only URLs that a search returned or
+that the user gave, and add nothing to them. Skip every URL that contains a secret or personal
+data, or that points to an internal host or a local path. When you skip a URL that the user gave,
+tell the user why, without repeating the private part.
+
 ### Passing values to the shell
 
 Pass every query and URL through a quoted HEREDOC. Never write one inside a quoted string or
@@ -80,9 +85,13 @@ directly in a command, where a quote, a backtick, or `$(...)` in the value can r
    line break from a URL. Otherwise the lines after the first can be dropped, or a line equal to
    the closing delimiter ends the HEREDOC and the lines after it run as commands. Change nothing
    else in the value: do not escape, quote, or encode it.
-2. Put the block for the request in the same Bash call as the adapter's request commands, before
+2. Pass only URLs that start with `http://` or `https://`, and drop every other value.
+3. Choose a closing delimiter that equals none of the value lines in the block. Use the name shown
+   in the block below; when a value line equals it, append `_1`, `_2`, … and take the first name
+   that equals no value line. Write the same name on the `<<'…'` line and on the closing line.
+4. Put the block for the request in the same Bash call as the adapter's request commands, before
    them. The variable does not carry over to the next Bash call.
-3. Write the closing delimiter at the start of its line, with nothing else on that line.
+5. Write the closing delimiter at the start of its line, with nothing else on that line.
 
 For a search request, set `QUERY`:
 
@@ -151,9 +160,9 @@ When sub-agents are used (Step 3 parallelism), the main session passes the adapt
 re-query skill-registry.
 
 Also write the content of **Research Rules** into every sub-agent prompt: the external content
-rule, the full list of what to leave out of queries and the names that are allowed, and the shell
-rule with its three numbered steps and its three code blocks. A sub-agent does not read this file, so a reference to the file
-or the section does not replace the content.
+rule, the full list of what to leave out of queries, the names that are allowed, the rule for
+URLs, and the shell rule with every numbered step and every code block. A sub-agent does not read
+this file, so a reference to the file or the section does not replace the content.
 
 **Partial Failure Policy**
 
@@ -213,8 +222,9 @@ For EACH sub-question, call all discovered adapters sequentially. Follow each ad
 | ≥ 4 OR broad topic | Sub-agents: group sub-questions, launch agents in parallel |
 
 When using sub-agents: main session writes the adapter list (name + SKILL.md path) and the content
-of **Research Rules**, including the numbered steps and three code blocks of the shell rule, in
-every agent's prompt, as described in **Sub-agent Delegation** (Step 0). Sub-agents do not re-query skill-registry.
+of **Research Rules**, including every numbered step and code block of the shell rule, in every
+agent's prompt, as described in **Sub-agent Delegation** (Step 0). Sub-agents do not re-query
+skill-registry.
 
 **Result merge and deduplication:**
 
@@ -222,7 +232,8 @@ every agent's prompt, as described in **Sub-agent Delegation** (Step 0). Sub-age
    (`query`, `results[]`, `source`, `operation`)
 2. Deduplicate by normalized URL — when two entries share the same URL, keep the one with
    the longer snippet
-3. Select top 5-8 URLs for Step 4 deep-reading:
+3. Select top 5-8 URLs for Step 4 deep-reading, leaving out every URL that **Research Rules**
+   says to skip or drop:
    - Rank by snippet/summary relevance and length
    - Prefer academic, official, and reputable news sources
    - Blogs and forums as fallback
@@ -315,6 +326,9 @@ Example: AI is transforming diagnostics ([Nature Medicine](https://...)).
 
 "Yes" means that the skill that called this one names the directory in its instructions. A set
 `$DEEP_RESEARCH_OUTPUT_DIR` alone is "No".
+
+Save the file with the Write tool, not with a shell command: the report quotes external content,
+and a backtick or `$(...)` in it can run as a command in an unquoted HEREDOC.
 
 **Save directory**, first match wins:
 
