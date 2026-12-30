@@ -20,7 +20,7 @@ CI와 로컬이 같은 스크립트를 쓴다. 시험 파일은 정확히 한 �
 | 그룹 | 내용 |
 |---|---|
 | `harness` | `src/.harness/scripts/`의 Node 시험 |
-| `hooks` | `src/.claude/scripts/` 아래의 Node 시험, 상태줄 시험, `scripts/check-root-drift.test.mjs`, `scripts/run-tests.test.sh`, `i18n-check.js` |
+| `hooks` | `src/.claude/scripts/` 아래의 Node 시험, 상태줄 시험, `scripts/check-root-drift.test.mjs`, `scripts/check-skill-versions.test.mjs`, `scripts/run-tests.test.sh`, `i18n-check.js` |
 | `deploy` | `deploy-harness.test.sh`, `undeploy-harness.test.sh` |
 | `runtime` | `harness-runtime-*.test.sh`, `deploy-harness-runtime.test.sh`, `verify-deploy-parity.sh` |
 | `worktree` | `provision.test.sh`, `teardown.test.sh` |
@@ -60,7 +60,11 @@ CI와 로컬이 같은 스크립트를 쓴다. 시험 파일은 정확히 한 �
 4. `runtime` 그룹의 출력에 `SKIP `으로 시작하는 줄이 있으면 실패한다. uv가 없으면 실제 uv 시험을 건너뛴 채 통과하기 때문이다.
 5. `git status --porcelain`에 출력이 있으면 실패한다.
 
-`checks` job은 `run-tests.sh --check`와 `cmp CLAUDE.md src/CLAUDE.md`를 실행한다. 두 파일이 다르면 `bash scripts/deploy-harness.sh`를 실행하고 `CLAUDE.md`를 커밋하라고 안내한다.
+`checks` job은 다음을 실행한다. 앞 단계가 실패해도 나머지를 실행한다.
+
+- `run-tests.sh --check`
+- `node scripts/check-skill-versions.mjs --offline`: `stack-*` 스킬의 출처 표 형식을 검사한다([`skill-source-check.md`](../skill-source-check.md)). 새 버전이 나왔는지와 확인한 지 90일이 넘었는지는 PR과 무관하게 바뀌므로 검사하지 않는다.
+- `cmp CLAUDE.md src/CLAUDE.md`: 두 파일이 다르면 `bash scripts/deploy-harness.sh`를 실행하고 `CLAUDE.md`를 커밋하라고 안내한다.
 
 ### 새 시험을 추가할 때
 
