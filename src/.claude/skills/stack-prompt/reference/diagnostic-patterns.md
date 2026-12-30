@@ -3,7 +3,7 @@
 > stack-prompt REFINE 단계가 lazy-load해 사용하는 진단 카탈로그.
 > prompt-master `references/patterns.md`의 37개 credit-killing 패턴 중 하네스 컨텍스트 적용 불가 3개(image AI 전용 2개, emotional task description 1개)를 제외한 34개를 6 카테고리로 그룹핑했다.
 
-이 카탈로그는 사용자가 보낸 프롬프트가 underperform하거나 EVAL이 fail로 떨어졌을 때 원인 패턴을 빠르게 식별하기 위한 참조표다. 각 행은 `#ID | Pattern | Bad Example | Fixed` 컬럼으로 구성되며, ID는 prompt-master 원본 패턴 번호를 보존한다. 출처와 라이선스는 문서 말미 footer 참조.
+이 카탈로그는 사용자가 보낸 프롬프트가 underperform하거나 EVAL이 fail로 떨어졌을 때 원인 패턴을 빠르게 식별하기 위한 참조표다. 각 행은 `#ID | Pattern | Bad Example | Fixed` 컬럼으로 구성되며, ID는 prompt-master 원본 패턴 번호를 보존한다. 출처와 라이선스는 `SOURCES.md` 참조.
 
 ---
 
@@ -50,9 +50,9 @@
 |---|---------|-------------|-------|
 | #20 | **No scope boundary** | "fix my app" | "Fix only the login form validation in `src/auth.js`. Touch nothing else." |
 | #21 | **No stack constraints** | "build a React component" | "React 18, TypeScript strict, no external libraries, Tailwind only" |
-| #22 | **No stop condition for agents** | "build the whole feature" | Explicit stop conditions + ✅ checkpoint output after each step |
+| #22 | **No stop condition for agents** | "build the whole feature" | Explicit stop conditions + when to update the user |
 | #23 | **No file path for IDE AI** | "update the login function" | "Update `handleLogin()` in `src/pages/Login.tsx` only" |
-| #24 | **Wrong template for tool** | GPT-style prose prompt used in Cursor | Adapt to File-Scope Template (Template G) |
+| #24 | **Wrong template for tool** | GPT-style prose prompt used in Cursor | Name the file, the function, and what must not change |
 | #25 | **Pasting entire codebase** | Full repo context every prompt | Scope to only the relevant function and file |
 
 ---
@@ -61,8 +61,8 @@
 
 | # | Pattern | Bad Example | Fixed |
 |---|---------|-------------|-------|
-| #26 | **No CoT for logic task** | "which approach is better?" | "Think through both approaches step by step before recommending" |
-| #27 | **Adding CoT to reasoning models** | "think step by step" sent to o1/o3 | Remove it — reasoning models think internally, CoT instructions degrade output |
+| #26 | **No comparison criteria** | "which approach is better?" | "Recommend one approach. Compare both on cost, failure modes, and migration effort, and give the deciding reason" |
+| #27 | **Adding CoT to reasoning models** | "think step by step", a `<thinking>` section, or a `reasoning` output field sent to a reasoning model | Remove it — reasoning models think internally, and a request to write the reasoning in the output can be refused. Ask for a short explanation or the evidence instead. For wrong number-only answers, ask to work the calculation out in thinking or with a tool |
 | #28 | **Expecting inter-session memory** | "you already know my project" | Always re-provide the Memory Block in every new session |
 | #29 | **Contradicting prior work** | New prompt ignores earlier architecture | Include Memory Block with all established decisions |
 | #30 | **No grounding rule for factual tasks** | "summarize what experts say about X" | "Use only information you are highly confident is accurate. Say [uncertain] if not." |
@@ -75,8 +75,8 @@
 |---|---------|-------------|-------|
 | #31 | **No starting state** | "build me a REST API" | "Empty Node.js project, Express installed, `src/app.js` exists" |
 | #32 | **No target state** | "add authentication" | "`/src/middleware/auth.js` with JWT verify. `POST /login` and `POST /register` in `/src/routes/auth.js`" |
-| #33 | **Silent agent** | No progress output | "After each step output: ✅ [what was completed]" |
+| #33 | **Silent agent** | No progress output | "Tell the user when the direction changes or you are blocked, and at the end list changed files and test results" |
 | #34 | **Unlocked filesystem** | No file restrictions | "Only edit files inside `src/`. Do not touch `package.json`, `.env`, or any config file." |
 | #35 | **No human review trigger** | Agent decides everything autonomously | "Stop and ask before: deleting any file, adding any dependency, or changing the database schema" |
-| #36 | **Vague first turn on Opus 4.7** | "fix the auth bug" with no scope, no files, no criteria | Opus 4.7 reads prompts literally — it no longer fills implicit context like 4.6 did. Use Template M. Front-load intent, file scope, constraints, and acceptance criteria. |
-| #37 | **Context rot on long sessions** | Keeps correcting in the same session for 60+ turns | New task = new session. Use /rewind instead of correcting. /compact at ~50% context. Subagents for file-heavy investigation. |
+| #36 | **Vague first turn** | "fix the auth bug" with no scope, no files, no criteria | The model reads prompts literally and does not fill in implicit context. Use Template M. Front-load intent, file scope, constraints, and acceptance criteria. |
+| #37 | **Context rot on long sessions** | Keeps correcting in the same session for 60+ turns | New task = new session. Use /rewind instead of correcting. Run /compact at a task boundary. Subagents for file-heavy investigation. |

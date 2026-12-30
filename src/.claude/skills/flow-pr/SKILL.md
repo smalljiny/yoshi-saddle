@@ -1,5 +1,5 @@
 ---
-version: 8
+version: 9
 name: flow-pr
 description: Push the current branch and create a GitHub Pull Request. Publish-only — run after /flow-docs so the reference document is included.
 origin: harness
@@ -58,9 +58,9 @@ Determine the entry mode based on `phase:status`:
 | `pr:created` | Re-entry (update PR via `gh pr edit`) |
 | anything else | Stop |
 
-**Re-entry** (pr:created): before proceeding, ask {{msg:REENTRY_CONFIRM}} as a plain-text question. Answer-required ID: `REENTRY_CONFIRM`. Apply the answer-required check; if it stops, do not continue to Step 2 or any later step.
-- `n`: stop
-- `y`: proceed to Step 3 in update mode
+**Re-entry** (pr:created): before proceeding, call `AskUserQuestion` with {{ask:REENTRY|UPDATE|STOP}}. Answer-required IDs: `REENTRY_Q`, `REENTRY_HEADER`, `REENTRY_UPDATE_LABEL`, `REENTRY_UPDATE_DESC`, `REENTRY_STOP_LABEL`, `REENTRY_STOP_DESC`. Apply the answer-required check; if it stops, do not continue to Step 2 or any later step.
+- `STOP`: stop
+- `UPDATE`: proceed to Step 3 in update mode
 
 **Stop** (any other state): output {{msg:GATE_FAILED}} (`{phase}`, `{status}`: the values read above).
 
@@ -82,9 +82,9 @@ Read `config.git.branchPattern` (default: `^(feature|fix|chore)/`):
 node .harness/scripts/dev-context.js read --field=config.git.branchPattern
 ```
 
-If the current branch does not match the pattern, ask {{msg:BRANCH_PATTERN_CONFIRM}} as a plain-text question (`{branch}`: the current branch; `{pattern}`: the pattern). Answer-required ID: `BRANCH_PATTERN_CONFIRM`. Apply the answer-required check; if it stops, do not continue to Step 3 or any later step.
-- `n`: stop
-- `y`: continue
+If the current branch does not match the pattern, call `AskUserQuestion` with {{ask:BRANCH_PATTERN|STOP|CONTINUE}} (`{branch}`: the current branch; `{pattern}`: the pattern). Answer-required IDs: `BRANCH_PATTERN_Q`, `BRANCH_PATTERN_HEADER`, `BRANCH_PATTERN_STOP_LABEL`, `BRANCH_PATTERN_STOP_DESC`, `BRANCH_PATTERN_CONTINUE_LABEL`, `BRANCH_PATTERN_CONTINUE_DESC`. Apply the answer-required check; if it stops, do not continue to Step 3 or any later step.
+- `STOP`: stop
+- `CONTINUE`: continue
 
 ### 3. Read config
 
@@ -137,8 +137,9 @@ If no Commit fields are found in the plan (pre-contract plans), or the topic doc
 feat(<topic>): <topic-name-as-description>
 ```
 
-Present the draft and ask for confirmation with {{msg:TITLE_CONFIRM}} as a plain-text question (`{draft_title}`: the drafted title). Answer-required ID: `TITLE_CONFIRM`. Apply the answer-required check; if it stops, do not draft the body, push the branch, run `gh pr create`/`gh pr edit`, or change state.
-- `y`: use draft
+To confirm the draft, call `AskUserQuestion` with {{ask:TITLE|USE|STOP}} (`{draft_title}`: the drafted title). Answer-required IDs: `TITLE_Q`, `TITLE_HEADER`, `TITLE_USE_LABEL`, `TITLE_USE_DESC`, `TITLE_STOP_LABEL`, `TITLE_STOP_DESC`. Apply the answer-required check; if it stops, do not draft the body, push the branch, run `gh pr create`/`gh pr edit`, or change state.
+- `USE`: use draft
+- `STOP`: stop without drafting the body, pushing, or creating a PR
 - Other input: use the entered title
 
 Validate the confirmed title against Conventional Commits format:
@@ -158,9 +159,10 @@ Load `.harness/templates/pr-body.md` and substitute placeholders. Section titles
 
 **Related Issues.** Read the spec (`node .harness/scripts/dev-context.js read --topic=<topic> --field=spec`) with the topic document source of Step 4. When it has a line matching `^\*\*Issue\*\*: #([0-9]+)( \(partial\))?`, replace the comment line under `## Related Issues` with `Closes #<number>`, or with `Refs #<number>` when the second group matched (` (partial)`) (a sub-topic split from the issue: closing the issue is left to the user once every sub-topic is merged). Otherwise leave the section as the template defines it.
 
-Present the body and ask for confirmation with {{msg:BODY_CONFIRM}} as a plain-text question (`{body}`: the drafted body). Answer-required ID: `BODY_CONFIRM`. Apply the answer-required check; if it stops, do not push the branch, run `gh pr create`/`gh pr edit`, or change state.
-- `y`: use draft
-- `edit`: open the draft in the user's editor or present a structured edit prompt
+Show the body with {{msg:BODY_DRAFT}} (target part; `{body}`: the drafted body), then call `AskUserQuestion` with {{ask:BODY|USE|EDIT|STOP}} (question part). Answer-required IDs: `BODY_DRAFT`, `BODY_Q`, `BODY_HEADER`, `BODY_USE_LABEL`, `BODY_USE_DESC`, `BODY_EDIT_LABEL`, `BODY_EDIT_DESC`, `BODY_STOP_LABEL`, `BODY_STOP_DESC`. Apply the answer-required check; if it stops, do not push the branch, run `gh pr create`/`gh pr edit`, or change state.
+- `USE`: use draft
+- `STOP`: stop without pushing or creating a PR
+- `EDIT`: open the draft in the user's editor or present a structured edit prompt
 - Other input: append the input as additional context to the body
 
 ### 6. Push branch (first-run only)
@@ -248,4 +250,4 @@ After `/flow-pr` completes (`pr:created`):
     --topic=<topic> --phase=docs --status=generated
   ```
   그 다음 `/flow-docs` (참조 문서 재생성 + commit) → `/flow-pr` (재push + PR 업데이트).
-- **병합 후**: `/flow-done` 으로 아카이브하고 토픽을 제거한다.
+- **병합 후**: `/flow-done`으로 로컬 토픽 폴더를 삭제하고 토픽을 제거한다(아카이브 없음).

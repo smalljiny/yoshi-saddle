@@ -68,7 +68,7 @@ AZURE_OPENAI_API_VERSION=...
 import { ChatAnthropic } from "@langchain/anthropic";
 import { StateGraph, START, END } from "@langchain/langgraph";
 
-const model = new ChatAnthropic({ model: "claude-sonnet-4-20250514" });
+const model = new ChatAnthropic({ model: "claude-sonnet-5-6" });
 const response = await model.invoke("Hello!");
 console.log(response.content);
 ```

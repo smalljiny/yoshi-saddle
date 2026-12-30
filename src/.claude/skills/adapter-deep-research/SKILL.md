@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 name: adapter-deep-research
 description: >
   Multi-source deep research workflow using skill-registry search adapters.
@@ -181,7 +181,7 @@ Failed adapter warnings appear in both the Methodology section and the report me
 
 ### Step 1: Understand the Goal
 
-Ask the quick clarifying questions {{msg:CLARIFY_Q}} as a plain-text question (one or both lines). Answer-required ID: `CLARIFY_Q`. Apply the answer-required check; if it stops, do not plan the research, call any search adapter, or write the report.
+When the request does not state its goal, call `AskUserQuestion` with {{ask:CLARIFY|LEARN|DECIDE|WRITE}}. Other input sets the goal, angle, or depth in the user's own words. Answer-required IDs: `CLARIFY_Q`, `CLARIFY_HEADER`, `CLARIFY_LEARN_LABEL`, `CLARIFY_LEARN_DESC`, `CLARIFY_DECIDE_LABEL`, `CLARIFY_DECIDE_DESC`, `CLARIFY_WRITE_LABEL`, `CLARIFY_WRITE_DESC`. Apply the answer-required check; if it stops, do not plan the research, call any search adapter, or write the report.
 
 If the user says "just research it" — skip ahead with reasonable defaults.
 

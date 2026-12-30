@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 ---
 # Agent Coordination Rules
 
@@ -19,37 +19,28 @@ Located in `.claude/agents/`:
 | refactor-cleaner | Dead code cleanup | Code maintenance |
 | doc-reviewer | Read-only spec/plan review (returns the report body only) | Delegated by the review adapter when the review engine is `claude` or the user picks Claude for one round |
 
-## Immediate Agent Activation
+## Agent Selection
 
-Auto-activate in the following situations without user request:
+Run **code-reviewer** immediately after writing or modifying code, without a user request.
 
-1. Complex feature requests → **planner**
-2. Immediately after writing/modifying code → **code-reviewer**
-3. New features or bug fixes → **tdd-specialist**
-4. Architecture decisions → **architect**
-5. Build/type errors → **build-error-resolver**
+When you delegate under the rules in the next section, pick the agent by task:
 
-## Parallel Execution
+- Complex feature requests → **planner**
+- New features or bug fixes → **tdd-specialist**
+- Architecture decisions → **architect**
+- Build/type errors → **build-error-resolver**
 
-Always run independent tasks in parallel:
+## Delegating to Subagents
 
-```
-# GOOD: Parallel execution
-Agent 1: Security analysis of auth.ts
-Agent 2: Performance review of cache system
-Agent 3: Type checking of utils.ts
+A delegation that a skill step names (for example in `/flow-plan`, `/flow-impl`, `/flow-review`) runs as that step says. The rules below cover every other case.
 
-# BAD: Unnecessary sequential execution
-Wait for agent 1, then agent 2, then agent 3
-```
+Subagents multiply cost and time: each one re-establishes context, re-explores, and reports back, and you then re-read its report. Delegate rarely and only when the payoff clearly exceeds that overhead.
 
-## Multi-Perspective Analysis
-
-Use role-separated sub-agents for complex problems:
-- Factual Reviewer
-- Senior Engineer
-- Security Expert
-- Consistency Reviewer
+- Use subagents for large tasks that are genuinely independent and parallelizable, such as wide multi-file investigations.
+- Do not use subagents for work you could finish yourself in a handful of tool calls: a few file reads, a handful of edits, a simple search.
+- Do not use multiple subagents on a single small task. If one subagent can complete the task, use one.
+- Brief the subagent precisely the first time. Do not redo its work or re-derive its findings once it reports back.
+- If you launch multiple agents for independent work, send them in a single message with multiple tool uses so they run concurrently.
 
 ## Language Line on Delegation
 
@@ -82,8 +73,7 @@ Every caller that delegates to an agent in `.claude/agents/` — a skill, a comm
 
 ### Read-before-Edit
 
-The Edit tool requires the target file to have been Read in the same conversation turn.
-**Always call Read before Edit** — even for files you've seen in previous turns.
+The Edit tool requires the target file to have been Read earlier in this conversation. Read each file once before its first Edit. Read it again only when something other than your own Edit or Write may have changed it.
 
 ### Parallel Edit Pattern
 

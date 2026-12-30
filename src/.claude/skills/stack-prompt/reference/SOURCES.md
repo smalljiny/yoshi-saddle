@@ -12,13 +12,13 @@
 
 **리서치 보고서**: `docs/research/research-enhance-prompt-eval-from-prompt-master-20260429140912.md` (16 sources, 2026-04-29)
 
-- §1.1-1.4 + Key Takeaways의 작성 가이드 영역(hedge 약화, anti-laziness 스캐폴딩 톤다운, `xhigh` 기본 effort, progressive disclosure, degrees of freedom 매칭)을 흡수.
+- §1.1-1.4 + Key Takeaways의 작성 가이드 영역(hedge 약화, anti-laziness 스캐폴딩 톤다운, progressive disclosure, degrees of freedom 매칭)을 흡수.
 
 ## reference/diagnostic-patterns.md
 
 **prompt-master v1.6.0** (MIT 라이선스, [github.com/nidhinjs/prompt-master](https://github.com/nidhinjs/prompt-master))
 
-- 진단 패턴: `references/prompt-master/references/patterns.md`의 37 패턴 중 image AI 전용 2개와 emotional task description 1개를 제외한 **34개**를 6 카테고리(Task/Context/Format/Scope/Reasoning/Agentic)로 그룹핑해 흡수. ID 컬럼만 `#` prefix를 부여했고 Bad Example·Fixed 텍스트는 원본을 보존.
+- 진단 패턴: `references/prompt-master/references/patterns.md`의 37 패턴 중 image AI 전용 2개와 emotional task description 1개를 제외한 **34개**를 6 카테고리(Task/Context/Format/Scope/Reasoning/Agentic)로 그룹핑해 흡수. ID는 원본 번호이고 `#` prefix를 붙였다. #22·#24·#26·#27·#33·#36은 현재 모델에 맞게 고쳤고, 나머지 Bad Example·Fixed 텍스트는 원본을 보존.
 
 **리서치 보고서**: 동일 보고서 §3 Agentic Anti-patterns 섹션을 보강 참조.
 

@@ -174,13 +174,13 @@ const graph = new StateGraph({
 const Node1Output = z.object({ privateData: z.string() });
 const Node2Input = z.object({ privateData: z.string() });
 
-const graph = new StateGraph({
-  state: OverallState,
-  nodes: {
-    node1: { action: node1, output: Node1Output },
-    node2: { action: node2, input: Node2Input },
-  },
-});
+// node1 returns z.infer<typeof Node1Output>, and node2 receives z.infer<typeof Node2Input>
+const graph = new StateGraph(OverallState)
+  .addNode("node1", node1)
+  .addNode("node2", node2, { input: Node2Input })
+  .addEdge(START, "node1")
+  .addEdge("node1", "node2")
+  .compile();
 ```
 
 ## Retry Policy

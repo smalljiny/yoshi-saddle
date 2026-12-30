@@ -1,5 +1,5 @@
 ---
-version: 20
+version: 21
 name: planner
 description: Implementation planning expert for complex features and refactoring. Use proactively when implementing features, making architecture changes, or handling complex refactoring requests. Automatically invoked by the /flow-plan command.
 tools: Read, Grep, Glob, TaskCreate, TaskUpdate, Write
@@ -76,7 +76,7 @@ Before analyzing requirements, check whether existing spec documents are availab
 ### 1. Requirements Analysis
 
 - Fully understand the feature request
-- Ask clarifying questions when needed
+- You cannot ask the user questions: report unresolved questions, and the assumption you planned with for each, to the caller
 - Identify success criteria
 - List assumptions and constraints
 
@@ -160,7 +160,7 @@ Story Type 결정 시 `.harness/contracts/implementation-plan.md`의 Story Type 
 
 ### 4.6. Component Authoring — load prompt-authoring rule
 
-When a Story involves authoring or editing a component prompt file (agent / skill / command / rule), load the prompt-authoring rule to reinforce Opus 4.7 attention before drafting the Story body:
+When a Story involves authoring or editing a component prompt file (agent / skill / command / rule), load the prompt-authoring rule before drafting the Story body:
 
 Load .claude/rules/common/prompt-authoring.md and follow its process.
 

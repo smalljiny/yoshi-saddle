@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 name: shell-heredoc-injection
 description: AI/사용자가 생성한 문자열을 shell 명령에 삽입할 때 HEREDOC으로 injection을 방어한다.
 origin: learned
@@ -13,7 +13,7 @@ AI가 plan, topic 이름, PR title/body 등 외부 콘텐츠를 포함하는 she
 ## Pattern
 
 사용자·AI 생성 콘텐츠를 `"$var"` 방식으로 인수에 직접 보간하지 않는다.
-HEREDOC으로 전달하거나, `--message-file`을 사용한다.
+HEREDOC으로 전달하거나, 파일로 전달한다(`git commit -F <file>`, `gh pr create --body-file <file>`).
 
 ```bash
 # ❌ 위험: shell 메타문자($, ", `, \n 등)가 실행될 수 있음
@@ -22,7 +22,7 @@ gh pr create --body "$pr_body"
 
 # ✅ 안전: HEREDOC은 콘텐츠를 리터럴로 처리
 git commit -m "$(cat <<'COMMIT_MSG'
-feat(command): add /dev:pr
+feat(auth): add signup endpoint
 COMMIT_MSG
 )"
 

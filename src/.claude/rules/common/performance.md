@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 ---
 
 # Performance Optimization
@@ -10,9 +10,9 @@ Choose the model by task complexity, not habit. Default to the cheapest model th
 
 | Model | Characteristic | When to Use |
 |-------|---------------|-------------|
-| **Haiku 4.5** | 3× cheaper than Sonnet | Frequent lightweight tasks, simple code generation, worker agents in parallel execution |
-| **Sonnet 4.6** | Best coding model | Main development, multi-agent orchestration, complex coding tasks |
-| **Opus 4.7** | Deepest reasoning | Architectural decisions, ambiguous requirements, research and analysis |
+| **Haiku** | Fastest and cheapest | Frequent lightweight tasks, simple code generation, worker agents in parallel execution |
+| **Sonnet** | Balanced cost and capability | Main development, multi-agent orchestration, complex coding tasks |
+| **Opus** | Deepest reasoning | Architectural decisions, ambiguous requirements, research and analysis |
 
 ### Harness Agent Model Rationale
 
@@ -47,22 +47,10 @@ When approaching the limit mid-task, run `/compact` at a clean boundary
 (e.g., after completing a Task, before starting the next one).
 See `.claude/skills/wf-compact/SKILL.md` for safe compaction points.
 
-## Extended Thinking
+## Thinking Depth
 
-Extended thinking is enabled by default (up to 31,999 tokens for internal reasoning).
-
-Useful for:
-- Complex `/flow-plan` sessions with ambiguous requirements
-- Architectural decisions in the `architect` agent
-- Security analysis in `security-reviewer`
-
-Controls:
-- **Toggle**: `Option+T` (macOS) / `Alt+T` (Windows/Linux)
-- **Budget cap**: `export MAX_THINKING_TOKENS=10000`
+Current Opus and Sonnet models decide how much to think on each task. Control the depth with the session's effort level or the `effort` frontmatter field of an agent or skill, not with a thinking token budget or wording in the prompt.
 
 ## Build Troubleshooting
 
-When a build fails, delegate immediately — do not debug manually:
-
-1. Invoke **build-error-resolver** agent
-2. Fix incrementally; verify after each change
+Fix incrementally and verify after each change. Invoke the **build-error-resolver** agent when a skill step calls for it or the errors span many files.

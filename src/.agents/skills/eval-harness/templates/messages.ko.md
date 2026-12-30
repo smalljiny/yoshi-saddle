@@ -3,7 +3,7 @@
 ```text
 eval 케이스 파일을 찾을 수 없습니다: .claude/evals/{skill_name}.md
 먼저 해당 스킬의 eval 케이스 파일을 작성하세요.
-형식: .claude/evals/SKILL.md 파일의 ## EVAL: {skill_name} 섹션 참조
+형식: .claude/evals/adapter-exa.md 파일의 ## EVAL: {skill_name} 섹션 참조
 ```
 
 ## SKILL_NAME_REQUIRED
@@ -11,7 +11,7 @@ eval 케이스 파일을 찾을 수 없습니다: .claude/evals/{skill_name}.md
 ```text
 스킬 이름을 지정하세요.
 사용법: codex "eval-harness 스킬로 <skill-name>을 eval해줘"
-예시: codex "eval-harness 스킬로 stack-exa를 eval해줘"
+예시: codex "eval-harness 스킬로 adapter-exa를 eval해줘"
 ```
 
 ## LOG_WRITE_FAILED

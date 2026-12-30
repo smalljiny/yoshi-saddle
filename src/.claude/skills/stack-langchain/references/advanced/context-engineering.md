@@ -2,6 +2,8 @@
 
 Efficiently manage the LLM context window.
 
+> **Claude Opus 5.6 and Claude Sonnet 5.6**: messages that carry thinking blocks are valid only after the same earlier turns. When you trim, slice, or summarize the history (Summarization, Sliding Window, Trim by Token Count, Summarize Old Messages, State Pruning) and resend the later assistant messages, the API can return a 400 (`bound to a different conversation`). Keep the history append-only and use the API's server-side compaction for long conversations.
+
 ## Core Strategies
 
 ### 1. Summarization

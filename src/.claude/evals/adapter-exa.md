@@ -1,5 +1,4 @@
 ## EVAL: adapter-exa
-버전: 6
 마지막 실행: 2026-04-24
 
 ### Capability Evals

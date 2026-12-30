@@ -14,7 +14,7 @@
 | skill | `.claude/skills/` 또는 `.agents/skills/` 스킬 변경 |
 | command | `.claude/commands/` 슬래시 명령어 변경 |
 | rule | `.harness/rules/` 또는 `.claude/rules/` 규칙 변경 |
-| hook | `.claude/hooks/` 훅 설정 변경 |
+| hook | `.claude/scripts/hooks/` 훅 스크립트와 `.claude/settings.json`의 훅 설정 변경 |
 | script | `.harness/scripts/` CLI·자동화 스크립트 변경 |
 | contract | `.harness/contracts/` 계약 파일 변경 |
 | template | `.harness/templates/` 템플릿 파일 변경 |

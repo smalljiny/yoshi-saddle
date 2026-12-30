@@ -26,7 +26,13 @@ Topics with a confirmed spec:
 ## TOPIC_SELECT_Q
 
 ```text
-Choose the number of the topic to plan:
+Which topic should be planned? For a listed topic that is not among the options, enter its number as the other answer.
+```
+
+## TOPIC_SELECT_HEADER
+
+```text
+Topic
 ```
 
 ## GATE_FAILED
@@ -38,11 +44,40 @@ The topic must be in spec:confirmed.
 Run /flow-spec {topic} first and pass the spec review.
 ```
 
-## SWITCH_CONFIRM
+## TOPIC_SWITCH_Q
 
 ```text
-Current topic: {current_topic}
-Switch to {topic}? (y/n)
+The current topic is {current_topic}. Switch to {topic}?
+```
+
+## TOPIC_SWITCH_HEADER
+
+```text
+Switch topic
+```
+
+## TOPIC_SWITCH_SWITCH_LABEL
+
+```text
+Switch
+```
+
+## TOPIC_SWITCH_SWITCH_DESC
+
+```text
+Make {topic} the current topic and write its plan.
+```
+
+## TOPIC_SWITCH_KEEP_LABEL
+
+```text
+Do not switch
+```
+
+## TOPIC_SWITCH_KEEP_DESC
+
+```text
+Keep {current_topic} and stop.
 ```
 
 ## SWITCH_DECLINED

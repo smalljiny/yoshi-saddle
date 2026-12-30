@@ -1,5 +1,5 @@
 ---
-version: 9
+version: 10
 ---
 # Component Boundaries: 5-tier Skill System
 
@@ -120,7 +120,7 @@ if review != "done": stop
 
 ### 원칙
 
-1. **카탈로그에 둔다**: 사용자에게 보여 주는 블록·문장·상태 라벨·질문 문구(AskUserQuestion의 question·header·options, 답을 받는 일반 텍스트 질문)는 카탈로그에 두고 본문은 참조 토큰만 쓴다. 원문 언어와 무관하다 — 영어 메시지도 옮긴다. 메시지 이전은 질문 채널을 바꾸지 않는다 — 답을 받는 일반 텍스트 질문은 일반 텍스트 질문(`{{msg:ID}}`)으로 남기고 AskUserQuestion으로 바꾸지 않는다.
+1. **카탈로그에 둔다**: 사용자에게 보여 주는 블록·문장·상태 라벨·질문 문구(AskUserQuestion의 question·header·options, 답을 받는 일반 텍스트 질문)는 카탈로그에 두고 본문은 참조 토큰만 쓴다. 원문 언어와 무관하다 — 영어 메시지도 옮긴다. 답을 받는 질문은 AskUserQuestion(`{{ask:…}}`)으로 묻고, 자유 입력(이름, 목록 수정 등)은 기타 답변으로 받는다. 이 도구가 없는 리뷰 엔진 스킬(`.agents/skills/`)만 일반 텍스트 질문(`{{msg:ID}}`)을 쓴다.
 2. **참조 토큰**: 아래 문법만 쓴다. 문법을 설명하는 예시는 이 규칙 문서에만 둔다(컴포넌트 본문에 예시 토큰을 두지 않는다).
 3. **카탈로그는 번역 데이터다**: 컴포넌트 파일 영어 규칙의 예외다. 카탈로그에는 메시지만 두고 모델에게 주는 지시를 두지 않는다.
 
@@ -154,7 +154,7 @@ Invalid topic name. Only letters, digits, hyphens, and underscores are allowed.
 - **AskUserQuestion 필드 ID**: `<BASE>_Q` → `question`, `<BASE>_HEADER` → `header`, `<BASE>_<OPT>_LABEL` → `options[].label`, `<BASE>_<OPT>_DESC` → `options[].description`. `_HEADER` 문구는 언어마다 12자(코드 포인트) 이하다.
 - **`(Recommended)`는 카탈로그에 넣지 않는다.** 언어와 무관한 고정 토큰이며 본문이 첫 옵션 label 뒤에 ` (Recommended)`를 붙인다.
 - **공통 카탈로그**에는 두 개 이상 컴포넌트가 쓰고 문구가 바이트 단위로 같은(코드 블록 들여쓰기 제거 후 비교) 메시지만 둔다. 문구가 조금이라도 다르면 각자 자기 카탈로그에 둔다.
-- **응답 구문은 고정 토큰이다**: 답을 받는 질문이 보여 주는 명령 문자·단어(`y`, `n`, `skip`, `edit`, `-`, `+`)와 예시 입력은 ko·en에 같은 문자열로 둔다. 번역하는 것은 설명 문구와 사용법 꺾쇠 안 단어뿐이다.
+- **응답 구문은 고정 토큰이다**: 답을 받는 질문이 보여 주는 명령 문자(`-`, `+`)와 예시 입력은 ko·en에 같은 문자열로 둔다. 번역하는 것은 설명 문구와 사용법 꺾쇠 안 단어뿐이다.
 
 ### 참조 토큰 문법
 

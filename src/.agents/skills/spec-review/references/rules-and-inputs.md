@@ -47,11 +47,11 @@ Resolve spec path using priority order:
 }
 ```
 
-Phase/status at review time is typically `spec:reviewing` (set by `/flow-spec` before invoking Codex).
+Phase/status at review time is typically `spec:reviewing` (set by `/flow-spec` before the review).
 
 ### specReview update responsibility
 
-After writing the report, Codex spec-review **owns** the `specReview` field update:
+Manual mode only: after writing the report, the skill updates the `specReview` field (in caller-record mode the caller records it; run no `set-field`):
 
 ```bash
 node .harness/scripts/dev-context.js set-field \
@@ -60,15 +60,15 @@ node .harness/scripts/dev-context.js set-field \
   --value=<report-path>
 ```
 
-Do NOT set `specConfirmed` — that field no longer exists. State transitions are handled by
-Claude `/flow-spec` via `update-state`, not by Codex.
+State transitions are handled by
+Claude `/flow-spec` via `update-state`, not by this skill.
 
 ### Report path
 
 - `<localDir>/spec-review-<yymmddhhmmss>.md`, where `<localDir>` is the topic's local folder (`node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir`; `docs/_local/topics/<topic>` for a topic registered by `/flow-spec`). The spec and the decision record stay in the tracked folder `docs/topics/<topic>/`; reports never go there.
 - Manual mode: when `localDir` is empty, write no report and stop.
 
-Where `<yymmddhhmmss>` is the current local datetime at review time.
+Where `<yymmddhhmmss>` comes from SKILL.md "Report naming". Caller-record mode: write to the path given in the prompt instead.
 
 ## Decision record and previous report
 

@@ -1,5 +1,5 @@
 ---
-version: 27
+version: 28
 name: flow-spec
 description: Write a spec for a new topic. Registers the topic in dev-context.json, writes a spec draft using the brainstorming skill, runs the review loop with the engine selected by config.review.engine, and confirms the spec before planning.
 origin: harness
@@ -347,17 +347,18 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=status
    1. {{msg:SPLIT_TITLE}} (decoration part).
    2. {{msg:SPLIT_RECOMMENDATION_LINE}} (target part). `{recommendation}` is {{msg:SPLIT_SINGLE}} or {{msg:SPLIT_RECOMMENDED}}; `{reason}` is the reason (goal count, independence, coupling, etc.) in the conversation language. Then a blank line.
    3. When a split is recommended: {{msg:SUBTOPICS_TITLE}} (decoration part), then {{msg:SUBTOPIC_ITEM}} once per proposed sub-topic (target part; `{number}` from 1, `{sub_topic}` is the sub-topic name, `{scope}` its scope). Then a blank line.
-   4. {{msg:SPLIT_APPROVE_Q}} (question part). It stays a plain-text question; do not turn it into `AskUserQuestion`.
+   4. Call `AskUserQuestion` with {{ask:SPLIT_APPROVE|APPROVE|DECLINE}} (question part; `{recommendation}` is the same value message as in item 2).
 
-   Answer-required IDs: `SPLIT_RECOMMENDATION_LINE`, the `{recommendation}` value message shown (`SPLIT_SINGLE` or `SPLIT_RECOMMENDED`), `SUBTOPIC_ITEM` (when sub-topics are shown), and `SPLIT_APPROVE_Q`. Apply the answer-required check before printing the block: if any answer-required ID is absent from both catalog files, print only the diagnostics — none of the block, not even the title or a question of your own — and stop without waiting for input. After that stop, do not write `split-plan.md` or `splitTopics`, do not register or run sub-topics, do not clean up the parent, and do not run the Reset check, the `reviewBaseline` write, the transition, or the `current_topic` sync. `SPLIT_TITLE` and `SUBTOPICS_TITLE` are decoration: if one alone is absent, print `[missing message: <ID>]` in its place and print the rest normally.
+   Answer-required IDs: `SPLIT_RECOMMENDATION_LINE`, the `{recommendation}` value message shown (`SPLIT_SINGLE` or `SPLIT_RECOMMENDED`), `SUBTOPIC_ITEM` (when sub-topics are shown), and `SPLIT_APPROVE_Q`, `SPLIT_APPROVE_HEADER`, `SPLIT_APPROVE_APPROVE_LABEL`, `SPLIT_APPROVE_APPROVE_DESC`, `SPLIT_APPROVE_DECLINE_LABEL`, `SPLIT_APPROVE_DECLINE_DESC`. Apply the answer-required check before printing the block: if any answer-required ID is absent from both catalog files, print only the diagnostics — none of the block, not even the title or a question of your own — and stop without waiting for input. After that stop, do not write `split-plan.md` or `splitTopics`, do not register or run sub-topics, do not clean up the parent, and do not run the Reset check, the `reviewBaseline` write, the transition, or the `current_topic` sync. `SPLIT_TITLE` and `SUBTOPICS_TITLE` are decoration: if one alone is absent, print `[missing message: <ID>]` in its place and print the rest normally.
 
    Apply the row for the recommendation and the answer:
 
    | Recommendation and answer | Action |
    |---|---|
-   | single topic recommended (any answer) | Write nothing for a split. Continue with action 1 (Reset check) as for any new round |
-   | split recommended, the user declines | Write nothing for a split. Continue with action 1 (Reset check) as for any new round |
-   | split recommended, the user approves | Run **Record the approved split** below. Do not continue with action 1 |
+   | single topic recommended, `APPROVE` or `DECLINE` | Write nothing for a split. Continue with action 1 (Reset check) as for any new round |
+   | split recommended, `DECLINE` | Write nothing for a split. Continue with action 1 (Reset check) as for any new round |
+   | split recommended, `APPROVE` | Run **Record the approved split** below. Do not continue with action 1 |
+   | any recommendation, other input | Apply the input to the recommendation and the sub-topics, check the names again, then show the block and the question again. Write nothing yet |
 
    **Record the approved split.** Run these in order; each stop leaves nothing written by this procedure:
 
@@ -621,7 +622,7 @@ Callers: case (3) of the Step 1 `spec:confirmed` row (the parent's `spec.md` is 
 - **Brainstorming owns content, /flow-spec owns persistence** — the brainstorming skill presents the spec inline and announces completion; `/flow-spec` is responsible for saving to file and registering the topic.
 - **Review loop runs until READY** — do not confirm the spec on a NOT READY result
 - **One report per round** — the re-entry table and Step 5 use the single report returned by `node .harness/scripts/review-guard.js select --topic=<topic> --kind=spec`; the Step 4 auto-review loop uses the `report` that the adapter's Run Review returns (the same file `select` picks); Step 6 and `references/review-reflection.md` use the report the calling step passed. No step picks the newest `spec-review-*.md` on its own
-- **Split before the first review, never after confirmation** — the split check runs in a new round right after the report folder is prepared, only when the topic has no `spec-review-*` report, no `splitFrom`, and no commit history; it reuses the plain-text approval question block. A confirmed spec ends with the next-step notice after Step 6.5 and is not split
+- **Split before the first review, never after confirmation** — the split check runs in a new round right after the report folder is prepared, only when the topic has no `spec-review-*` report, no `splitFrom`, and no commit history; it reuses the approval question block. A confirmed spec ends with the next-step notice after Step 6.5 and is not split
 - **Split resume comes first** — Step 1 reads `splitTopics` before any report selection; a non-empty value goes to Split resume whatever the state. An approved split records `split-plan.md` and then `splitTopics`; sub-topics are registered with `--split-from` before any of their files is written; a never-committed parent is removed without a commit (folders first, registration last), and a committed parent goes through **Retire the parent**
 - **New round vs resume** — a new round (status is not `spec:reviewing`) creates the report folder, runs the split check, runs the Reset check, records `reviewBaseline` (latest `spec-review-*`/`plan-review-*` `.md` name in `localDir`, or empty), and transitions to `spec:reviewing`; a resume (already `spec:reviewing`, no report selected) does none of these
 - **Required Fixes are classified, not applied wholesale; rejection needs user approval; decisions are recorded in `spec-decisions.md` before `spec.md` is edited** — Step 4 and Step 5 share `references/review-reflection.md`

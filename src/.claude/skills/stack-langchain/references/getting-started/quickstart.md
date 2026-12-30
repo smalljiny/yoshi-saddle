@@ -5,7 +5,7 @@
 ```typescript
 import { ChatAnthropic } from "@langchain/anthropic";
 
-const model = new ChatAnthropic({ model: "claude-sonnet-4-20250514" });
+const model = new ChatAnthropic({ model: "claude-sonnet-5-6" });
 const response = await model.invoke("What is LangChain?");
 console.log(response.content);
 ```
@@ -31,7 +31,7 @@ const weatherTool = tool(
 );
 
 // Create agent
-const model = new ChatAnthropic({ model: "claude-sonnet-4-20250514" });
+const model = new ChatAnthropic({ model: "claude-sonnet-5-6" });
 const agent = createReactAgent({ llm: model, tools: [weatherTool] });
 
 // Invoke
@@ -56,7 +56,7 @@ const AgentState = Annotation.Root({
 
 // Define nodes
 async function chatNode(state: typeof AgentState.State) {
-  const model = new ChatAnthropic({ model: "claude-sonnet-4-20250514" });
+  const model = new ChatAnthropic({ model: "claude-sonnet-5-6" });
   const response = await model.invoke(state.messages);
   return { messages: [response] };
 }
@@ -103,15 +103,13 @@ const result = await agent.invoke(
 ## 5. Streaming
 
 ```typescript
-const stream = agent.stream(
+const stream = await agent.stream(
   { messages: [{ role: "user", content: "Tell me a joke" }] },
   { streamMode: "messages" }
 );
 
 for await (const [message, metadata] of stream) {
-  if (message.content) {
-    process.stdout.write(message.content);
-  }
+  process.stdout.write(message.text);
 }
 ```
 

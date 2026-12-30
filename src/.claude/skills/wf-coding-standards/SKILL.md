@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 name: wf-coding-standards
 description: Baseline cross-project coding conventions for naming, readability, immutability, and code-quality review. Use detailed frontend or backend skills for framework-specific patterns.
 origin: ECC
@@ -13,7 +13,7 @@ This skill is the shared floor, not the detailed framework playbook.
 
 - Use `stack-frontend` for React, state, forms, rendering, and UI architecture.
 - Use `stack-backend` for repository/service layers, endpoint design, validation, and server-specific concerns.
-- Use `rules/common/coding-style.md` when you need the shortest reusable rule layer instead of a full skill walkthrough.
+- Use `.harness/rules/coding-style.md` when you need the shortest reusable rule layer instead of a full skill walkthrough.
 
 ## When to Activate
 

@@ -40,7 +40,7 @@ Configure specialized subagents.
 
 ```typescript
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   subagents: [
     {
       name: "code-reviewer",
@@ -61,28 +61,35 @@ const agent = createDeepAgent({
 ## Middleware
 
 ```typescript
-const loggingMiddleware = {
-  beforeToolCall: async (toolCall, state, config) => {
-    console.log(`Tool: ${toolCall.name}`);
-    return { block: false };
+import { createMiddleware } from "langchain";
+
+const loggingMiddleware = createMiddleware({
+  name: "ToolLogging",
+  wrapToolCall: async (request, handler) => {
+    console.log(`Tool: ${request.toolCall.name}`);
+    return handler(request);
   },
-};
+});
 
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   middleware: [loggingMiddleware],
 });
 ```
 
 ## Interrupt Configuration
 
+Use the exact tool names. A tool that is missing or misspelled here runs without approval.
+
 ```typescript
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   checkpointer: new MemorySaver(),
   interruptOn: {
-    bash: true,  // All decisions
+    execute: true,  // Shell commands. All decisions
     write_file: { allowedDecisions: ["approve", "reject"] },
+    edit_file: { allowedDecisions: ["approve", "reject"] },
+    delete: true,
     read_file: false,  // No approval needed
   },
 });
@@ -108,7 +115,7 @@ const gitTool = tool(
 );
 
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   tools: [gitTool],
 });
 ```
@@ -150,11 +157,14 @@ Update it when users give feedback like "always do X".`,
 ## Model Configuration
 
 ```typescript
+import { ChatAnthropic } from "@langchain/anthropic";
+
+// Pass a model instance to set its options.
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
-  modelConfig: {
-    temperature: 0,
-    maxTokens: 8192,
-  },
+  model: new ChatAnthropic({
+    model: "claude-sonnet-5-6",
+    maxTokens: 64000, // thinking included; for agentic coding, start at 128000
+    streaming: true, // needed at limits this high
+  }),
 });
 ```

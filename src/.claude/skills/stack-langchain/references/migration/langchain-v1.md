@@ -28,7 +28,7 @@ In v1, the react agent prebuilt is now in the langchain package. The table below
 
 | Section                                            | What changed                                                                             |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| [Import path](#import-path)                        | Package moved from `@langchain/langgraph/prebuilts` to `langchain`                       |
+| [Import path](#import-path)                        | Package moved from `@langchain/langgraph/prebuilt` to `langchain`                       |
 | [Prompts](#prompts)                                | Parameter renamed to `systemPrompt`, dynamic prompts use middleware                      |
 | [Pre-model hook](#pre-model-hook)                  | Replaced by middleware with `beforeModel` method                                         |
 | [Post-model hook](#post-model-hook)                | Replaced by middleware with `afterModel` method                                          |
@@ -42,10 +42,10 @@ In v1, the react agent prebuilt is now in the langchain package. The table below
 
 ### Import path
 
-The import path for the react agent prebuilt has changed from `@langchain/langgraph/prebuilts` to `langchain`. The name of the function has changed from `createReactAgent` to `createAgent`:
+The import path for the react agent prebuilt has changed from `@langchain/langgraph/prebuilt` to `langchain`. The name of the function has changed from `createReactAgent` to `createAgent`:
 
 ```typescript  theme={null}
-import { createReactAgent } from "@langchain/langgraph/prebuilts"; // [!code --]
+import { createReactAgent } from "@langchain/langgraph/prebuilt"; // [!code --]
 import { createAgent } from "langchain"; // [!code ++]
 ```
 
@@ -67,10 +67,10 @@ The `prompt` parameter has been renamed to `systemPrompt`:
   ```
 
   ```typescript v0 (old) theme={null}
-  import { createReactAgent } from "@langchain/langgraph/prebuilts";
+  import { createReactAgent } from "@langchain/langgraph/prebuilt";
 
   const agent = createReactAgent({
-    model,
+    llm: model,
     tools,
     prompt: "You are a helpful assistant.", // [!code highlight]
   });
@@ -93,12 +93,12 @@ If using `SystemMessage` objects in the system prompt, the string content is now
   ```
 
   ```typescript v0 (old) theme={null}
-  import { createReactAgent } from "@langchain/langgraph/prebuilts";
+  import { createReactAgent } from "@langchain/langgraph/prebuilt";
 
   const agent = createReactAgent({
-    model,
+    llm: model,
     tools,
-    prompt: new SystemMessage(content: "You are a helpful assistant."), // [!code highlight]
+    prompt: new SystemMessage("You are a helpful assistant."), // [!code highlight]
   });
   ```
 </CodeGroup>
@@ -142,7 +142,7 @@ Dynamic prompts are a core context engineering pattern— they adapt what you te
           messages: [new HumanMessage("Explain async programming")]
       },
       {
-          configurable: {
+          context: {
               userRole: "expert",
           }
       }
@@ -150,34 +150,30 @@ Dynamic prompts are a core context engineering pattern— they adapt what you te
   ```
 
   ```typescript v0 (old) theme={null}
-  import { createReactAgent } from "@langchain/langgraph/prebuilts";
-
-  const contextSchema = z.object({
-    userRole: z.enum(["expert", "beginner"]).default("user"),
-  });
+  import { createReactAgent } from "@langchain/langgraph/prebuilt";
 
   const agent = createReactAgent({
-    model,
+    llm: model,
     tools,
-    prompt: (state) => {
-      const userRole = state.context.userRole;
-      const basePrompt = "You are a helpful assistant.";
+    prompt: (state, config) => {
+      const userRole = config.configurable?.userRole;
+      let prompt = "You are a helpful assistant.";
 
       if (userRole === "expert") {
-        return `${basePrompt} Provide detailed technical responses.`;
+        prompt += " Provide detailed technical responses.";
       } else if (userRole === "beginner") {
-        return `${basePrompt} Explain concepts simply and avoid jargon.`;
+        prompt += " Explain concepts simply and avoid jargon.";
       }
-      return basePrompt;
+      // Return the full message list, not only the prompt
+      return [{ role: "system", content: prompt }, ...state.messages];
     },
-    contextSchema,
   });
 
-  // Use with context
-  await agent.invoke({
-    messages: [new HumanMessage("Explain async programming")],
-    context: { userRole: "expert" },
-  });
+  // Pass the role via config.configurable
+  await agent.invoke(
+    { messages: [new HumanMessage("Explain async programming")] },
+    { configurable: { userRole: "expert" } },
+  );
   ```
 </CodeGroup>
 
@@ -198,11 +194,11 @@ v1 includes built-in summarization middleware:
   import { createAgent, summarizationMiddleware } from "langchain";
 
   const agent = createAgent({
-    model: "claude-sonnet-4-5-20250929",
+    model: "claude-sonnet-5-6",
     tools,
     middleware: [
       summarizationMiddleware({
-        model: "claude-sonnet-4-5-20250929",
+        model: "claude-sonnet-5-6",
         trigger: { tokens: 1000 },
       }),
     ],
@@ -210,14 +206,14 @@ v1 includes built-in summarization middleware:
   ```
 
   ```typescript v0 (old) theme={null}
-  import { createReactAgent } from "@langchain/langgraph/prebuilts";
+  import { createReactAgent } from "@langchain/langgraph/prebuilt";
 
   function customSummarization(state) {
     // Custom logic for message summarization
   }
 
   const agent = createReactAgent({
-    model: "claude-sonnet-4-5-20250929",
+    llm: model,
     tools,
     preModelHook: customSummarization,
   });
@@ -240,7 +236,7 @@ v1 includes a built-in human-in-the-loop middleware:
   import { createAgent, humanInTheLoopMiddleware } from "langchain";
 
   const agent = createAgent({
-    model: "claude-sonnet-4-5-20250929",
+    model: "claude-sonnet-5-6",
     tools: [readEmail, sendEmail],
     middleware: [
       humanInTheLoopMiddleware({
@@ -253,14 +249,14 @@ v1 includes a built-in human-in-the-loop middleware:
   ```
 
   ```typescript v0 (old) theme={null}
-  import { createReactAgent } from "@langchain/langgraph/prebuilts";
+  import { createReactAgent } from "@langchain/langgraph/prebuilt";
 
   function customHumanInTheLoopHook(state) {
     // Custom approval logic
   }
 
   const agent = createReactAgent({
-    model: "claude-sonnet-4-5-20250929",
+    llm: model,
     tools: [readEmail, sendEmail],
     postModelHook: customHumanInTheLoopHook,
   });
@@ -303,7 +299,7 @@ Custom state is now defined in middleware using the `stateSchema` property. Use 
   );
 
   const agent = createAgent({
-    model: "claude-sonnet-4-5-20250929",
+    model: "claude-sonnet-5-6",
     tools: [greet],
     middleware: [userState],
   });
@@ -316,7 +312,7 @@ Custom state is now defined in middleware using the `stateSchema` property. Use 
 
   ```typescript v0 (old) theme={null}
   import { getCurrentTaskInput } from "@langchain/langgraph";
-  import { createReactAgent } from "@langchain/langgraph/prebuilts";
+  import { createReactAgent } from "@langchain/langgraph/prebuilt";
   import * as z from "zod";
 
   const UserState = z.object({
@@ -333,7 +329,7 @@ Custom state is now defined in middleware using the `stateSchema` property. Use 
 
   // Custom state was provided via agent-level state schema or accessed ad hoc in hooks
   const agent = createReactAgent({
-    model: "claude-sonnet-4-5-20250929",
+    llm: model,
     tools: [greet],
     stateSchema: UserState,
   });
@@ -342,7 +338,7 @@ Custom state is now defined in middleware using the `stateSchema` property. Use 
 
 ### Model
 
-Dynamic model selection now happens via middleware. Use `wrapModelCall` to swap models (and tools) based on state or runtime context. In `createReactAgent`, this was done via a function passed to the `model` parameter.
+Dynamic model selection now happens via middleware. Use `wrapModelCall` to swap models (and tools) based on state or runtime context. In `createReactAgent`, this was done via a function passed to the `llm` parameter.
 
 This functionality has been ported to the middleware interface in v1.
 
@@ -369,14 +365,14 @@ This functionality has been ported to the middleware interface in v1.
   ```
 
   ```typescript v0 (old) theme={null}
-  import { createReactAgent } from "@langchain/langgraph/prebuilts";
+  import { createReactAgent } from "@langchain/langgraph/prebuilt";
 
   function selectModel(state) {
-    return state.messages.length > 10 ? "openai:gpt-5" : "openai:gpt-5-nano";
+    return state.messages.length > 10 ? largeModel : smallModel;
   }
 
   const agent = createReactAgent({
-    model: selectModel,
+    llm: selectModel,
     tools,
   });
   ```
@@ -434,17 +430,17 @@ You can now configure the handling of tool errors with middleware implementing t
   });
 
   const agent = createAgent({
-    model: "claude-sonnet-4-5-20250929",
+    model: "claude-sonnet-5-6",
     tools: [checkWeather, searchWeb],
     middleware: [handleToolErrors],
   });
   ```
 
   ```typescript v0 (old) theme={null}
-  import { createReactAgent, ToolNode } from "@langchain/langgraph/prebuilts";
+  import { createReactAgent, ToolNode } from "@langchain/langgraph/prebuilt";
 
   const agent = createReactAgent({
-    model: "claude-sonnet-4-5-20250929",
+    llm: model,
     tools: new ToolNode(
       [checkWeather, searchWeb],
       { handleToolErrors: true } // [!code highlight]
@@ -485,7 +481,7 @@ In v1, there are two strategies:
   ```
 
   ```typescript v0 (old) theme={null}
-  import { createReactAgent } from "@langchain/langgraph/prebuilts";
+  import { createReactAgent } from "@langchain/langgraph/prebuilt";
   import * as z from "zod";
 
   const OutputSchema = z.object({
@@ -494,7 +490,7 @@ In v1, there are two strategies:
   });
 
   const agent = createReactAgent({
-    model: "gpt-4o-mini",
+    llm: model,
     tools,
     // Structured output was driven primarily via tool-calling with fewer options
     responseFormat: OutputSchema,
@@ -532,18 +528,15 @@ When invoking an agent, pass static, read-only configuration via the `context` c
   ```
 
   ```typescript v0 (old) theme={null}
-  import { createReactAgent, HumanMessage } from "@langchain/langgraph/prebuilts";
+  import { HumanMessage } from "@langchain/core/messages";
+  import { createReactAgent } from "@langchain/langgraph/prebuilt";
 
-  const agent = createReactAgent({ model, tools });
+  const agent = createReactAgent({ llm: model, tools });
 
   // Pass context via config.configurable
   const result = await agent.invoke(
     { messages: [new HumanMessage("Hello")] },
-    {
-      config: { // [!code highlight]
-        configurable: { userId: "123", sessionId: "abc" }, // [!code highlight]
-      }, // [!code highlight]
-    }
+    { configurable: { userId: "123", sessionId: "abc" } } // [!code highlight]
   );
   ```
 </CodeGroup>

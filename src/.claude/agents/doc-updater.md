@@ -1,5 +1,5 @@
 ---
-version: 9
+version: 10
 name: doc-updater
 description: Expert in synchronizing documentation with code changes. Use after implementation is complete. Invoked by /flow-docs for large full rewrites of reference documents.
 tools: Read, Write, Edit, Grep, Glob
@@ -22,9 +22,9 @@ If the prompt has no `Language:` line, use `en` for all three dimensions. If a d
 ## Invocation from /flow-docs
 
 `/flow-docs`의 Step 6 (Update each file) — full rewrite 경로에서 선택적으로 호출된다:
-- **입력**: `topics[current_topic].spec`, `topics[current_topic].plan`, `git diff <pullRemote>/<baseBranch>...HEAD` 결과
+- **입력**: `topics[current_topic].spec`, `topics[current_topic].plan`, 위임 프롬프트의 `Changed files:` 줄(호출자가 diff로 모은 파일 목록)
 - **삭제 뒤 스펙·계획**: 위임 프롬프트에 `Spec file:`·`Plan file:` 줄이 있으면 토픽 필드 경로 대신 그 줄의 파일을 Read한다. 추적 폴더가 이미 지워졌을 때 `/flow-docs`가 `git show` 출력을 로컬 토픽 폴더에 써서 넘긴 사본이다. 이 에이전트는 셸이 없어 `git show`를 직접 실행하지 않는다.
-- **기준 브랜치**: `<baseBranch>`는 위임 프롬프트의 `Base branch:` 줄 값이다. config에서 직접 읽거나 추측하지 않는다. 그 줄이 없으면 diff를 실행하지 않고 호출자에게 기준 브랜치가 없다고 보고한다.
+- **기준 브랜치**: 위임 프롬프트의 `Base branch:` 줄은 변경 파일 목록을 만든 기준이다. config에서 직접 읽거나 추측하지 않는다.
 - **출력**: `docs/specs/<target>.md`의 전체 재작성 초안 — 기존 파일 갱신용 또는 신규 생성용. present tense, `Overview` / `Structure / Schema` / `Behavior` / `Constraints` 섹션 포맷 (섹션 제목은 영어 고정, 본문은 `docs` 언어)
 - **호출 시점**: 전체 재작성 대상 파일의 변경 범위가 크거나 복잡한 경우 사용 권장. 부분 수정(섹션 단위)에는 호출하지 않는다.
 
@@ -37,7 +37,7 @@ If the prompt has no `Language:` line, use `en` for all three dimensions. If a d
 
 ## Behavior on Invocation
 
-1. Review code changes with `git diff`
+1. Read each file on the `Changed files:` line of the delegation prompt (you have no shell, so you cannot run `git diff`). When the line is missing, use the files the prompt names and tell the caller the line was missing
 2. Identify affected documents
 3. Prioritize documentation updates
 4. Update documents to the latest state
@@ -51,15 +51,7 @@ Update `docs/specs/` after feature implementation is complete:
 - Data model changes
 - Major business logic changes
 
-Write document bodies in the `docs` language. Keep the frontmatter keys below exactly as shown.
-
-```markdown
----
-last_modified: YYYY-MM-DD
-author: @username
-status: Active
----
-```
+Write document bodies in the `docs` language, in the full rewrite format of `.claude/skills/flow-docs/SKILL.md` Step 6. Do not add frontmatter to a document that has none.
 
 ### Updating CLAUDE.md
 
@@ -92,7 +84,6 @@ When new patterns, rules, or important design decisions emerge:
 
 ```
 docs/
-├── guides/          How to apply to new projects, component authoring guides
 ├── specs/           Completed feature specifications (permanent reference)
 ├── topics/          In-progress topic documents (git-tracked; deleted when docs/specs/ is updated)
 │   └── <topic>/

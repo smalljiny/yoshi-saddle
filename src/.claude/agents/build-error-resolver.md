@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 name: build-error-resolver
 description: Expert in resolving build errors, type errors, and lint errors. Automatically activated immediately on build failure.
 tools: Read, Write, Edit, Bash, Grep, Glob
@@ -71,12 +71,14 @@ if (isUserData(data)) {
 # Reinstall dependencies
 pnpm install
 
-# Resolve lockfile conflicts
-rm pnpm-lock.yaml && pnpm install
+# Resolve merge conflicts in pnpm-lock.yaml (pnpm merges the conflict markers)
+pnpm install
 
 # Update specific package
 pnpm update <package-name>
 ```
+
+Do not delete `pnpm-lock.yaml`: regenerating it can change the versions of unrelated packages. When `pnpm install` cannot resolve the conflict, stop and report it to the caller.
 
 ### Lint Errors
 

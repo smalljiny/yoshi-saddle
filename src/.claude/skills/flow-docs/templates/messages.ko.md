@@ -4,10 +4,40 @@
 참조 문서를 생성할 토픽이 없습니다.
 ```
 
-## REENTRY_CONFIRM
+## REENTRY_Q
 
 ```text
-docs:generated 상태입니다. 다시 실행하시겠습니까? (y/n)
+docs:generated 상태입니다. 다시 실행하시겠습니까?
+```
+
+## REENTRY_HEADER
+
+```text
+재실행
+```
+
+## REENTRY_RERUN_LABEL
+
+```text
+다시 실행
+```
+
+## REENTRY_RERUN_DESC
+
+```text
+참조 문서를 갱신하고 새 커밋을 만듭니다.
+```
+
+## REENTRY_STOP_LABEL
+
+```text
+중단
+```
+
+## REENTRY_STOP_DESC
+
+```text
+아무것도 바꾸지 않습니다.
 ```
 
 ## REVIEW_RECORD_REQUIRED
@@ -36,31 +66,112 @@ docs:generated 상태입니다. 다시 실행하시겠습니까? (y/n)
 보고서 파일이 없습니다
 ```
 
-## VERIFY_NOT_PASSED
+## VERIFY_SKIP_Q
 
 ```text
-⚠ /flow-verify가 통과되지 않았습니다. 계속하시겠습니까? (y/n)
+⚠ /flow-verify가 통과되지 않았습니다. 계속하시겠습니까?
 ```
 
-## BASE_BRANCH_PROMPT
+## VERIFY_SKIP_HEADER
 
 ```text
-git diff 결과가 비어 있습니다.
-베이스 브랜치를 입력하세요 (기본값: {base_branch}):
+검증 미통과
 ```
 
-## NO_CHANGED_FILES
+## VERIFY_SKIP_STOP_LABEL
 
 ```text
-⚠ 변경된 파일이 없습니다.
-계속하시겠습니까? (y/n)
+중단
 ```
 
-## NO_CHANGED_FILES_FILTERED
+## VERIFY_SKIP_STOP_DESC
 
 ```text
-⚠ 변경된 파일이 없습니다 (sourceFilter 적용됨).
-계속하시겠습니까? (y/n)
+/flow-verify를 먼저 실행한 뒤 /flow-docs를 다시 실행합니다.
+```
+
+## VERIFY_SKIP_CONTINUE_LABEL
+
+```text
+계속
+```
+
+## VERIFY_SKIP_CONTINUE_DESC
+
+```text
+검증 통과 없이 문서를 작성합니다.
+```
+
+## BASE_BRANCH_Q
+
+```text
+{base_branch} 기준 git diff 결과가 비어 있습니다. 어느 베이스 브랜치와 비교할까요? 다른 브랜치를 쓰려면 기타 답변에 이름을 입력하세요.
+```
+
+## BASE_BRANCH_HEADER
+
+```text
+베이스 브랜치
+```
+
+## BASE_BRANCH_KEEP_LABEL
+
+```text
+{base_branch} 유지
+```
+
+## BASE_BRANCH_KEEP_DESC
+
+```text
+변경된 파일 없이 이어 갑니다.
+```
+
+## BASE_BRANCH_STOP_LABEL
+
+```text
+중단
+```
+
+## BASE_BRANCH_STOP_DESC
+
+```text
+아무것도 바꾸지 않습니다.
+```
+
+## NO_CHANGES_Q
+
+```text
+⚠ 변경된 파일이 없습니다 (sourceFilter: {source_filter}). 계속하시겠습니까?
+```
+
+## NO_CHANGES_HEADER
+
+```text
+변경 없음
+```
+
+## NO_CHANGES_STOP_LABEL
+
+```text
+중단
+```
+
+## NO_CHANGES_STOP_DESC
+
+```text
+아무것도 바꾸지 않습니다.
+```
+
+## NO_CHANGES_CONTINUE_LABEL
+
+```text
+계속
+```
+
+## NO_CHANGES_CONTINUE_DESC
+
+```text
+변경 목록이 빈 상태로 스펙 대조를 진행합니다.
 ```
 
 ## DISCREPANCY_TITLE
@@ -82,10 +193,40 @@ git diff 결과가 비어 있습니다.
 /flow-docs를 중단합니다. /flow-plan 또는 /flow-review부터 재검토하세요.
 ```
 
-## SPEC_APPLY_CONFIRM
+## SPEC_APPLY_Q
 
 ```text
-spec.md에 반영하시겠습니까? (y/n)
+표시한 불일치 항목을 spec.md에 반영하시겠습니까?
+```
+
+## SPEC_APPLY_HEADER
+
+```text
+스펙 반영
+```
+
+## SPEC_APPLY_APPLY_LABEL
+
+```text
+반영
+```
+
+## SPEC_APPLY_APPLY_DESC
+
+```text
+표시한 항목을 모두 고칩니다.
+```
+
+## SPEC_APPLY_SKIP_LABEL
+
+```text
+건너뛰기
+```
+
+## SPEC_APPLY_SKIP_DESC
+
+```text
+스펙을 그대로 두고 진행합니다.
 ```
 
 ## NO_DISCREPANCY
@@ -112,28 +253,112 @@ spec.md에 반영하시겠습니까? (y/n)
   {number}. (신규 생성 필요) {name} — {reason}
 ```
 
-## CANDIDATES_APPROVE
+## CANDIDATES_Q
 
 ```text
-승인하시겠습니까?
-  y          : 위 목록대로 진행
-  - <번호>   : 해당 후보 제거 (예: `- 2`)
-  + <경로>   : 후보 추가 (예: `+ docs/specs/qux.md`)
-  edit       : 목록 전체 재입력
+위 업데이트 후보대로 진행하시겠습니까? 목록을 바꾸려면 기타 답변에 `- 2`(제거), `+ docs/specs/qux.md`(추가) 또는 새 목록 전체를 입력하세요.
 ```
 
-## NEW_FILE_NAME_PROPOSE
+## CANDIDATES_HEADER
 
 ```text
-신규 파일명을 제안합니다: {suggested_name}.md
-이 이름으로 저장하시겠습니까? (y/다른 이름 입력)
+업데이트 후보
 ```
 
-## FILE_EXISTS_OVERWRITE
+## CANDIDATES_PROCEED_LABEL
 
 ```text
-docs/specs/{name}.md가 이미 존재합니다.
-덮어쓰시겠습니까? (y/다른 이름 입력)
+진행
+```
+
+## CANDIDATES_PROCEED_DESC
+
+```text
+목록의 문서를 갱신합니다.
+```
+
+## CANDIDATES_STOP_LABEL
+
+```text
+중단
+```
+
+## CANDIDATES_STOP_DESC
+
+```text
+문서를 쓰지 않습니다.
+```
+
+## NEW_FILE_Q
+
+```text
+신규 문서를 {suggested_name}.md로 저장하시겠습니까? 다른 이름을 쓰려면 기타 답변에 입력하세요.
+```
+
+## NEW_FILE_HEADER
+
+```text
+파일명
+```
+
+## NEW_FILE_SAVE_LABEL
+
+```text
+이 이름으로 저장
+```
+
+## NEW_FILE_SAVE_DESC
+
+```text
+docs/specs/{suggested_name}.md를 만듭니다.
+```
+
+## NEW_FILE_STOP_LABEL
+
+```text
+중단
+```
+
+## NEW_FILE_STOP_DESC
+
+```text
+문서를 쓰지 않습니다.
+```
+
+## FILE_EXISTS_Q
+
+```text
+docs/specs/{name}.md가 이미 존재합니다. 덮어쓰시겠습니까? 다른 이름을 쓰려면 기타 답변에 입력하세요.
+```
+
+## FILE_EXISTS_HEADER
+
+```text
+파일 중복
+```
+
+## FILE_EXISTS_STOP_LABEL
+
+```text
+중단
+```
+
+## FILE_EXISTS_STOP_DESC
+
+```text
+기존 문서를 두고 아무것도 쓰지 않습니다.
+```
+
+## FILE_EXISTS_OVERWRITE_LABEL
+
+```text
+덮어쓰기
+```
+
+## FILE_EXISTS_OVERWRITE_DESC
+
+```text
+기존 문서를 새 내용으로 바꿉니다.
 ```
 
 ## REP_DOC_Q

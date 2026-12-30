@@ -150,11 +150,12 @@ const results = await store.search(["memories", "user-123"], {
 ## Production Store
 
 ```typescript
-import { PostgresStore } from "@langchain/langgraph-checkpoint-postgres";
+import { PostgresStore } from "@langchain/langgraph-checkpoint-postgres/store";
 
-const store = await PostgresStore.fromConnString(
+const store = PostgresStore.fromConnString(
   "postgresql://user:pass@localhost:5432/db"
 );
+await store.setup(); // Creates the tables. Needed the first time
 ```
 
 ## Deep Agent Backend (Alternative)

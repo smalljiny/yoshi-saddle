@@ -10,10 +10,14 @@ Claude Code와 Codex가 공유하는 인프라 디렉토리다.
 ```
 .harness/
 ├── contracts/          Producer↔Consumer 인터페이스 명세
+├── i18n/               에이전트·커맨드·공통 메시지 카탈로그 (en, ko)
+├── review/             리뷰 엔진 설정 (antigravity-settings.json)
 ├── rules/              공유 코딩 규칙 (Claude + Codex)
-├── scripts/            CLI 스크립트 (dev-context.js, lang.js)
+├── runtime/            하네스 전용 Python 환경 (run.sh, setup.sh)
+├── scripts/            CLI 스크립트 (dev-context.js, lang.js 등)
 ├── templates/          직접 인스턴스화되는 채우기 문서
-└── commit-scopes.md    프로젝트별 commit scope 목록
+├── commit-scopes.md    프로젝트별 commit scope 목록
+└── harness-guide.md    하네스 구조·워크플로우 가이드
 ```
 
 ---
@@ -26,12 +30,15 @@ Claude Code와 Codex가 공유하는 인프라 디렉토리다.
 
 | 파일 | Producer | Consumer |
 |------|----------|----------|
-| `spec.md` | Claude brainstorming + `/flow-spec` | Codex `spec-review` |
-| `spec-review.md` | Codex `spec-review` | Claude `/flow-spec`, `/flow-plan` |
-| `spec-decisions.md` | Claude `/flow-spec` | Codex `spec-review`, Claude `/flow-spec` |
-| `implementation-plan.md` | Claude `planner` + `/flow-plan` | Codex `plan-review`, Claude `/flow-impl` |
-| `plan-review.md` | Codex `plan-review` | Claude `/flow-impl` |
-| `review-report.md` | Claude `/flow-review` | Claude `/flow-done` |
+| `spec.md` | Claude brainstorming + `/flow-spec` | `/flow-spec` 분할 검사, 리뷰 엔진 `spec-review` |
+| `spec-review.md` | 리뷰 엔진 `spec-review` | Claude `/flow-spec`, `/flow-plan` |
+| `spec-decisions.md` | Claude `/flow-spec` | 리뷰 엔진 `spec-review`, Claude `/flow-spec` |
+| `implementation-plan.md` | Claude `planner` + `/flow-plan` | 리뷰 엔진 `plan-review`, Claude `/flow-impl` |
+| `plan-review.md` | 리뷰 엔진 `plan-review` | Claude `/flow-impl` |
+| `completion-report.md` | Story 구현 주체 (`tdd-specialist`, `refactor-cleaner`, `prompt-engineer`, 메인 세션) | `story-check.js verify`, Claude `/flow-impl` |
+| `review-report.md` | Claude `/flow-review` | `/flow-review` 해결 여부 확인, 사용자 |
+
+리뷰 엔진은 Codex, Antigravity, Claude `doc-reviewer` 중 `config.review.engine`이 정한 것이다.
 
 **⚠ 수정 규칙**:
 - Contract를 수정하면 Producer와 Consumer **양쪽**을 함께 업데이트해야 한다.

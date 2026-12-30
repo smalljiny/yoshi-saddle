@@ -121,7 +121,7 @@ const AgentState = Annotation.Root({
 });
 
 // Model
-const model = new ChatAnthropic({ model: "claude-sonnet-4-20250514" });
+const model = new ChatAnthropic({ model: "claude-sonnet-5-6" });
 
 // Nodes
 async function agentNode(state: typeof AgentState.State) {

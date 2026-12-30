@@ -16,7 +16,7 @@ Deep Agents: Filesystem-based autonomous agents.
 import { createDeepAgent, StateBackend } from "deepagents";
 
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   backend: (config) => new StateBackend(config),
 });
 ```
@@ -29,7 +29,9 @@ Deep Agent provides file-related tools by default:
 - `write_file` - Write files
 - `edit_file` - Edit files
 - `ls` - List directories
-- `bash` - Execute shell commands
+- `delete` - Delete files
+- `glob`, `grep` - Find files and search their contents
+- `execute` - Execute shell commands (only with a backend that supports execution)
 
 ## Basic Usage
 
@@ -37,7 +39,7 @@ Deep Agent provides file-related tools by default:
 import { createDeepAgent } from "deepagents";
 
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   systemPrompt: "You are a coding assistant.",
 });
 
@@ -52,7 +54,7 @@ const result = await agent.invoke({
 import { MemorySaver } from "@langchain/langgraph";
 
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   checkpointer: new MemorySaver(),
 });
 
