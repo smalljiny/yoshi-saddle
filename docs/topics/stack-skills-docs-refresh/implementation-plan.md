@@ -188,20 +188,21 @@
 - **Done**: 62eec0bcab67c14c1a4432710b5ae306982d214e
 - **Commit**: `fix(skill): stack-fastify를 현재 Fastify와 TypeBox에 맞춘다`
 
-### [ ] Story 9: stack-backend 고치기
+### [x] Story 9: stack-backend 고치기
 - **Type**: config
 - **Goal**: Zod 4 오류 처리와 Fastify 스키마 연결을 바로잡는다.
 - **Tasks**:
-  - [ ] T9.1 — Fix the Zod error handler and the Fastify schema integration
+  - [x] T9.1 — Fix the Zod error handler and the Fastify schema integration
     - `error.errors`를 `error.issues`로 바꾼다. Zod 스키마를 `body`에 바로 넣지 않고 Fastify가 받는 형태로 연결한다
-  - [ ] T9.2 — Test the examples, add the Sources table, and self-sync
+  - [x] T9.2 — Test the examples, add the Sources table, and self-sync
 - **Completion Criteria**:
-  - [ ] `grep -n 'error\.errors' src/.claude/skills/stack-backend/SKILL.md`가 출력 없이 1로 끝난다
-  - [ ] 스키마 연결 예제로 만든 서버가 시작되고 잘못된 본문에 400을 돌려주는 시험을 통과한다
-  - [ ] `git diff HEAD -- src/.claude/skills/stack-backend/SKILL.md`에 삭제된 `##`·`###` 제목이 없다
-  - [ ] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-backend`가 없다
-  - [ ] `grep -n '^version: 3' src/.claude/skills/stack-backend/SKILL.md`가 1줄을 출력한다
-  - [ ] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+  - [x] `grep -n 'error\.errors' src/.claude/skills/stack-backend/SKILL.md`가 출력 없이 1로 끝난다
+  - [x] 스키마 연결 예제로 만든 서버가 시작되고 잘못된 본문에 400을 돌려주는 시험을 통과한다
+  - [x] `git diff HEAD -- src/.claude/skills/stack-backend/SKILL.md`에 삭제된 `##`·`###` 제목이 없다
+  - [x] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-backend`가 없다
+  - [x] `grep -n '^version: 3' src/.claude/skills/stack-backend/SKILL.md`가 1줄을 출력한다
+  - [x] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+- **Done**: 65f3d5c1dcc266678ef8b55b6fcfe35b20955345
 - **Commit**: `fix(skill): stack-backend의 Zod 4 오류 처리와 스키마 연결을 고친다`
 
 ### [ ] Story 10: stack-nextjs 다시 쓰기와 stack-frontend 고치기
