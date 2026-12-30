@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 name: stack-docker
 description: Docker and Docker Compose patterns for local development, container security, networking, volume strategies, and multi-service orchestration.
 origin: ECC
@@ -46,51 +46,53 @@ services:
     command: npm run dev
 
   db:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: app_dev
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql  # PostgreSQL 18+; use /var/lib/postgresql/data for 17 and older
       - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]  # -h: not ready until the init scripts have finished
       interval: 5s
       timeout: 3s
       retries: 5
 
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redisdata:/data
 
   mailpit:                            # Local email testing
-    image: axllent/mailpit
+    image: axllent/mailpit:v1.35
     ports:
-      - "8025:8025"                   # Web UI
-      - "1025:1025"                   # SMTP
+      - "127.0.0.1:8025:8025"         # Web UI
+      - "127.0.0.1:1025:1025"         # SMTP
 
 volumes:
   pgdata:
   redisdata:
 ```
 
+A new PostgreSQL major version cannot read an existing data volume. Dump and restore the data, or run `pg_upgrade`.
+
 ### Development vs Production Dockerfile
 
 ```dockerfile
 # Stage: dependencies
-FROM node:22-alpine AS deps
+FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
 # Stage: dev (hot reload, debug tools)
-FROM node:22-alpine AS dev
+FROM node:24-alpine AS dev
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -98,14 +100,14 @@ EXPOSE 3000
 CMD ["npm", "run", "dev"]
 
 # Stage: build
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN npm run build && npm prune --production
+RUN npm run build && npm prune --omit=dev
 
 # Stage: production (minimal image)
-FROM node:22-alpine AS production
+FROM node:24-alpine AS production
 WORKDIR /app
 RUN addgroup -g 1001 -S appgroup && adduser -S appuser -u 1001
 USER appuser
@@ -128,19 +130,30 @@ services:
       - DEBUG=app:*
       - LOG_LEVEL=debug
     ports:
-      - "9229:9229"                   # Node.js debugger
+      - "127.0.0.1:9229:9229"         # Node.js debugger
+```
 
+```yaml
 # docker-compose.prod.yml (explicit for production)
 services:
   app:
     build:
       target: production
+    volumes: !reset []                # Drop the dev bind mount
+    command: !reset null              # Use the CMD of the production image
+    environment:
+      - NODE_ENV=production
     restart: always
     deploy:
       resources:
         limits:
           cpus: "1.0"
           memory: 512M
+  db:
+    ports: !reset []                  # Reachable only inside the Compose network
+  redis:
+    ports: !reset []
+  mailpit: !reset null                # Development only
 ```
 
 ```bash
@@ -150,6 +163,8 @@ docker compose up
 # Production
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
+
+Compose merges the files: a setting that the production file does not override or `!reset` stays as in `docker-compose.yml`, including development passwords. Replace those before you deploy. Check the result with `docker compose -f docker-compose.yml -f docker-compose.prod.yml config`.
 
 ## Networking
 
@@ -190,7 +205,7 @@ networks:
 services:
   db:
     ports:
-      - "127.0.0.1:5432:5432"   # Only accessible from host, not network
+      - "127.0.0.1:5432:5432"   # Published only on the host's loopback, not to other machines
     # Omit ports entirely in production -- accessible only within Docker network
 ```
 
@@ -220,7 +235,7 @@ services:
 
   db:
     volumes:
-      - pgdata:/var/lib/postgresql/data          # Persistent data
+      - pgdata:/var/lib/postgresql               # Persistent data (18+; 17 and older: /var/lib/postgresql/data)
       - ./scripts/init.sql:/docker-entrypoint-initdb.d/init.sql  # Init scripts
 ```
 
@@ -230,7 +245,7 @@ services:
 
 ```dockerfile
 # 1. Use specific tags (never :latest)
-FROM node:22.12-alpine3.20
+FROM node:24.24.0-alpine3.25
 
 # 2. Run as non-root
 RUN addgroup -g 1001 -S app && adduser -S app -u 1001
@@ -255,7 +270,7 @@ services:
     cap_drop:
       - ALL
     cap_add:
-      - NET_BIND_SERVICE          # Only if binding to ports < 1024
+      - NET_BIND_SERVICE          # Rarely needed: Docker lets non-root processes bind ports < 1024 by default
 ```
 
 ### Secret Management
@@ -268,17 +283,24 @@ services:
       - .env                     # Never commit .env to git
     environment:
       - API_KEY                  # Inherits from host environment
+```
 
-# GOOD: Docker secrets (Swarm mode)
+```yaml
+# GOOD: Secrets, mounted as files in /run/secrets (work in Compose and in Swarm mode)
 secrets:
   db_password:
-    file: ./secrets/db_password.txt
+    file: ./secrets/db_password.txt  # Never commit secrets/ to git
 
 services:
   db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
     secrets:
       - db_password
+```
 
+```dockerfile
 # BAD: Hardcoded in image
 # ENV API_KEY=sk-proj-xxxxx      # NEVER DO THIS
 ```
@@ -290,6 +312,7 @@ node_modules
 .git
 .env
 .env.*
+secrets/
 dist
 coverage
 *.log
@@ -321,12 +344,13 @@ docker stats                          # Resource usage
 
 # Rebuild
 docker compose up --build             # Rebuild images
+docker compose up --build -V          # Also renew anonymous volumes (after dependency changes)
 docker compose build --no-cache app   # Force full rebuild
 
 # Clean up
 docker compose down                   # Stop and remove containers
 docker compose down -v                # Also remove volumes (DESTRUCTIVE)
-docker system prune                   # Remove unused images/containers
+docker system prune                   # Remove stopped containers, unused networks, dangling images, and build cache
 ```
 
 ### Debugging Network Issues
@@ -346,11 +370,11 @@ docker network inspect <project>_default
 ## Anti-Patterns
 
 ```
-# BAD: Using docker compose in production without orchestration
+# BAD: Using docker compose for production workloads that must scale or survive a host failure
 # Use Kubernetes, ECS, or Docker Swarm for production multi-container workloads
 
 # BAD: Storing data in containers without volumes
-# Containers are ephemeral -- all data lost on restart without volumes
+# Containers are ephemeral -- data is lost when a container is removed or recreated
 
 # BAD: Running as root
 # Always create and use a non-root user
@@ -364,3 +388,16 @@ docker network inspect <project>_default
 # BAD: Putting secrets in docker-compose.yml
 # Use .env files (gitignored) or Docker secrets
 ```
+
+## Sources
+
+| Kind | Name | Version | Checked | Source |
+|---|---|---|---|---|
+| doc | node image 24-alpine | - | 2026-12-30 | https://hub.docker.com/_/node |
+| doc | postgres image 18-alpine | - | 2026-12-30 | https://hub.docker.com/_/postgres |
+| doc | redis image 8-alpine | - | 2026-12-30 | https://hub.docker.com/_/redis |
+| doc | axllent/mailpit image v1.35 | - | 2026-12-30 | https://hub.docker.com/r/axllent/mailpit |
+| doc | Compose file merge and reset | - | 2026-12-30 | https://docs.docker.com/reference/compose-file/merge/ |
+| doc | Compose secrets | - | 2026-12-30 | https://docs.docker.com/compose/how-tos/use-secrets/ |
+
+Not verified: Docker builds of the Dockerfiles; starting the Compose services (the files were checked only with `docker compose config`).

@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 name: stack-deploy
 description: Deployment workflows, CI/CD pipeline patterns, Docker containerization, health checks, rollback strategies, and production readiness checklists for web applications.
 origin: ECC
@@ -86,21 +86,21 @@ v2: 100% of traffic
 
 ```dockerfile
 # Stage 1: Install dependencies
-FROM node:22-alpine AS deps
+FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --production=false
+RUN npm ci
 
 # Stage 2: Build
-FROM node:22-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
-RUN npm prune --production
+RUN npm prune --omit=dev
 
 # Stage 3: Production image
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 
 RUN addgroup -g 1001 -S appgroup && adduser -S appuser -u 1001
@@ -122,14 +122,14 @@ CMD ["node", "dist/server.js"]
 ### Multi-Stage Dockerfile (Go)
 
 ```dockerfile
-FROM golang:1.22-alpine AS builder
+FROM golang:1.27-alpine AS builder
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /server ./cmd/server
 
-FROM alpine:3.19 AS runner
+FROM alpine:3.25 AS runner
 RUN apk --no-cache add ca-certificates
 RUN adduser -D -u 1001 appuser
 USER appuser
@@ -171,7 +171,7 @@ CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers
 
 ```
 # GOOD practices
-- Use specific version tags (node:22-alpine, not node:latest)
+- Use specific version tags (node:24-alpine, not node:latest)
 - Multi-stage builds to minimize image size
 - Run as non-root user
 - Copy dependency files first (layer caching)
@@ -200,20 +200,23 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test -- --coverage
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: coverage
@@ -223,17 +226,21 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write # Needed to push to ghcr.io with GITHUB_TOKEN
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v5
+      - uses: docker/build-push-action@v7
         with:
           push: true
+          # Image names are lowercase only: write the name out if the owner or repository has capitals
           tags: ghcr.io/${{ github.repository }}:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -292,10 +299,13 @@ app.get("/health/detailed", async (req, res) => {
   });
 });
 
+type HealthCheck = { status: "ok"; latency_ms: number } | { status: "error"; message: string };
+
 async function checkDatabase(): Promise<HealthCheck> {
+  const startedAt = performance.now();
   try {
     await db.query("SELECT 1");
-    return { status: "ok", latency_ms: 2 };
+    return { status: "ok", latency_ms: Math.round(performance.now() - startedAt) };
   } catch (err) {
     return { status: "error", message: "Database unreachable" };
   }
@@ -343,8 +353,8 @@ LOG_LEVEL=info
 PORT=3000
 
 # Environment-specific behavior
-NODE_ENV=production          # or staging, development
-APP_ENV=production           # explicit app environment
+NODE_ENV=production          # production on staging too; use APP_ENV to tell them apart
+APP_ENV=production           # or staging, development
 ```
 
 ### Configuration Validation
@@ -353,10 +363,11 @@ APP_ENV=production           # explicit app environment
 import { z } from "zod";
 
 const envSchema = z.object({
-  NODE_ENV: z.enum(["development", "staging", "production"]),
+  NODE_ENV: z.enum(["development", "test", "production"]),
+  APP_ENV: z.enum(["development", "staging", "production"]).default("development"),
   PORT: z.coerce.number().default(3000),
-  DATABASE_URL: z.string().url(),
-  REDIS_URL: z.string().url(),
+  DATABASE_URL: z.url(),
+  REDIS_URL: z.url(),
   JWT_SECRET: z.string().min(32),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
 });
@@ -377,10 +388,14 @@ kubectl rollout undo deployment/app
 vercel rollback
 
 # Railway: redeploy previous commit
-railway up --commit <previous-sha>
+railway redeploy --commit <previous-sha>
 
-# Database: rollback migration (if reversible)
-npx prisma migrate resolve --rolled-back <migration-name>
+# Database (Prisma 8): plan a migration back to the earlier contract and review it.
+# If the rollback drops a column or table, add --delete Model.field (or --delete Model). That data is lost
+npx prisma migration plan --to '<migration-folder>^' --name rollback
+# Then change contract.prisma back, emit it, and apply. Before the emit, db migrate rolls back nothing
+npx prisma contract emit
+npx prisma db migrate --no-advance-ref
 ```
 
 ### Rollback Checklist
@@ -427,3 +442,24 @@ Before any production deployment:
 - [ ] Database migration tested against production-sized data
 - [ ] Runbook for common failure scenarios
 - [ ] On-call rotation and escalation path defined
+
+## Sources
+
+| Kind | Name | Version | Checked | Source |
+|---|---|---|---|---|
+| doc | node image 24-alpine | - | 2026-12-30 | https://hub.docker.com/_/node |
+| doc | golang image 1.27-alpine | - | 2026-12-30 | https://hub.docker.com/_/golang |
+| doc | alpine image 3.25 | - | 2026-12-30 | https://hub.docker.com/_/alpine |
+| doc | python image 3.12-slim | - | 2026-12-30 | https://hub.docker.com/_/python |
+| doc | actions/checkout v7 | - | 2026-12-30 | https://github.com/actions/checkout/releases |
+| doc | actions/setup-node v7 | - | 2026-12-30 | https://github.com/actions/setup-node/releases |
+| doc | actions/upload-artifact v7 | - | 2026-12-30 | https://github.com/actions/upload-artifact/releases |
+| doc | docker/setup-buildx-action v4 | - | 2026-12-30 | https://github.com/docker/setup-buildx-action/releases |
+| doc | docker/login-action v4 | - | 2026-12-30 | https://github.com/docker/login-action/releases |
+| doc | docker/build-push-action v7 | - | 2026-12-30 | https://github.com/docker/build-push-action/releases |
+| npm | zod | 4.6.7 | 2026-12-30 | https://zod.dev/api |
+| npm | prisma | 8.0.1 | 2026-12-30 | https://www.prisma.io/docs/cli |
+| npm | @railway/cli | 5.91.2 | 2026-12-30 | https://docs.railway.com/cli |
+| npm | vercel | 69.11.1 | 2026-12-30 | https://vercel.com/docs/cli/rollback |
+
+Not verified: Docker builds of the Dockerfiles; the GitHub Actions workflow run; the Kubernetes, Vercel, and Railway commands against a real deployment.

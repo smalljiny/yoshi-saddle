@@ -241,23 +241,24 @@
 - **Done**: a80b4b5c6bb695e971cde5ef8519447c9f687fb6
 - **Commit**: `fix(skill): stack-e2e-testing의 없는 옵션과 대기 방식을 바로잡는다`
 
-### [ ] Story 12: stack-db-migrations의 Prisma와 Kysely
+### [x] Story 12: stack-db-migrations의 Prisma와 Kysely
 - **Type**: config
 - **Goal**: Prisma 8을 기본으로 쓰고 Prisma 7 명령 대응표와 Kysely의 새 import 경로를 넣는다.
 - **Tasks**:
-  - [ ] T12.1 — Rewrite the Prisma section for Prisma 8 with a Prisma 7 command table
+  - [x] T12.1 — Rewrite the Prisma section for Prisma 8 with a Prisma 7 command table
     - `prisma db migrate`, `prisma migration plan`, `prisma migration new`. Prisma 7은 `@prisma/prisma7@7`로 실행한다
-  - [ ] T12.2 — Import Migrator and FileMigrationProvider from kysely/migration
-  - [ ] T12.3 — Test the examples, add the Sources table, and self-sync
+  - [x] T12.2 — Import Migrator and FileMigrationProvider from kysely/migration
+  - [x] T12.3 — Test the examples, add the Sources table, and self-sync
     - Prisma 명령은 CLI 도움말과 데이터베이스가 필요 없는 명령으로 확인한다
 - **Completion Criteria**:
-  - [ ] `grep -n 'npx prisma migrate' src/.claude/skills/stack-db-migrations/SKILL.md`가 출력 없이 1로 끝난다
-  - [ ] 문서의 Prisma 8 명령과 대응표의 Prisma 7 명령이 각 버전의 CLI에 있다는 시험이 통과한다
-  - [ ] `grep -n 'kysely/migration' src/.claude/skills/stack-db-migrations/SKILL.md`가 1줄 이상을 출력하고, Kysely 예제가 타입 검사를 통과한다
-  - [ ] `Not verified:`에 실제 데이터베이스에 적용하는 명령이 있다
-  - [ ] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-db-migrations`가 없다
-  - [ ] `grep -n '^version: 3' src/.claude/skills/stack-db-migrations/SKILL.md`가 1줄을 출력한다
-  - [ ] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+  - [x] `grep -n 'npx prisma migrate' src/.claude/skills/stack-db-migrations/SKILL.md`가 출력 없이 1로 끝난다
+  - [x] 문서의 Prisma 8 명령과 대응표의 Prisma 7 명령이 각 버전의 CLI에 있다는 시험이 통과한다
+  - [x] `grep -n 'kysely/migration' src/.claude/skills/stack-db-migrations/SKILL.md`가 1줄 이상을 출력하고, Kysely 예제가 타입 검사를 통과한다
+  - [x] `Not verified:`에 실제 데이터베이스에 적용하는 명령이 있다
+  - [x] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-db-migrations`가 없다
+  - [x] `grep -n '^version: 3' src/.claude/skills/stack-db-migrations/SKILL.md`가 1줄을 출력한다
+  - [x] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+- **Done**: 84d07ddab06a7401d75417c41d6828141b9d3179
 - **Commit**: `fix(skill): stack-db-migrations를 Prisma 8과 새 Kysely 경로에 맞춘다`
 
 ### [ ] Story 13: stack-deploy와 stack-docker 고치기
