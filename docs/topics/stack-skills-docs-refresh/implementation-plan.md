@@ -261,24 +261,25 @@
 - **Done**: 84d07ddab06a7401d75417c41d6828141b9d3179
 - **Commit**: `fix(skill): stack-db-migrations를 Prisma 8과 새 Kysely 경로에 맞춘다`
 
-### [ ] Story 13: stack-deploy와 stack-docker 고치기
+### [x] Story 13: stack-deploy와 stack-docker 고치기
 - **Type**: config
 - **Goal**: 지원이 끝났거나 오래된 이미지와 액션 버전, Postgres 볼륨 경로를 바로잡는다.
 - **Tasks**:
-  - [ ] T13.1 — Update Go, Alpine, and Actions versions in stack-deploy
+  - [x] T13.1 — Update Go, Alpine, and Actions versions in stack-deploy
     - `prisma migrate resolve` 예제는 Story 12에서 확인한 Prisma 8 명령과 맞춘다
-  - [ ] T13.2 — Update Alpine and the Postgres image and volume path in stack-docker
+  - [x] T13.2 — Update Alpine and the Postgres image and volume path in stack-docker
     - 18 이상은 `/var/lib/postgresql`, 17 이하는 `/var/lib/postgresql/data`라고 적는다
-  - [ ] T13.3 — Check image tags, action majors, and YAML, add Sources, and self-sync
+  - [x] T13.3 — Check image tags, action majors, and YAML, add Sources, and self-sync
     - 이미지와 액션 버전은 공식 목록과 대조하고 `doc` 행으로 적는다
 - **Completion Criteria**:
-  - [ ] `grep -rn -e 'golang:1.22' -e 'alpine:3.19' -e 'alpine3.20' -e 'actions/checkout@v4' -e 'pgdata:/var/lib/postgresql/data' src/.claude/skills/stack-deploy src/.claude/skills/stack-docker`가 출력 없이 1로 끝난다
-  - [ ] 두 스킬의 Compose와 워크플로 YAML이 구문 검사를 통과한다
-  - [ ] `git diff HEAD -- src/.claude/skills/stack-deploy src/.claude/skills/stack-docker`에 삭제된 `##`·`###` 제목이 없다
-  - [ ] 두 스킬의 `Not verified:`에 Docker 빌드가 있고, `stack-deploy`에는 GitHub Actions 실행도 있다
-  - [ ] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-deploy`와 `stack-docker`가 없다
-  - [ ] 두 `SKILL.md`가 `version: 3`이다
-  - [ ] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+  - [x] `grep -rn -e 'golang:1.22' -e 'alpine:3.19' -e 'alpine3.20' -e 'actions/checkout@v4' -e 'pgdata:/var/lib/postgresql/data' src/.claude/skills/stack-deploy src/.claude/skills/stack-docker`가 출력 없이 1로 끝난다
+  - [x] 두 스킬의 Compose와 워크플로 YAML이 구문 검사를 통과한다
+  - [x] `git diff HEAD -- src/.claude/skills/stack-deploy src/.claude/skills/stack-docker`에 삭제된 `##`·`###` 제목이 없다
+  - [x] 두 스킬의 `Not verified:`에 Docker 빌드가 있고, `stack-deploy`에는 GitHub Actions 실행도 있다
+  - [x] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-deploy`와 `stack-docker`가 없다
+  - [x] 두 `SKILL.md`가 `version: 3`이다
+  - [x] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+- **Done**: c4bde44a82dbc9c61e69e64783145ee46ecd4abe
 - **Commit**: `fix(skill): stack-deploy와 stack-docker의 이미지·액션 버전을 고친다`
 
 ### [ ] Story 14: stack-python과 stack-python-test 고치기
