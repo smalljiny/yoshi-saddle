@@ -37,32 +37,33 @@
 
 ## Story List
 
-### [ ] Story 1: 리뷰 문서의 낡은 설명과 중복 검사 정리
+### [x] Story 1: 리뷰 문서의 낡은 설명과 중복 검사 정리
 - **Type**: config
 - **Goal**: 계약과 `doc-reviewer`, `plan-review` 스킬에서 낡은 엔진 이름, 옛 경로, 한국어 지시, 중복된 Task 제목 검증을 없앤다.
 - **Tasks**:
-  - [ ] T1.1 — 계약 세 파일의 4행에서 리뷰어를 선택한 리뷰 엔진으로 적기
+  - [x] T1.1 — 계약 세 파일의 4행에서 리뷰어를 선택한 리뷰 엔진으로 적기
     - 파일: `src/.harness/contracts/spec.md`, `src/.harness/contracts/spec-decisions.md`, `src/.harness/contracts/implementation-plan.md`
     - 예: "the selected review engine running the `plan-review` skill". 4행의 나머지 내용은 그대로 둔다.
-  - [ ] T1.2 — doc-reviewer의 이전 보고서 행에서 스펙 폴더 검색 지우기
+  - [x] T1.2 — doc-reviewer의 이전 보고서 행에서 스펙 폴더 검색 지우기
     - 파일: `src/.claude/agents/doc-reviewer.md`의 "Skill step mapping" 표
     - 왼쪽 칸은 옛 경로 대신 "previous report"로 단계를 가리킨다.
     - 경로가 있으면 Read하고 실패하면 `INPUT_UNREADABLE`로 멈추는 동작은 그대로 둔다. 경로를 주지 않았거나 없다고 적었으면 이전 보고서 없이 진행한다.
-  - [ ] T1.3 — plan-review 스킬의 Task 제목 검증을 지우고 Commit 절 제목을 영어로 바꾸기
+  - [x] T1.3 — plan-review 스킬의 Task 제목 검증을 지우고 Commit 절 제목을 영어로 바꾸기
     - 파일: `src/.agents/skills/plan-review/SKILL.md`
     - Task 제목 검증 블록 전체를 지운다. 같은 검사가 `references/checklist-template.md`의 체크 4에 있다.
     - Commit 검증은 체크리스트에 없으므로 남기고 제목만 영어로 바꾼다.
-  - [ ] T1.4 — doc-reviewer와 plan-review 스킬의 version을 1씩 올리기
+  - [x] T1.4 — doc-reviewer와 plan-review 스킬의 version을 1씩 올리기
 - **Completion Criteria**:
-  - [ ] `grep -n 'Codex' src/.harness/contracts/spec.md src/.harness/contracts/spec-decisions.md src/.harness/contracts/implementation-plan.md`가 출력 없이 종료 코드 1로 끝나고, 세 파일의 4행이 선택한 리뷰 엔진을 가리킨다
-  - [ ] `grep -nF 'spec-review-*.md' src/.claude/agents/doc-reviewer.md`가 출력 없이 종료 코드 1로 끝난다
-  - [ ] `doc-reviewer.md`의 이전 보고서 행이 세 경우를 모두 정한다: 경로가 있으면 Read(실패하면 `INPUT_UNREADABLE`), 없다고 적혀 있으면 없이 진행, 언급이 없어도 없이 진행
-  - [ ] `rg -n '\p{Hangul}' src/.agents/skills/plan-review/SKILL.md`의 출력이 두 줄이고, 각각 호출자 기록 문장과 `codex` 명령 예시다
-  - [ ] `grep -n 'first-line subject' src/.agents/skills/plan-review/SKILL.md`는 출력 없이 종료 코드 1로 끝나고, `grep -n 'first-line subject' src/.agents/skills/plan-review/references/checklist-template.md`는 한 줄을 출력한다
-  - [ ] `SKILL.md`에 Commit 검증의 네 규칙(type, scope, subject 72자, 한 Story의 산출물만)과 필드가 없을 때 건너뛰는 규칙이 남아 있다
-  - [ ] `version`이 `src/.agents/skills/plan-review/SKILL.md`는 14보다, `src/.claude/agents/doc-reviewer.md`는 2보다 크다
-  - [ ] `bash scripts/run-tests.sh harness`가 종료 코드 0으로 끝난다 (아래 `hooks`와 동시에 실행할 수 있다)
-  - [ ] `bash scripts/run-tests.sh hooks`가 종료 코드 0으로 끝난다 (`i18n-check.js` 포함)
+  - [x] `grep -n 'Codex' src/.harness/contracts/spec.md src/.harness/contracts/spec-decisions.md src/.harness/contracts/implementation-plan.md`가 출력 없이 종료 코드 1로 끝나고, 세 파일의 4행이 선택한 리뷰 엔진을 가리킨다
+  - [x] `grep -nF 'spec-review-*.md' src/.claude/agents/doc-reviewer.md`가 출력 없이 종료 코드 1로 끝난다
+  - [x] `doc-reviewer.md`의 이전 보고서 행이 세 경우를 모두 정한다: 경로가 있으면 Read(실패하면 `INPUT_UNREADABLE`), 없다고 적혀 있으면 없이 진행, 언급이 없어도 없이 진행
+  - [x] `rg -n '\p{Hangul}' src/.agents/skills/plan-review/SKILL.md`의 출력이 두 줄이고, 각각 호출자 기록 문장과 `codex` 명령 예시다
+  - [x] `grep -n 'first-line subject' src/.agents/skills/plan-review/SKILL.md`는 출력 없이 종료 코드 1로 끝나고, `grep -n 'first-line subject' src/.agents/skills/plan-review/references/checklist-template.md`는 한 줄을 출력한다
+  - [x] `SKILL.md`에 Commit 검증의 네 규칙(type, scope, subject 72자, 한 Story의 산출물만)과 필드가 없을 때 건너뛰는 규칙이 남아 있다
+  - [x] `version`이 `src/.agents/skills/plan-review/SKILL.md`는 14보다, `src/.claude/agents/doc-reviewer.md`는 2보다 크다
+  - [x] `bash scripts/run-tests.sh harness`가 종료 코드 0으로 끝난다 (아래 `hooks`와 동시에 실행할 수 있다)
+  - [x] `bash scripts/run-tests.sh hooks`가 종료 코드 0으로 끝난다 (`i18n-check.js` 포함)
+- **Done**: 80ddf48181cce674709588ce818bf05a8fa133f7
 - **Commit**: `fix(skill): 리뷰 문서의 낡은 설명과 중복 검사를 정리한다`
   ```
   계약의 리뷰어를 선택한 리뷰 엔진으로 적고, 이전 보고서를 스펙 폴더에서

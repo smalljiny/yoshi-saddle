@@ -15,7 +15,9 @@ Final decision rules:
   Evidence: (verify every goal stated in the spec's Goals section is addressed by at least one Story.
   Check: for each spec goal, identify the Story(s) that implement it.
   Any spec goal with no corresponding Story → FAIL.
-  Partial coverage with clear gaps → FAIL.)
+  Partial coverage with clear gaps → FAIL.
+  Contradiction: any Story that contradicts what the spec states in its `## 3.` section or its Decisions table → FAIL, even when every goal is covered. Quote the contradicted spec sentence and name the Story number together in the evidence.
+  A detail the plan decides where the spec states nothing is not a contradiction. When such a detail is worth reporting → NOTE.)
 
 - [ ] Check 2
   Evidence: (verify the implementation plan does not include Stories that implement items
@@ -44,31 +46,32 @@ Final decision rules:
   - Subject must be 80 characters or fewer → warn if exceeded.
   - Subject must be a single-line imperative phrase (TaskCreate-compatible) → warn if it wraps or contains markup.
 
-  Tasks 보존·검증 의무 ↔ Completion Criteria 1:1 매핑 — Tasks에 `preserve X` / `do not break Y` / `verify Z` 형태 항목이 있으면 같은 Story Completion Criteria에 1:1 등장하는지 검증한다. 누락이 1건이면 NOTE, 2건 이상이면 FAIL.)
+  Preserve/verify obligations in Tasks ↔ Completion Criteria, mapped 1:1: for each Tasks item of the form `preserve X`, `do not break Y`, or `verify Z`, check that the same Story's Completion Criteria has a matching item. 1 missing item → NOTE; 2 or more → FAIL.)
 
 - [ ] Check 5
   Evidence: (verify each Story's Type matches the file-path decision table below.
   Use decidable rules (file path, type enum match) only — do not use subjective judgments such as "behavioral change" as evaluation criteria.
-  Path triggers (e.g., `scripts/`) take precedence over extension triggers — a `.ts` file under `scripts/` is `infra`, not `refactor`/`tdd`.
+  Executable code under `scripts/`: do not use the table below. Use "Executable Code Under `scripts/`" in the Story Type Definitions section of `.harness/contracts/implementation-plan.md`.
+  CI workflows and build/deploy tooling outside `scripts/` are `infra`, whatever the extension.
 
 | Type | Trigger (file path / extension) |
 |------|---------------------------------|
 | `tdd` | `.ts`/`.js`/`.py` source under test scope; Tasks include test authoring |
 | `config` | `.md`/`.yml`/`.json`/`.toml` settings, prompts, rules, contracts |
-| `infra` | `scripts/`, build/deploy tooling, executable Bash/Node CLI |
+| `infra` | CI workflows, build/deploy tooling, executable Bash/Node CLI |
 | `refactor` | `.ts`/`.js`/`.py` restructuring with existing test coverage |
-| `prompt` | Eval Case가 명시적으로 존재할 때만 `prompt`. .md 파일 변경이라도 Eval Case가 없으면 `config`. |
+| `prompt` | Only when the Story explicitly has an Eval Case. A `.md` change without an Eval Case is `config`. |
 
-  Story Type 값이 열거형 `tdd|config|infra|refactor|prompt` 외 (`docs`·`feat`·`chore` 등 Commit type 포함)이면 즉시 FAIL.
-  Mismatch between stated type and table trigger → FAIL.
+  A Story Type value outside the enum `tdd|config|infra|refactor|prompt` (including Commit types such as `docs`, `feat`, `chore`) → FAIL.
+  Mismatch between the stated type and its criteria (the table above, or the contract for executable code under `scripts/`) → FAIL.
 
-  For `prompt` type Stories — additional validation (spec §3.5):
+  For `prompt` type Stories — additional validation ("Prompt Task Eval Schema" in `.harness/contracts/implementation-plan.md`):
   - Eval Case count < 2 → NOTE
   - Any Eval Case missing Input field → FAIL
   - `direct` Eval Case missing Expected field → FAIL
   - `rubric` Eval Case missing Criteria, Rubric, or Pass field → FAIL
   - `judge` Eval Case missing Expected, Judge Criteria, or Pass field → FAIL
-  - Missing `Acceptance: N/M eval 통과` line → NOTE
+  - Missing `Acceptance: N/M eval 통과` line → FAIL
   - N > M or N < 1 in Acceptance → FAIL)
 
 - [ ] Check 6
