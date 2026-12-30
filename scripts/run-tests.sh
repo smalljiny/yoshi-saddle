@@ -36,6 +36,7 @@ group_files() {
       find src/.claude/scripts -name '*.test.js' | LC_ALL=C sort || return 1
       echo src/.claude/scripts/status-line.test.sh
       echo scripts/check-root-drift.test.mjs
+      echo scripts/check-skill-versions.test.mjs
       echo scripts/run-tests.test.sh
       ;;
     deploy)

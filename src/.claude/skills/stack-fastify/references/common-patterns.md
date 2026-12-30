@@ -1,667 +1,364 @@
 # Fastify Common Patterns
 
-Collection of frequently used code patterns and snippets.
-
-## Plugin Patterns
-
-### Basic Plugin Structure
+## Service Plugin
 
 ```typescript
-import fp from 'fastify-plugin'
-import { FastifyInstance, FastifyPluginOptions } from 'fastify'
-
-interface MyPluginOptions extends FastifyPluginOptions {
-  prefix?: string
-  enabled?: boolean
-}
-
-async function myPlugin(
-  fastify: FastifyInstance,
-  options: MyPluginOptions
-) {
-  const { prefix = '/api', enabled = true } = options
-
-  if (!enabled) return
-
-  // Add decorator
-  fastify.decorate('myUtil', () => 'utility')
-
-  // Add hook
-  fastify.addHook('onRequest', async (request) => {
-    request.log.info('Plugin hook triggered')
-  })
-
-  // Add route
-  fastify.get(`${prefix}/health`, async () => ({ status: 'ok' }))
-}
-
-// Skip encapsulation (accessible from parent scope)
-export default fp(myPlugin, {
-  name: 'my-plugin',
-  fastify: '5.x',
-  dependencies: []  // Dependent plugin names
-})
-```
-
-### Route Plugin (Encapsulated)
-
-```typescript
-import { FastifyInstance } from 'fastify'
-
-// Export without fp() - keeps encapsulation
-export async function userRoutes(fastify: FastifyInstance) {
-  fastify.get('/', async () => {
-    return { users: [] }
-  })
-
-  fastify.get('/:id', async (request) => {
-    const { id } = request.params as { id: string }
-    return { id }
-  })
-
-  fastify.post('/', {
-    schema: {
-      body: {
-        type: 'object',
-        required: ['name'],
-        properties: {
-          name: { type: 'string' }
-        }
-      }
-    }
-  }, async (request) => {
-    const { name } = request.body as { name: string }
-    return { id: 'new-id', name }
-  })
-}
-
-// Registration
-fastify.register(userRoutes, { prefix: '/users' })
-```
-
-### Service Plugin (Dependency Injection)
-
-```typescript
-import fp from 'fastify-plugin'
-import { FastifyInstance } from 'fastify'
-
-// Service interface
-interface UserService {
-  findById(id: string): Promise<User | null>
-  create(data: CreateUserDto): Promise<User>
-}
-
-// Type augmentation
-declare module 'fastify' {
-  interface FastifyInstance {
-    userService: UserService
-  }
-}
-
-async function userServicePlugin(fastify: FastifyInstance) {
-  const service: UserService = {
-    async findById(id) {
-      // DB query logic
-      return null
-    },
-    async create(data) {
-      // Creation logic
-      return { id: 'new', ...data }
-    }
-  }
-
-  fastify.decorate('userService', service)
-}
-
-export default fp(userServicePlugin, {
-  name: 'user-service'
-})
-```
-
-## TypeScript Patterns
-
-### Request/Reply Generic Types
-
-```typescript
-interface CreateUserBody {
-  name: string
-  email: string
-}
-
-interface UserParams {
-  id: string
-}
-
-interface UserQuery {
-  include?: string
-}
-
-interface UserResponse {
-  id: string
-  name: string
-  email: string
-}
-
-fastify.post<{
-  Body: CreateUserBody
-  Reply: UserResponse
-}>('/users', async (request, reply) => {
-  const { name, email } = request.body  // Type inferred
-  return { id: 'new', name, email }
-})
-
-fastify.get<{
-  Params: UserParams
-  Querystring: UserQuery
-  Reply: UserResponse
-}>('/users/:id', async (request) => {
-  const { id } = request.params
-  const { include } = request.query
-  return { id, name: 'User', email: 'user@example.com' }
-})
-```
-
-### TypeBox Type Provider
-
-```typescript
-import Fastify from 'fastify'
-import { TypeBoxTypeProvider } from '@fastify/type-provider-typebox'
-import { Type, Static } from '@sinclair/typebox'
-
-const CreateUserSchema = Type.Object({
-  name: Type.String({ minLength: 1 }),
-  email: Type.String({ format: 'email' })
-})
-
-const UserSchema = Type.Object({
-  id: Type.String(),
-  name: Type.String(),
-  email: Type.String()
-})
-
-type CreateUser = Static<typeof CreateUserSchema>
-type User = Static<typeof UserSchema>
-
-const fastify = Fastify().withTypeProvider<TypeBoxTypeProvider>()
-
-fastify.post('/users', {
-  schema: {
-    body: CreateUserSchema,
-    response: { 201: UserSchema }
-  }
-}, async (request) => {
-  // request.body is automatically typed as CreateUser
-  const { name, email } = request.body
-  return { id: 'new', name, email }
-})
-```
-
-### Request Decorator with Types
-
-```typescript
-interface UserPayload {
-  id: string
-  name: string
-  roles: string[]
-}
-
-declare module 'fastify' {
-  interface FastifyRequest {
-    user: UserPayload | null
-  }
-}
-
-// Initial value is null (objects/functions use null, strings use '', numbers use 0)
-fastify.decorateRequest('user', null)
-
-fastify.addHook('preHandler', async (request) => {
-  const token = request.headers.authorization?.replace('Bearer ', '')
-  if (token) {
-    request.user = await verifyToken(token)
-  }
-})
-
-fastify.get('/profile', async (request, reply) => {
-  if (!request.user) {
-    return reply.code(401).send({ error: 'Unauthorized' })
-  }
-  return { user: request.user }
-})
-```
-
-## Error Handling Patterns
-
-### Global Error Handler
-
-```typescript
-import { FastifyError } from 'fastify'
-
-fastify.setErrorHandler((error: FastifyError, request, reply) => {
-  request.log.error(error)
-
-  // Validation error
-  if (error.validation) {
-    return reply.status(400).send({
-      error: 'Validation Error',
-      message: 'Invalid request data',
-      details: error.validation
-    })
-  }
-
-  // Custom error
-  if (error.statusCode) {
-    return reply.status(error.statusCode).send({
-      error: error.name,
-      message: error.message
-    })
-  }
-
-  // Server error
-  reply.status(500).send({
-    error: 'Internal Server Error',
-    message: 'Something went wrong'
-  })
-})
-```
-
-### Custom Error Classes
-
-```typescript
-import createError from '@fastify/error'
-
-// Define custom errors
-const NotFoundError = createError('NOT_FOUND', '%s not found', 404)
-const UnauthorizedError = createError('UNAUTHORIZED', 'Authentication required', 401)
-const ForbiddenError = createError('FORBIDDEN', 'Access denied', 403)
-const ConflictError = createError('CONFLICT', '%s already exists', 409)
-
-// Usage
-fastify.get('/users/:id', async (request, reply) => {
-  const { id } = request.params as { id: string }
-  const user = await userService.findById(id)
-
-  if (!user) {
-    throw new NotFoundError('User')
-  }
-
-  return user
-})
-```
-
-### Error Handler per Plugin
-
-```typescript
-fastify.register(async function apiRoutes(app) {
-  // Handle errors only within this plugin
-  app.setErrorHandler((error, request, reply) => {
-    if (error.statusCode === 404) {
-      return reply.status(404).send({
-        error: 'Resource Not Found',
-        path: request.url
-      })
-    }
-    throw error  // Propagate to parent error handler
-  })
-
-  app.get('/resource/:id', async (request) => {
-    // ...
-  })
-}, { prefix: '/api' })
-```
-
-## Authentication Patterns
-
-### JWT Auth Hook
-
-```typescript
-import fp from 'fastify-plugin'
-import jwt from '@fastify/jwt'
-
-declare module '@fastify/jwt' {
-  interface FastifyJWT {
-    payload: { userId: string; roles: string[] }
-    user: { userId: string; roles: string[] }
-  }
-}
-
-async function authPlugin(fastify: FastifyInstance) {
-  await fastify.register(jwt, {
-    secret: process.env.JWT_SECRET!
-  })
-
-  fastify.decorate('authenticate', async function(request, reply) {
-    try {
-      await request.jwtVerify()
-    } catch (err) {
-      reply.status(401).send({ error: 'Unauthorized' })
-    }
-  })
-}
-
-export default fp(authPlugin)
-
-// Usage
-fastify.get('/protected', {
-  preHandler: [fastify.authenticate]
-}, async (request) => {
-  return { user: request.user }
-})
-```
-
-### Role-Based Access Control
-
-```typescript
-function requireRoles(...roles: string[]) {
-  return async function(request: FastifyRequest, reply: FastifyReply) {
-    if (!request.user) {
-      return reply.status(401).send({ error: 'Unauthorized' })
-    }
-
-    const hasRole = roles.some(role => request.user!.roles.includes(role))
-    if (!hasRole) {
-      return reply.status(403).send({ error: 'Forbidden' })
-    }
-  }
-}
-
-fastify.get('/admin', {
-  preHandler: [fastify.authenticate, requireRoles('admin')]
-}, async () => {
-  return { admin: true }
-})
-```
-
-## Testing Patterns
-
-### Basic Test with inject()
-
-```typescript
-import { test, describe, beforeEach, afterEach } from 'node:test'
-import assert from 'node:assert'
-import Fastify, { FastifyInstance } from 'fastify'
-import { app } from '../src/app'
-
-describe('User API', () => {
-  let fastify: FastifyInstance
-
-  beforeEach(async () => {
-    fastify = Fastify()
-    await fastify.register(app)
-    await fastify.ready()
-  })
-
-  afterEach(async () => {
-    await fastify.close()
-  })
-
-  test('GET /users returns empty array', async () => {
-    const response = await fastify.inject({
-      method: 'GET',
-      url: '/users'
-    })
-
-    assert.strictEqual(response.statusCode, 200)
-    assert.deepStrictEqual(response.json(), { users: [] })
-  })
-
-  test('POST /users creates user', async () => {
-    const response = await fastify.inject({
-      method: 'POST',
-      url: '/users',
-      payload: { name: 'John', email: 'john@example.com' },
-      headers: { 'content-type': 'application/json' }
-    })
-
-    assert.strictEqual(response.statusCode, 201)
-    const body = response.json()
-    assert.ok(body.id)
-    assert.strictEqual(body.name, 'John')
-  })
-
-  test('GET /users/:id returns 404 for non-existent user', async () => {
-    const response = await fastify.inject({
-      method: 'GET',
-      url: '/users/non-existent-id'
-    })
-
-    assert.strictEqual(response.statusCode, 404)
-  })
-})
-```
-
-### Testing with Authentication
-
-```typescript
-test('protected route requires auth', async () => {
-  const response = await fastify.inject({
-    method: 'GET',
-    url: '/protected'
-  })
-
-  assert.strictEqual(response.statusCode, 401)
-})
-
-test('protected route works with valid token', async () => {
-  const token = fastify.jwt.sign({ userId: '123', roles: ['user'] })
-
-  const response = await fastify.inject({
-    method: 'GET',
-    url: '/protected',
-    headers: {
-      authorization: `Bearer ${token}`
-    }
-  })
-
-  assert.strictEqual(response.statusCode, 200)
-})
-```
-
-### Mocking Dependencies
-
-```typescript
-import { test, mock } from 'node:test'
-
-test('user service returns mocked data', async () => {
-  const fastify = Fastify()
-
-  // Mock service
-  const mockUserService = {
-    findById: mock.fn(async (id: string) => ({
-      id,
-      name: 'Mock User',
-      email: 'mock@example.com'
-    }))
-  }
-
-  fastify.decorate('userService', mockUserService)
-  await fastify.register(userRoutes)
-
-  const response = await fastify.inject({
-    method: 'GET',
-    url: '/users/123'
-  })
-
-  assert.strictEqual(response.statusCode, 200)
-  assert.strictEqual(mockUserService.findById.mock.calls.length, 1)
-
-  await fastify.close()
-})
-```
-
-## Database Patterns
-
-### MongoDB Plugin
-
-```typescript
-import fp from 'fastify-plugin'
-import { MongoClient, Db } from 'mongodb'
-
-declare module 'fastify' {
-  interface FastifyInstance {
-    mongo: {
-      client: MongoClient
-      db: Db
-    }
-  }
-}
-
-async function mongoPlugin(fastify: FastifyInstance, options: { uri: string; dbName: string }) {
-  const client = new MongoClient(options.uri)
-  await client.connect()
-
-  const db = client.db(options.dbName)
-
-  fastify.decorate('mongo', { client, db })
-
-  fastify.addHook('onClose', async () => {
-    await client.close()
-  })
-}
-
-export default fp(mongoPlugin, { name: 'mongodb' })
-```
-
-### Repository Pattern
-
-```typescript
-import { Collection, ObjectId } from 'mongodb'
+import Fastify, { type FastifyInstance } from "fastify";
+import fp from "fastify-plugin";
 
 interface User {
-  _id?: ObjectId
-  name: string
-  email: string
-  createdAt: Date
+  id: string;
+  name: string;
+}
+interface UserService {
+  findById(id: string): Promise<User | null>;
 }
 
-class UserRepository {
-  constructor(private collection: Collection<User>) {}
-
-  async findById(id: string): Promise<User | null> {
-    return this.collection.findOne({ _id: new ObjectId(id) })
-  }
-
-  async findByEmail(email: string): Promise<User | null> {
-    return this.collection.findOne({ email })
-  }
-
-  async create(data: Omit<User, '_id' | 'createdAt'>): Promise<User> {
-    const user = { ...data, createdAt: new Date() }
-    const result = await this.collection.insertOne(user)
-    return { ...user, _id: result.insertedId }
-  }
-
-  async update(id: string, data: Partial<User>): Promise<boolean> {
-    const result = await this.collection.updateOne(
-      { _id: new ObjectId(id) },
-      { $set: data }
-    )
-    return result.modifiedCount > 0
-  }
-
-  async delete(id: string): Promise<boolean> {
-    const result = await this.collection.deleteOne({ _id: new ObjectId(id) })
-    return result.deletedCount > 0
+declare module "fastify" {
+  interface FastifyInstance {
+    userService: UserService;
   }
 }
+
+export const userServicePlugin = fp(
+  async (app: FastifyInstance) => {
+    const users = new Map([["1", { id: "1", name: "Ada" }]]);
+    app.decorate("userService", { findById: async (id) => users.get(id) ?? null });
+  },
+  { name: "user-service" },
+);
+
+export const userRoutes = fp(
+  async (app: FastifyInstance) => {
+    app.get<{ Params: { id: string } }>("/users/:id", async (request, reply) => {
+      const user = await app.userService.findById(request.params.id);
+      return user ?? reply.code(404).send({ error: "User not found" });
+    });
+  },
+  // Fails at start if user-service is missing.
+  { name: "user-routes", dependencies: ["user-service"], encapsulate: true },
+);
+
+const app = Fastify();
+await app.register(userServicePlugin);
+await app.register(userRoutes);
 ```
+
+`dependencies` needs `fp`. For a route plugin, add `encapsulate: true`, so that its `prefix` and hooks stay local. Without it, `fp` ignores the `prefix`.
+
+## Types per Route
+
+```typescript
+import Fastify from "fastify";
+
+const app = Fastify();
+
+app.get<{
+  Params: { id: string };
+  Querystring: { include?: string };
+  Reply: { 200: { id: string; include: string | null }; 404: { error: string } };
+}>("/users/:id", async (request, reply) => {
+  if (request.params.id === "0") return reply.code(404).send({ error: "Not found" });
+  return reply.code(200).send({ id: request.params.id, include: request.query.include ?? null });
+});
+```
+
+These generics do not check the request. Add a `schema`, or use the type provider in `SKILL.md`, which gives both from one source.
+
+## Schema as a Type
+
+```typescript
+import { Type, type Static } from "typebox";
+
+export const CreateUser = Type.Object({
+  name: Type.String({ minLength: 1 }),
+  email: Type.String({ format: "email" }),
+});
+export type CreateUser = Static<typeof CreateUser>;
+```
+
+## Request Decorator
+
+```typescript
+import Fastify from "fastify";
+
+declare module "fastify" {
+  interface FastifyRequest {
+    tenantId: string | null;
+  }
+}
+
+const app = Fastify();
+
+// Start with null and set the value per request. An object here is refused: all requests would share it.
+app.decorateRequest("tenantId", null);
+app.addHook("onRequest", async (request) => {
+  request.tenantId = request.headers.host?.split(".")[0] ?? null;
+});
+app.get("/tenant", async (request) => ({ tenant: request.tenantId }));
+```
+
+The client controls the `Host` header. Check that the signed-in user belongs to the tenant before you use it to select data.
+
+## Error Classes
+
+```typescript
+import createError from "@fastify/error";
+import Fastify from "fastify";
+
+const NotFoundError = createError("NOT_FOUND", "%s not found", 404);
+const ConflictError = createError("CONFLICT", "%s already exists", 409);
+
+const app = Fastify();
+app.get("/users/:id", async () => {
+  throw new NotFoundError("User");
+});
+app.post("/users", async () => {
+  throw new ConflictError("User");
+});
+```
+
+The message goes to the client, so do not put internal details in it.
+
+## Error Handler per Plugin
+
+```typescript
+import Fastify, { type FastifyError } from "fastify";
+
+const app = Fastify();
+
+await app.register(
+  async (api) => {
+    api.setErrorHandler<FastifyError>((error, request, reply) => {
+      if (error.statusCode === 404) {
+        return reply.code(404).send({ error: "Resource not found", path: request.url });
+      }
+      throw error; // goes to the parent handler
+    });
+    api.get("/resource", async () => {
+      throw Object.assign(new Error("missing"), { statusCode: 404 });
+    });
+  },
+  { prefix: "/api" },
+);
+```
+
+## JWT and Roles
+
+```typescript
+import fastifyJwt from "@fastify/jwt";
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import fp from "fastify-plugin";
+
+type Role = "admin" | "user";
+
+declare module "@fastify/jwt" {
+  interface FastifyJWT {
+    payload: { userId: string; roles: Role[] };
+    user: { userId: string; roles: Role[] };
+  }
+}
+declare module "fastify" {
+  interface FastifyInstance {
+    authenticate: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
+  }
+}
+
+const authPlugin = fp(async (app: FastifyInstance) => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new Error("JWT_SECRET is not set");
+  await app.register(fastifyJwt, { secret, sign: { expiresIn: "15m" } });
+
+  app.decorate("authenticate", async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      await request.jwtVerify();
+    } catch {
+      return reply.code(401).send({ error: "Unauthorized" });
+    }
+  });
+});
+
+// Use it after authenticate, which sets request.user.
+const requireRole = (role: Role) => async (request: FastifyRequest, reply: FastifyReply) => {
+  if (!request.user.roles.includes(role)) {
+    return reply.code(403).send({ error: "Forbidden" });
+  }
+};
+
+const app = Fastify();
+await app.register(authPlugin);
+
+app.get("/me", { onRequest: [app.authenticate] }, async (request) => request.user);
+app.get(
+  "/admin",
+  { onRequest: [app.authenticate, requireRole("admin")] },
+  async () => ({ admin: true }),
+);
+```
+
+At the top level, `app.authenticate` exists only after `await app.register(authPlugin)`. Pass hooks as an array: `[undefined]` stops the server at start, but `onRequest: undefined` is ignored and leaves the route open. TypeScript catches neither.
+
+## Testing with a Fake Service
+
+```typescript
+import assert from "node:assert/strict";
+import { mock, test } from "node:test";
+import Fastify, { type FastifyInstance } from "fastify";
+
+// Take the service as an option, so a test can pass a fake one.
+interface Options {
+  findUser: (id: string) => Promise<{ id: string; name: string } | null>;
+}
+async function userRoutes(app: FastifyInstance, options: Options) {
+  app.get<{ Params: { id: string } }>("/users/:id", async (request, reply) => {
+    const user = await options.findUser(request.params.id);
+    return user ?? reply.code(404).send({ error: "User not found" });
+  });
+}
+
+test("GET /users/:id", async (t) => {
+  const findUser = mock.fn(async (id: string) => (id === "1" ? { id, name: "Ada" } : null));
+  const app = Fastify();
+  t.after(() => app.close());
+  await app.register(userRoutes, { findUser });
+
+  const found = await app.inject({ method: "GET", url: "/users/1" });
+  assert.equal(found.statusCode, 200);
+  assert.equal(findUser.mock.callCount(), 1);
+
+  const missing = await app.inject({ method: "GET", url: "/users/2" });
+  assert.equal(missing.statusCode, 404);
+});
+```
+
+For a protected route, sign a token in the test with `app.jwt.sign({ userId: "1", roles: ["user"] })` and send it as `authorization: Bearer <token>`. Test the missing token and the wrong role too.
+
+## MongoDB Plugin
+
+```typescript
+import type { FastifyInstance } from "fastify";
+import fp from "fastify-plugin";
+import { type Db, MongoClient } from "mongodb";
+
+declare module "fastify" {
+  interface FastifyInstance {
+    db: Db;
+  }
+}
+
+export default fp(
+  async (app: FastifyInstance, options: { uri: string; dbName: string }) => {
+    const client = await new MongoClient(options.uri).connect();
+    app.decorate("db", client.db(options.dbName));
+    app.addHook("onClose", async () => {
+      await client.close();
+    });
+  },
+  { name: "mongodb" },
+);
+```
+
+The `mongodb` 8 driver needs Node.js 22.24 or later. Repositories on top of the driver: see the `stack-backend` skill.
 
 ## Graceful Shutdown
 
 ```typescript
-const fastify = Fastify({ logger: true })
+import Fastify from "fastify";
 
-// Register app
-await fastify.register(app)
+const app = Fastify({ logger: true });
 
-// Graceful shutdown setup
-const signals = ['SIGINT', 'SIGTERM'] as const
-
-for (const signal of signals) {
-  process.on(signal, async () => {
-    fastify.log.info(`Received ${signal}, closing server...`)
-
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, async () => {
+    app.log.info(`Received ${signal}, closing`);
+    // A keep-alive connection that becomes idle during close() would hold it open for keepAliveTimeout (72 s).
+    setInterval(() => app.server.closeIdleConnections(), 500).unref();
+    // Stop before the platform kills the process.
+    setTimeout(() => process.exit(1), 20_000).unref();
     try {
-      await fastify.close()
-      fastify.log.info('Server closed successfully')
-      process.exit(0)
+      await app.close(); // finishes open requests and runs the onClose hooks
+      process.exit(0);
     } catch (err) {
-      fastify.log.error(err, 'Error during shutdown')
-      process.exit(1)
+      app.log.error(err);
+      process.exit(1);
     }
-  })
-}
-
-// Start server
-try {
-  await fastify.listen({ port: 3000, host: '0.0.0.0' })
-} catch (err) {
-  fastify.log.error(err)
-  process.exit(1)
+  });
 }
 ```
 
-## Middleware Compatibility
-
-### Using Express Middleware
+## Express Middleware
 
 ```typescript
-import middie from '@fastify/middie'
-import cors from 'cors'
-import helmet from 'helmet'
+import middie from "@fastify/middie";
+import Fastify from "fastify";
 
-await fastify.register(middie)
+const app = Fastify();
+await app.register(middie);
 
-// Use Express middleware
-fastify.use(cors())
-fastify.use(helmet())
-
-// Apply to specific path only
-fastify.use('/api', someExpressMiddleware)
+app.use("/legacy", (_req, res, next) => {
+  res.setHeader("x-legacy", "1");
+  next();
+});
+app.get("/legacy/ping", async () => "pong");
 ```
 
-## Content Type Parsers
+By default, middleware gets the Node.js request before parsing, without `body` or decorators. Prefer the Fastify plugins `@fastify/cors`, `@fastify/helmet`, and `@fastify/rate-limit`. Do not use path-based middleware as the only access check: use a hook on the route.
 
-### Custom JSON Parser
+## Custom Body Parser
 
 ```typescript
-fastify.addContentTypeParser(
-  'application/json',
-  { parseAs: 'string' },
-  (request, body, done) => {
-    try {
-      const json = JSON.parse(body as string)
-      done(null, json)
-    } catch (err) {
-      done(err as Error, undefined)
+import { createHmac, timingSafeEqual } from "node:crypto";
+import Fastify, { type FastifyRequest } from "fastify";
+
+const secret = process.env.WEBHOOK_SECRET;
+if (!secret) throw new Error("WEBHOOK_SECRET is not set");
+
+const app = Fastify();
+
+// A webhook signature covers the raw bytes, so keep the body as a Buffer in this scope only.
+await app.register(async (hooks) => {
+  hooks.removeContentTypeParser("application/json");
+  hooks.addContentTypeParser(
+    "application/json",
+    { parseAs: "buffer" },
+    async (_request: FastifyRequest, body: Buffer) => body,
+  );
+
+  hooks.post("/webhook", async (request, reply) => {
+    // Without a Content-Type and a body, no parser runs.
+    if (!Buffer.isBuffer(request.body)) return reply.code(400).send({ error: "No body" });
+
+    const expected = createHmac("sha256", secret).update(request.body).digest();
+    const given = Buffer.from(String(request.headers["x-signature"] ?? ""), "hex");
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+      return reply.code(401).send({ error: "Bad signature" });
     }
-  }
-)
+    try {
+      return { received: JSON.parse(request.body.toString("utf8")) };
+    } catch {
+      return reply.code(400).send({ error: "Invalid JSON" });
+    }
+  });
+});
 ```
 
-### File Upload with multipart
+Do not replace the default JSON parser with a bare `JSON.parse` for normal routes: the default one also refuses `__proto__` keys.
+
+## File Upload
 
 ```typescript
-import multipart from '@fastify/multipart'
+import multipart from "@fastify/multipart";
+import Fastify from "fastify";
 
-await fastify.register(multipart, {
-  limits: {
-    fileSize: 10 * 1024 * 1024  // 10MB
-  }
-})
+const app = Fastify();
+await app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 
-fastify.post('/upload', async (request) => {
-  const file = await request.file()
+app.post("/upload", async (request, reply) => {
+  const file = await request.file();
+  if (!file) return reply.code(400).send({ error: "No file" });
 
-  if (!file) {
-    throw new Error('No file uploaded')
-  }
-
-  const buffer = await file.toBuffer()
-
-  return {
-    filename: file.filename,
-    mimetype: file.mimetype,
-    size: buffer.length
-  }
-})
+  const buffer = await file.toBuffer(); // throws a 413 error above fileSize
+  return { size: buffer.length };
+});
 ```
+
+The client chooses `file.filename` and `file.mimetype`. Do not use the name in a path, and check the type from the content.

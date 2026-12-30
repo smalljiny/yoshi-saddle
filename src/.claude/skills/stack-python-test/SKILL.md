@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 name: stack-python-test
 description: Python testing strategies using pytest, TDD methodology, fixtures, mocking, parametrization, and coverage requirements.
 origin: ECC
@@ -284,8 +284,8 @@ def test_add(a, b, expected):
 @pytest.mark.parametrize("input,expected", [
     ("valid@email.com", True),
     ("invalid", False),
-    ("@no-domain.com", False),
-], ids=["valid-email", "missing-at", "missing-domain"])
+    ("@no-local.com", False),
+], ids=["valid-email", "missing-at", "missing-local-part"])
 def test_email_validation(input, expected):
     """Test email validation with readable test IDs."""
     assert is_valid_email(input) is expected
@@ -364,7 +364,9 @@ markers =
 ### Mocking Functions
 
 ```python
-from unittest.mock import patch, Mock
+from unittest.mock import Mock, PropertyMock, mock_open, patch
+
+import mypackage
 
 @patch("mypackage.external_api_call")
 def test_with_mock(api_call_mock):
@@ -386,7 +388,7 @@ def test_database_connection(connect_mock):
     connect_mock.return_value = MockConnection()
 
     db = Database()
-    db.connect()
+    db.connect("localhost")
 
     connect_mock.assert_called_once_with("localhost")
 ```
@@ -400,7 +402,7 @@ def test_api_error_handling(api_call_mock):
     api_call_mock.side_effect = ConnectionError("Network error")
 
     with pytest.raises(ConnectionError):
-        api_call()
+        call_api()  # Calls mypackage.api_call
 
     api_call_mock.assert_called_once()
 ```
@@ -425,10 +427,11 @@ def test_file_reading(mock_file):
 @patch("mypackage.DBConnection", autospec=True)
 def test_autospec(db_mock):
     """Test with autospec to catch API misuse."""
-    db = db_mock.return_value
-    db.query("SELECT * FROM users")
+    db = mypackage.DBConnection()
 
     # This would fail if DBConnection doesn't have query method
+    db.query("SELECT * FROM users")
+
     db_mock.assert_called_once()
 ```
 
@@ -488,7 +491,11 @@ async def test_async_with_fixture(async_client):
 ### Async Fixture
 
 ```python
-@pytest.fixture
+import pytest
+import pytest_asyncio
+
+# pytest does not run async fixtures itself: @pytest.fixture fails here in strict mode (the default)
+@pytest_asyncio.fixture
 async def async_client():
     """Async fixture providing async test client."""
     app = create_app()
@@ -500,6 +507,13 @@ async def test_api_endpoint(async_client):
     """Test using async fixture."""
     response = await async_client.get("/api/data")
     assert response.status_code == 200
+```
+
+Set the loop scope. Without it, pytest-asyncio prints a deprecation warning. Add the key to the existing `[tool.pytest.ini_options]` table. When the project has a `pytest.ini`, add `asyncio_default_fixture_loop_scope = function` under `[pytest]` there instead:
+
+```toml
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
 ```
 
 ### Mocking Async Functions
@@ -576,10 +590,12 @@ def test_with_tmp_path(tmp_path):
 
     result = process_file(str(test_file))
     assert result == "hello world"
-    # tmp_path automatically cleaned up
+    # pytest keeps the folders of the last 3 runs and removes older ones
 ```
 
 ### Testing with tmpdir Fixture
+
+`tmpdir` is a legacy fixture. Use `tmp_path` in new tests.
 
 ```python
 def test_with_tmpdir(tmpdir):
@@ -665,6 +681,7 @@ class TestUserService:
 ### Testing API Endpoints (FastAPI/Flask)
 
 ```python
+# Flask. In FastAPI, return TestClient(app) and call response.json() as a method.
 @pytest.fixture
 def client():
     app = create_app(testing=True)
@@ -687,14 +704,26 @@ def test_create_user(client):
 ### Testing Database Operations
 
 ```python
+from sqlalchemy import event
+
+# SQLite only: without these two listeners, the driver keeps the commits
+@event.listens_for(engine, "connect")
+def disable_driver_begin(dbapi_connection, connection_record):
+    dbapi_connection.isolation_level = None
+
+@event.listens_for(engine, "begin")
+def emit_begin(connection):
+    connection.exec_driver_sql("BEGIN")
+
 @pytest.fixture
 def db_session():
-    """Create a test database session."""
-    session = Session(bind=engine)
-    session.begin_nested()
-    yield session
-    session.rollback()
-    session.close()
+    """Create a session whose commits are undone after the test."""
+    with engine.connect() as connection:
+        transaction = connection.begin()
+        session = Session(bind=connection, join_transaction_mode="create_savepoint")
+        yield session
+        session.close()
+        transaction.rollback()
 
 def test_create_user(db_session):
     user = User(name="Alice", email="alice@example.com")
@@ -733,7 +762,6 @@ python_classes = Test*
 python_functions = test_*
 addopts =
     --strict-markers
-    --disable-warnings
     --cov=mypackage
     --cov-report=term-missing
     --cov-report=html
@@ -816,3 +844,14 @@ pytest --pdb
 | `assert` | Simple and readable assertions |
 
 **Remember**: Tests are code too. Keep them clean, readable, and maintainable. Good tests catch bugs; great tests prevent them.
+
+## Sources
+
+| Kind | Name | Version | Checked | Source |
+|---|---|---|---|---|
+| pypi | pytest | 9.2.0 | 2026-12-30 | https://docs.pytest.org/en/stable/ |
+| pypi | pytest-asyncio | 1.5.0 | 2026-12-30 | https://pytest-asyncio.readthedocs.io/en/stable/reference/fixtures/ |
+| pypi | pytest-cov | 7.1.0 | 2026-12-30 | https://pytest-cov.readthedocs.io/en/latest/ |
+| pypi | SQLAlchemy | 2.1.10 | 2026-12-30 | https://docs.sqlalchemy.org/en/21/orm/session_transaction.html |
+
+Not verified: examples that depend on your application code (the async client, mocking, and database session examples ran against small stand-ins; FastAPI was not run).

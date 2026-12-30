@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 7
 name: stack-dependency-cruiser
 description: Architecture and dependency analysis for JavaScript/TypeScript projects using dependency-cruiser. Detects circular dependencies, layer violations, orphan modules, and generates dependency graphs. Activate when package.json exists and circular deps or architecture validation is needed.
 origin: SCE
@@ -21,12 +21,29 @@ Detect circular dependencies, architecture violations, and orphan modules in JS/
 
 ```bash
 pnpm deps:check           # Validate all dependency rules
-pnpm deps:check:ci        # CI mode — detailed error output, exit 1 on violations
+pnpm deps:check:ci        # CI mode — detailed error output, non-zero exit on violations (see Output Interpretation)
 pnpm deps:graph           # Generate dependency-graph.svg (module level)
 pnpm deps:graph:archi     # Generate architecture-graph.svg (package level)
 pnpm deps:report          # Generate dependency-report.html (interactive)
-pnpm deps:focus -- <path> # Analyze deps to/from a specific module
+pnpm deps:focus <path>    # Analyze deps to/from a specific module (<path> is a regex: escape `[` and `]`; no `--` before it)
 ```
+
+These are scripts in the project's `package.json`, not commands of the tool. When they are missing, add them, and replace `apps packages` with the project's source folders:
+
+```json
+{
+  "scripts": {
+    "deps:check": "depcruise apps packages",
+    "deps:check:ci": "depcruise apps packages --output-type err-long",
+    "deps:graph": "depcruise apps packages --output-type dot | dot -T svg > dependency-graph.svg",
+    "deps:graph:archi": "depcruise apps packages --output-type archi | dot -T svg > architecture-graph.svg",
+    "deps:report": "depcruise apps packages --output-type err-html --output-to dependency-report.html",
+    "deps:focus": "depcruise apps packages --output-type text --focus"
+  }
+}
+```
+
+The graph scripts need the Graphviz `dot` command.
 
 Generate report for refactor-cleaner agent:
 ```bash
@@ -34,6 +51,8 @@ pnpm deps:check 2>&1 | tee .deps-report.txt
 ```
 
 ## What dependency-cruiser Detects
+
+It reports only what a rule in `.dependency-cruiser.cjs` forbids. `pnpm exec depcruise --init oneshot` creates a config without asking questions (plain `--init` is interactive), with rules for all of these except the architecture layers. The file is `.dependency-cruiser.js` unless `package.json` has `"type": "module"`; edit that file instead of adding a second config:
 
 - **Circular dependencies**: A → B → A chains that cause build/runtime issues
 - **Architecture violations**: Layer rules (e.g. types → utils → domain), app-to-app deps
@@ -44,25 +63,31 @@ pnpm deps:check 2>&1 | tee .deps-report.txt
 ## Output Interpretation
 
 ```
-error no-circular: src/a.ts → src/b.ts → src/a.ts
+error no-circular: src/a.ts →
+    src/b.ts →
+    src/a.ts
 ```
 - `error` / `warn` / `info`: Severity level
 - `no-circular`: Rule name from `.dependency-cruiser.cjs`
 - Path shows the full violation chain
 
-Exit code 1 if any `error`-level violations found, 0 if clean.
+The exit code is the number of `error`-level violations modulo 256, so exactly 256 errors exit 0. Read the summary line (`x N dependency violations` or `✔ no dependency violations found`) before you treat 0 as clean. A failed run, such as a missing folder, exits 1.
 
 ## Architecture Rules
 
 Define rules in `.dependency-cruiser.cjs`:
 
 ```javascript
-// Example layer rules
-forbidden: [
-  { name: 'no-circular', severity: 'error', from: {}, to: { circular: true } },
-  { name: 'no-app-to-app', severity: 'error',
-    from: { path: '^apps/' }, to: { path: '^apps/', pathNot: '^$FROM' } },
-]
+module.exports = {
+  options: { tsPreCompilationDeps: true }, // without it, type-only imports are not checked; with it, type-only cycles are errors too
+  forbidden: [
+    { name: 'no-circular', severity: 'error', from: {}, to: { circular: true } },
+    // Group 1 is the app name captured in `from`, so imports inside the same app are allowed.
+    // The dollar sign is separate because Claude Code replaces a dollar sign plus a digit in a skill. Joining them in your config is fine.
+    { name: 'no-app-to-app', severity: 'error',
+      from: { path: '^apps/([^/]+)/' }, to: { path: '^apps/', pathNot: '^apps/' + '$' + '1/' } },
+  ],
+}
 ```
 
 ### Common Layer Patterns
@@ -83,18 +108,18 @@ pnpm deps:graph:archi
 
 **Pre-refactoring impact analysis:**
 ```bash
-pnpm deps:focus -- packages/utils/src/format.ts
+pnpm deps:focus packages/utils/src/format.ts
 pnpm deps:check
 ```
 
 **CI pipeline:**
 ```bash
-pnpm deps:check:ci   # Fails build on violations
+pnpm deps:check:ci   # Fails build on violations (exception: see Output Interpretation)
 ```
 
 ## Performance
 
-Typical run time ~2s with caching enabled. Enable in `.dependency-cruiser.cjs`:
+A cache makes repeated runs faster. Enable it in `.dependency-cruiser.cjs`:
 
 ```javascript
 options: {
@@ -109,10 +134,10 @@ If `deps:check` is slow, verify caching is configured.
 
 ## Troubleshooting
 
-**"No circular dependencies found" but build fails:**
+**"no dependency violations found" but build fails:**
 ```bash
-# Check for dynamic imports not detected by static analysis
-grep -r "import(" apps/ packages/ --include="*.ts"
+# A dynamic import with a computed path is not detected. Find the ones that are not a plain string:
+grep -rnE "import\(([^'\")]|\"[^\"]*\"[^)]|'[^']*'[^)])" apps/ packages/ --include='*.ts' --include='*.tsx'
 ```
 
 ## Integration
@@ -125,3 +150,11 @@ The `adapter-dependency-analysis` skill orchestrates both tools for full project
 
 - [dependency-cruiser docs](https://github.com/sverweij/dependency-cruiser)
 - Project config: `.dependency-cruiser.cjs`
+
+## Sources
+
+| Kind | Name | Version | Checked | Source |
+|---|---|---|---|---|
+| npm | dependency-cruiser | 18.9.1 | 2026-12-30 | https://github.com/sverweij/dependency-cruiser |
+
+Not verified: the graph scripts with Graphviz (only the `dot` text output was checked).

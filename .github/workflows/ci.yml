@@ -108,6 +108,11 @@ jobs:
       - name: Check that every test file belongs to one group
         run: bash scripts/run-tests.sh --check
 
+      # 형식만 본다. 새 버전이 나왔는지와 확인한 지 90일이 넘었는지는 PR과 무관하게 바뀌므로 CI에서 검사하지 않는다.
+      - name: Check the format of the skill source tables
+        if: ${{ !cancelled() }}
+        run: node scripts/check-skill-versions.mjs --offline
+
       - name: Compare CLAUDE.md with src/CLAUDE.md
         if: ${{ !cancelled() }}
         run: |

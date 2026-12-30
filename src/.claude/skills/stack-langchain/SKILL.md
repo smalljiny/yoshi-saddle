@@ -1,194 +1,82 @@
 ---
-version: 4
+version: 13
 name: stack-langchain
-description: LangChain and LangGraph TypeScript 1.0 implementation guide. This skill should be used when building AI agents, workflows, RAG systems, or multi-agent applications using LangChain/LangGraph in TypeScript. Covers agent patterns, memory management, streaming, tools, integrations, and Deep Agents.
+description: LangChain, LangGraph, and Deep Agents implementation guide for TypeScript and Python. Use when building or changing AI agents, workflows, or multi-agent applications with these libraries, or when moving code from LangChain 0.x to v1. Covers agents, tools, structured output, middleware, human approval, memory, streaming, graphs, and persistence.
 origin: SCE
-capabilities: [language-patterns, typescript, langchain]
+capabilities: [language-patterns, python, typescript, langchain]
 ---
 
-# LangChain/LangGraph TypeScript
+# LangChain and LangGraph
 
-## When to Use
+Find the project language, pick the right layer, then read only the topic files you need.
 
-- Building AI agents with tool calling
-- Implementing RAG systems
-- Creating multi-agent workflows
-- Working with chat models (Anthropic, OpenAI, etc.)
-- Implementing short-term and long-term memory
-- Building stateful graph-based workflows
+## 1. Find the Language
 
-## Quick Reference
+1. Use the language of the file you are changing: `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs` → TypeScript; `.py`, `.ipynb` → Python.
+2. With no file yet, look at the project root: `package.json` → TypeScript; `pyproject.toml` or `requirements.txt` → Python.
+3. When both or neither exist, call `AskUserQuestion` with the options TypeScript and Python. Put the likelier one first and add `(Recommended)` to its label.
 
-### Key Imports
+Read only the column of that language in the topic table. The two languages differ in names and behavior, so do not translate an example from one to the other.
 
-```typescript
-// Models
-import { ChatAnthropic } from "@langchain/anthropic";
-import { ChatOpenAI } from "@langchain/openai";
+## 2. Pick the Layer
 
-// Agent
-import { createReactAgent } from "@langchain/langgraph/prebuilt";
+| Need | Use |
+|---|---|
+| One model call: classify, extract, summarize | A chat model, with structured output when the result is data |
+| A model that decides which tools to call | `createAgent` / `create_agent` |
+| Approval, permission checks, retries, or prompt changes around an agent | Middleware on that agent |
+| Fixed steps, branches, or parallel work that your code controls | A LangGraph graph |
+| Long tasks with planning, files, and subagents built in | Deep Agents |
 
-// Graph
-import { StateGraph, START, END, Annotation } from "@langchain/langgraph";
-import { MemorySaver, InMemoryStore } from "@langchain/langgraph";
+Start with the first row that fits. An agent from `createAgent` / `create_agent` is itself a LangGraph graph, so it can become a node of a larger graph later.
 
-// Tools
-import { tool } from "@langchain/core/tools";
-import { z } from "zod";
-```
+## 3. Read the Topic
 
-### React Agent (Simple)
+Paths are relative to `references/`.
 
-```typescript
-const searchTool = tool(
-  async ({ query }) => `Results for: ${query}`,
-  {
-    name: "search",
-    description: "Search for information",
-    schema: z.object({ query: z.string() }),
-  }
-);
+| Topic | TypeScript | Python |
+|---|---|---|
+| Install, first agent, testing without a key | `typescript/getting-started.md` | `python/getting-started.md` |
+| Model providers | `typescript/models.md` | `python/models.md` |
+| Agents | `typescript/create-agent.md` | `python/create-agent.md` |
+| Tools | `typescript/tools.md` | `python/tools.md` |
+| Structured output | `typescript/structured-output.md` | `python/structured-output.md` |
+| Middleware | `typescript/middleware.md` | `python/middleware.md` |
+| Human approval | `typescript/human-in-the-loop.md` | `python/human-in-the-loop.md` |
+| Context | `typescript/context.md` | `python/context.md` |
+| Memory | `typescript/memory.md` | `python/memory.md` |
+| Streaming | `typescript/streaming.md` | `python/streaming.md` |
+| Graphs | `typescript/graph.md` | `python/graph.md` |
+| Persistence and resume | `typescript/persistence.md` | `python/persistence.md` |
+| Subgraphs | `typescript/subgraphs.md` | `python/subgraphs.md` |
+| Workflows | `typescript/workflows.md` | `python/workflows.md` |
+| Multi-agent | `typescript/multi-agent.md` | `python/multi-agent.md` |
+| Deep Agents | `typescript/deep-agents.md` | `python/deep-agents.md` |
+| Migrating to v1 | `typescript/migration-v1.md` | `python/migration-v1.md` |
 
-const model = new ChatAnthropic({ model: "claude-sonnet-5-6" });
-const agent = createReactAgent({ llm: model, tools: [searchTool] });
+## Sources
 
-const result = await agent.invoke({
-  messages: [{ role: "user", content: "Search for LangChain" }],
-});
-```
+| Kind | Name | Version | Checked | Source |
+|---|---|---|---|---|
+| npm | langchain | 1.6.16 | 2026-12-30 | https://docs.langchain.com/oss/javascript/langchain/overview |
+| npm | @langchain/core | 1.5.7 | 2026-12-30 | https://docs.langchain.com/oss/javascript/langchain/overview |
+| npm | @langchain/langgraph | 1.8.2 | 2026-12-30 | https://docs.langchain.com/oss/javascript/langgraph/overview |
+| npm | @langchain/langgraph-checkpoint-postgres | 1.3.0 | 2026-12-30 | https://docs.langchain.com/oss/javascript/langgraph/persistence |
+| npm | deepagents | 1.18.0 | 2026-12-30 | https://docs.langchain.com/oss/javascript/deepagents/overview |
+| npm | @langchain/anthropic | 1.6.12 | 2026-12-30 | https://docs.langchain.com/oss/javascript/integrations/chat/anthropic |
+| npm | @langchain/openai | 1.9.1 | 2026-12-30 | https://docs.langchain.com/oss/javascript/integrations/chat/openai |
+| npm | @langchain/google | 0.2.23 | 2026-12-30 | https://docs.langchain.com/oss/javascript/integrations/chat/google |
+| npm | @langchain/aws | 1.5.6 | 2026-12-30 | https://docs.langchain.com/oss/javascript/integrations/chat/bedrock_converse |
+| pypi | langchain | 1.7.1 | 2026-12-30 | https://docs.langchain.com/oss/python/langchain/overview |
+| pypi | langgraph | 1.3.6 | 2026-12-30 | https://docs.langchain.com/oss/python/langgraph/overview |
+| pypi | langgraph-checkpoint-postgres | 3.3.1 | 2026-12-30 | https://docs.langchain.com/oss/python/langgraph/persistence |
+| pypi | deepagents | 0.7.58 | 2026-12-30 | https://docs.langchain.com/oss/python/deepagents/overview |
+| pypi | langchain-anthropic | 1.9.3 | 2026-12-30 | https://docs.langchain.com/oss/python/integrations/chat/anthropic |
+| pypi | langchain-openai | 1.8.11 | 2026-12-30 | https://docs.langchain.com/oss/python/integrations/chat/openai |
+| pypi | langchain-google-genai | 4.6.1 | 2026-12-30 | https://docs.langchain.com/oss/python/integrations/chat/google_generative_ai |
+| pypi | langchain-aws | 1.10.6 | 2026-12-30 | https://docs.langchain.com/oss/python/integrations/chat/bedrock |
+| doc | Anthropic models | - | 2026-12-30 | https://platform.claude.com/docs/en/about-claude/model-deprecations |
+| doc | OpenAI models | - | 2026-12-30 | https://developers.openai.com/api/docs/deprecations |
+| doc | Google Gemini models | - | 2026-12-30 | https://ai.google.dev/gemini-api/docs/deprecations |
 
-### StateGraph (Custom Workflow)
-
-```typescript
-const AgentState = Annotation.Root({
-  messages: Annotation<BaseMessage[]>({
-    reducer: (x, y) => x.concat(y),
-  }),
-});
-
-const graph = new StateGraph(AgentState)
-  .addNode("agent", agentNode)
-  .addEdge(START, "agent")
-  .addConditionalEdges("agent", shouldContinue, {
-    tools: "tools",
-    end: END,
-  })
-  .compile({ checkpointer: new MemorySaver() });
-```
-
-### Memory
-
-```typescript
-// Short-term (thread-based)
-const checkpointer = new MemorySaver();
-const agent = createReactAgent({ llm, tools, checkpointer });
-
-await agent.invoke(input, {
-  configurable: { thread_id: "user-123" },
-});
-
-// Long-term (cross-thread)
-const store = new InMemoryStore();
-await store.put(["user", "123"], "preferences", { theme: "dark" });
-```
-
-### Streaming
-
-```typescript
-// Token streaming
-for await (const [msg, meta] of agent.stream(input, { streamMode: "messages" })) {
-  process.stdout.write(msg.text);
-}
-
-// Step streaming
-for await (const update of agent.stream(input, { streamMode: "updates" })) {
-  console.log(update);
-}
-```
-
-### Structured Output
-
-```typescript
-const schema = z.object({
-  answer: z.string(),
-  confidence: z.number(),
-});
-
-// ChatAnthropic: use "jsonSchema"; see references/tools/structured-output.md
-const structuredModel = model.withStructuredOutput(schema, { method: "jsonSchema" });
-const result = await structuredModel.invoke("What is 2+2?");
-```
-
-## Reference Loading Guide
-
-For detailed documentation, see the `references/` folder. Load only the documents you need.
-
-### Quick Navigation → `references/_index.md`
-
-Complete topic-based routing guide.
-
-### By Task
-
-| Task | Reference |
-|------|-----------|
-| Installation | `getting-started/install.md` |
-| Quick Start | `getting-started/quickstart.md` |
-| React Agent | `agents/react-agent.md` |
-| StateGraph Basics | `agents/graph-basics.md` |
-| StateGraph Advanced (Command, Send) | `agents/graph-advanced.md` |
-| Multi-Agent | `agents/supervisor.md` |
-| Conversation Memory | `memory/short-term.md` |
-| Persistent Storage | `memory/long-term.md` |
-| Streaming | `streaming/modes.md` |
-| Tool Definition | `tools/definition.md` |
-| Structured Output | `tools/structured-output.md` |
-| Human-in-the-Loop | `patterns/human-in-the-loop.md` |
-| Subgraph | `patterns/subgraphs.md` |
-| Workflow vs Agent | `patterns/workflows-agents.md` |
-| Anthropic | `integrations/anthropic.md` |
-| OpenAI | `integrations/openai.md` |
-| Google | `integrations/google.md` |
-| Middleware | `middleware/overview.md` |
-| Context Management | `advanced/context-engineering.md` |
-| Persistence | `advanced/persistence.md` |
-| Deep Agents | `deepagents/overview.md` |
-
-### Search Patterns
-
-Search for specific sections in large files:
-
-```bash
-# State definition
-grep -n "Annotation\|StateGraph\|z.object" <file>
-
-# Edge/Routing
-grep -n "addEdge\|addConditionalEdges\|Command\|Send" <file>
-
-# Memory
-grep -n "MemorySaver\|InMemoryStore\|checkpointer\|store" <file>
-
-# Streaming
-grep -n "streamMode\|streamEvents\|for await" <file>
-
-# Tool
-grep -n "tool(\|bindTools\|tool_calls" <file>
-```
-
-## File Structure
-
-```
-references/
-├── _index.md              # Topic-based routing
-├── getting-started/       # Installation, Quickstart
-├── agents/                # React Agent, StateGraph
-├── memory/                # Short-term, Long-term
-├── streaming/             # Stream modes
-├── tools/                 # Tool definition, Structured output
-├── patterns/              # HITL, Subgraph, Workflow
-├── integrations/          # Anthropic, OpenAI, Google, Azure, Bedrock
-├── middleware/            # Middleware system
-├── advanced/              # Context, Persistence, Durable
-├── migration/             # v1 migration guide
-└── deepagents/            # Deep Agents
-```
+Not verified: calls to real model APIs (no API keys were used; the examples ran with fake model replies); the PostgreSQL examples against a database (type-checked only).

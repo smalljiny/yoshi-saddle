@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 name: stack-frontend
 description: Frontend development patterns for React, Next.js, state management, performance optimization, and UI best practices.
 origin: ECC
@@ -114,21 +114,31 @@ export function DataLoader<T>({ url, children }: DataLoaderProps<T>) {
   const [error, setError] = useState<Error | null>(null)
 
   useEffect(() => {
+    let ignore = false // a slow reply for the previous url must not replace the new data
+    setLoading(true)
+    setError(null)
+
     fetch(url)
-      .then(res => res.json())
-      .then(setData)
-      .catch(setError)
-      .finally(() => setLoading(false))
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`) // fetch does not reject on 404 or 500
+        return res.json()
+      })
+      .then(result => { if (!ignore) setData(result) })
+      .catch(err => { if (!ignore) setError(err) })
+      .finally(() => { if (!ignore) setLoading(false) })
+
+    return () => { ignore = true }
   }, [url])
 
   return <>{children(data, loading, error)}</>
 }
 
 // Usage
+// If url can change, also pass key={url}: it resets the old data before the first render
 <DataLoader<Market[]> url="/api/markets">
   {(markets, loading, error) => {
     if (loading) return <Spinner />
-    if (error) return <Error error={error} />
+    if (error) return <ErrorMessage error={error} />
     return <MarketList markets={markets!} />
   }}
 </DataLoader>
@@ -171,27 +181,46 @@ export function useQuery<T>(
   const [error, setError] = useState<Error | null>(null)
   const [loading, setLoading] = useState(false)
 
+  // Callers pass new functions on every render. As dependencies they would refetch forever.
+  const latest = useRef({ fetcher, options })
+  useEffect(() => {
+    latest.current = { fetcher, options }
+  })
+  const lastRequest = useRef(0)
+
   const refetch = useCallback(async () => {
+    const request = ++lastRequest.current
     setLoading(true)
     setError(null)
 
     try {
-      const result = await fetcher()
+      const result = await latest.current.fetcher()
+      if (request !== lastRequest.current) return // a newer request has started
       setData(result)
-      options?.onSuccess?.(result)
+      latest.current.options?.onSuccess?.(result)
     } catch (err) {
+      if (request !== lastRequest.current) return
       const error = err as Error
       setError(error)
-      options?.onError?.(error)
+      latest.current.options?.onError?.(error)
     } finally {
-      setLoading(false)
+      if (request === lastRequest.current) setLoading(false)
     }
-  }, [fetcher, options])
+  }, [])
+
+  useEffect(() => {
+    setData(null) // data of the previous key
+    setError(null)
+  }, [key])
 
   useEffect(() => {
     if (options?.enabled !== false) {
       refetch()
+    } else {
+      setLoading(false)
     }
+    // On unmount, or when key or enabled changes: ignore the reply still in flight
+    return () => { lastRequest.current++ }
   }, [key, refetch, options?.enabled])
 
   return { data, error, loading, refetch }
@@ -200,9 +229,12 @@ export function useQuery<T>(
 // Usage
 const { data: markets, loading, error, refetch } = useQuery(
   'markets',
-  () => fetch('/api/markets').then(r => r.json()),
+  () => fetch('/api/markets').then(r => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    return r.json()
+  }),
   {
-    onSuccess: data => console.log('Fetched', data.length, 'markets'),
+    onSuccess: data => showToast(`Loaded ${data.length} markets`),
     onError: err => console.error('Failed:', err)
   }
 )
@@ -296,9 +328,9 @@ export function useMarkets() {
 ### Memoization
 
 ```typescript
-// PASS: useMemo for expensive computations
+// PASS: useMemo for expensive computations. Copy first: sort() changes the prop itself
 const sortedMarkets = useMemo(() => {
-  return markets.sort((a, b) => b.volume - a.volume)
+  return [...markets].sort((a, b) => b.volume - a.volume)
 }, [markets])
 
 // PASS: useCallback for functions passed to children
@@ -366,7 +398,7 @@ export function VirtualMarketList({ markets }: { markets: Market[] }) {
       >
         {virtualizer.getVirtualItems().map(virtualRow => (
           <div
-            key={virtualRow.index}
+            key={virtualRow.key}
             style={{
               position: 'absolute',
               top: 0,
@@ -432,7 +464,7 @@ export function CreateMarketForm() {
     return Object.keys(newErrors).length === 0
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault()
 
     if (!validate()) return
@@ -447,12 +479,15 @@ export function CreateMarketForm() {
 
   return (
     <form onSubmit={handleSubmit}>
+      <label htmlFor="market-name">Market name</label>
       <input
+        id="market-name"
         value={formData.name}
         onChange={e => setFormData(prev => ({ ...prev, name: e.target.value }))}
-        placeholder="Market name"
+        aria-invalid={!!errors.name}
+        aria-describedby={errors.name ? 'market-name-error' : undefined}
       />
-      {errors.name && <span className="error">{errors.name}</span>}
+      {errors.name && <span id="market-name-error" className="error">{errors.name}</span>}
 
       {/* Other fields */}
 
@@ -512,10 +547,10 @@ export class ErrorBoundary extends React.Component<
 
 ## Animation Patterns
 
-### Framer Motion Animations
+### Motion Animations
 
 ```typescript
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion, AnimatePresence } from 'motion/react'
 
 // PASS: List animations
 export function AnimatedMarketList({ markets }: { markets: Market[] }) {
@@ -572,12 +607,14 @@ export function Modal({ isOpen, onClose, children }: ModalProps) {
 export function Dropdown({ options, onSelect }: DropdownProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(0)
+  const listId = React.useId()
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault()
-        setActiveIndex(i => Math.min(i + 1, options.length - 1))
+        if (!isOpen) setIsOpen(true)
+        else setActiveIndex(i => Math.min(i + 1, options.length - 1))
         break
       case 'ArrowUp':
         e.preventDefault()
@@ -585,7 +622,8 @@ export function Dropdown({ options, onSelect }: DropdownProps) {
         break
       case 'Enter':
         e.preventDefault()
-        onSelect(options[activeIndex])
+        if (!isOpen) { setIsOpen(true); break }
+        if (options[activeIndex] !== undefined) onSelect(options[activeIndex])
         setIsOpen(false)
         break
       case 'Escape':
@@ -597,11 +635,15 @@ export function Dropdown({ options, onSelect }: DropdownProps) {
   return (
     <div
       role="combobox"
+      tabIndex={0}
+      aria-label="Options"
       aria-expanded={isOpen}
       aria-haspopup="listbox"
+      aria-controls={listId}
+      aria-activedescendant={isOpen ? `${listId}-${activeIndex}` : undefined}
       onKeyDown={handleKeyDown}
     >
-      {/* Dropdown implementation */}
+      {/* When open, render role="listbox" with id={listId}. Each option: role="option", id={`${listId}-${index}`}, aria-selected */}
     </div>
   )
 }
@@ -610,21 +652,15 @@ export function Dropdown({ options, onSelect }: DropdownProps) {
 ### Focus Management
 
 ```typescript
+// Does not trap Tab. For a full modal, use <dialog> with showModal(), and give it an accessible name
 export function Modal({ isOpen, onClose, children }: ModalProps) {
   const modalRef = useRef<HTMLDivElement>(null)
-  const previousFocusRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
-    if (isOpen) {
-      // Save currently focused element
-      previousFocusRef.current = document.activeElement as HTMLElement
-
-      // Focus modal
-      modalRef.current?.focus()
-    } else {
-      // Restore focus when closing
-      previousFocusRef.current?.focus()
-    }
+    if (!isOpen) return
+    const previousFocus = document.activeElement as HTMLElement | null
+    modalRef.current?.focus()
+    return () => previousFocus?.focus() // runs on close and on unmount
   }, [isOpen])
 
   return isOpen ? (
@@ -642,3 +678,13 @@ export function Modal({ isOpen, onClose, children }: ModalProps) {
 ```
 
 **Remember**: Modern frontend patterns enable maintainable, performant user interfaces. Choose patterns that fit your project complexity.
+
+## Sources
+
+| Kind | Name | Version | Checked | Source |
+|---|---|---|---|---|
+| npm | react | 19.3.1 | 2026-12-30 | https://react.dev/reference/react |
+| npm | motion | 15.0.3 | 2026-12-30 | https://motion.dev/docs/react |
+| npm | @tanstack/react-virtual | 3.15.5 | 2026-12-30 | https://tanstack.com/virtual/latest |
+
+Not verified: the animations and the virtual list in a real browser (type-checked only).

@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 name: stack-python
 description: Pythonic idioms, PEP 8 standards, type hints, and best practices for building robust, efficient, and maintainable Python applications.
 origin: ECC
@@ -78,13 +78,13 @@ def get_value(dictionary: dict, key: str) -> Any:
 ### Basic Type Annotations
 
 ```python
-from typing import Optional, List, Dict, Any
+from typing import Any
 
 def process_user(
     user_id: str,
-    data: Dict[str, Any],
+    data: dict[str, Any],
     active: bool = True
-) -> Optional[User]:
+) -> User | None:
     """Process a user and return the updated User or None."""
     if not active:
         return None
@@ -167,10 +167,10 @@ def load_config(path: str) -> Config:
 ```python
 def process_data(data: str) -> Result:
     try:
-        parsed = json.loads(data)
+        return Result(**json.loads(data))
     except json.JSONDecodeError as e:
         # Chain exceptions to preserve the traceback
-        raise ValueError(f"Failed to parse data: {data}") from e
+        raise ValueError("Failed to parse data") from e
 ```
 
 ### Custom Exception Hierarchy
@@ -450,7 +450,7 @@ import threading
 def fetch_url(url: str) -> str:
     """Fetch a URL (I/O-bound operation)."""
     import urllib.request
-    with urllib.request.urlopen(url) as response:
+    with urllib.request.urlopen(url, timeout=10) as response:
         return response.read().decode()
 
 def fetch_all_urls(urls: list[str]) -> dict[str, str]:
@@ -479,6 +479,10 @@ def process_all(datasets: list[list[int]]) -> list[int]:
     with concurrent.futures.ProcessPoolExecutor() as executor:
         results = list(executor.map(process_data, datasets))
     return results
+
+# Call it under this guard: worker processes import the main module again
+if __name__ == "__main__":
+    print(process_all([[1, 2], [3, 4]]))
 ```
 
 ### Async/Await for Concurrent I/O
@@ -493,8 +497,8 @@ async def fetch_async(url: str) -> str:
         async with session.get(url) as response:
             return await response.text()
 
-async def fetch_all(urls: list[str]) -> dict[str, str]:
-    """Fetch multiple URLs concurrently."""
+async def fetch_all(urls: list[str]) -> dict[str, str | BaseException]:
+    """Fetch multiple URLs concurrently. A failed URL maps to its exception."""
     tasks = [fetch_async(url) for url in urls]
     results = await asyncio.gather(*tasks, return_exceptions=True)
     return dict(zip(urls, results))
@@ -628,7 +632,7 @@ isort .
 
 # Linting
 ruff check .
-pylint mypackage/
+pylint src/mypackage/
 
 # Type checking
 mypy .
@@ -637,11 +641,11 @@ mypy .
 pytest --cov=mypackage --cov-report=html
 
 # Security scanning
-bandit -r .
+bandit -r src
 
 # Dependency management
 pip-audit
-safety check
+safety scan  # Needs a Safety account
 ```
 
 ### pyproject.toml Configuration
@@ -650,7 +654,7 @@ safety check
 [project]
 name = "mypackage"
 version = "1.0.0"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 dependencies = [
     "requests>=2.31.0",
     "pydantic>=2.0.0",
@@ -658,23 +662,29 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=7.4.0",
-    "pytest-cov>=4.1.0",
-    "black>=23.0.0",
-    "ruff>=0.1.0",
-    "mypy>=1.5.0",
+    "pytest>=9.0.0",
+    "pytest-cov>=7.0.0",
+    "black>=26.1.0",
+    "isort>=9.0.0",
+    "ruff>=0.17.0",
+    "mypy>=2.0.0",
 ]
 
 [tool.black]
 line-length = 88
-target-version = ['py39']
+target-version = ['py311']
+
+[tool.isort]
+profile = "black"
 
 [tool.ruff]
 line-length = 88
+
+[tool.ruff.lint]
 select = ["E", "F", "I", "N", "W"]
 
 [tool.mypy]
-python_version = "3.9"
+python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
@@ -750,3 +760,18 @@ except SpecificError as e:
 ```
 
 __Remember__: Python code should be readable, explicit, and follow the principle of least surprise. When in doubt, prioritize clarity over cleverness.
+
+## Sources
+
+| Kind | Name | Version | Checked | Source |
+|---|---|---|---|---|
+| pypi | ruff | 0.17.8 | 2026-12-30 | https://docs.astral.sh/ruff/configuration/ |
+| pypi | mypy | 2.5.0 | 2026-12-30 | https://mypy.readthedocs.io/en/stable/config_file.html |
+| pypi | black | 26.12.0 | 2026-12-30 | https://black.readthedocs.io/en/stable/ |
+| pypi | isort | 9.0.2 | 2026-12-30 | https://pycqa.github.io/isort/docs/configuration/black_compatibility.html |
+| pypi | pytest | 9.2.0 | 2026-12-30 | https://docs.pytest.org/en/stable/reference/customize.html |
+| pypi | pytest-cov | 7.1.0 | 2026-12-30 | https://pytest-cov.readthedocs.io/en/latest/ |
+| pypi | safety | 3.8.1 | 2026-12-30 | https://docs.safetycli.com/ |
+| doc | Python release status (3.11 or later) | - | 2026-12-30 | https://devguide.python.org/versions/ |
+
+Not verified: `safety scan` with a real account; `pylint`, `bandit`, and `pip-audit` on a real project; the short pattern examples, which were checked only for syntax.

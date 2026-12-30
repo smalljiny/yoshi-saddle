@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: stack-postgres
 description: PostgreSQL database patterns for query optimization, schema design, indexing, and security. Use when writing SQL queries or migrations, designing schemas, troubleshooting slow queries, implementing RLS, or working with *.sql, migrations/, schema.* files. Pairs with database-reviewer agent.
 origin: ECC
@@ -148,3 +148,21 @@ SELECT pg_reload_conf();
 ---
 
 *Based on Supabase Agent Skills (credit: Supabase team) (MIT License)*
+
+## Sources
+
+| Kind | Name | Version | Checked | Source |
+|---|---|---|---|---|
+| doc | PostgreSQL index types | - | 2026-12-30 | https://www.postgresql.org/docs/current/indexes-types.html |
+| doc | PostgreSQL multicolumn indexes | - | 2026-12-30 | https://www.postgresql.org/docs/current/indexes-multicolumn.html |
+| doc | PostgreSQL covering indexes | - | 2026-12-30 | https://www.postgresql.org/docs/current/indexes-index-only-scans.html |
+| doc | PostgreSQL row security | - | 2026-12-30 | https://www.postgresql.org/docs/current/ddl-rowsecurity.html |
+| doc | PostgreSQL INSERT | - | 2026-12-30 | https://www.postgresql.org/docs/current/sql-insert.html |
+| doc | PostgreSQL SELECT locking | - | 2026-12-30 | https://www.postgresql.org/docs/current/sql-select.html |
+| doc | PostgreSQL pg_stat_statements | - | 2026-12-30 | https://www.postgresql.org/docs/current/pgstatstatements.html |
+| doc | PostgreSQL connection settings | - | 2026-12-30 | https://www.postgresql.org/docs/current/runtime-config-connection.html |
+| doc | PostgreSQL client settings | - | 2026-12-30 | https://www.postgresql.org/docs/current/runtime-config-client.html |
+| doc | PostgreSQL monitoring statistics | - | 2026-12-30 | https://www.postgresql.org/docs/current/monitoring-stats.html |
+| doc | Supabase row level security | - | 2026-12-30 | https://supabase.com/docs/guides/database/postgres/row-level-security |
+
+Not verified: the SQL examples (compared with the documentation only, not run on a database).

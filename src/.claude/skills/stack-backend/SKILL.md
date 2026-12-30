@@ -1,7 +1,7 @@
 ---
-version: 2
+version: 4
 name: stack-backend
-description: Backend architecture patterns for Node.js/Fastify: API design, repository pattern, rate limiting, background jobs, and logging.
+description: "Backend architecture patterns for Node.js/Fastify: API design, repository pattern, rate limiting, background jobs, and logging."
 origin: ECC+SCE
 capabilities: [language-patterns, typescript, backend]
 ---
@@ -43,11 +43,20 @@ export async function userRoutes(fastify: FastifyInstance) {
 
 ```typescript
 import fp from 'fastify-plugin'
-import { FastifyInstance } from 'fastify'
+import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    authenticate: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>
+  }
+  interface FastifyRequest {
+    user: unknown // leave this out with @fastify/jwt, which declares it
+  }
+}
 
 // ✅ Encapsulated plugin with decorators
 export const authPlugin = fp(async (fastify: FastifyInstance) => {
-  fastify.decorate('authenticate', async (request, reply) => {
+  fastify.decorate('authenticate', async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const token = request.headers.authorization?.replace('Bearer ', '')
       if (!token) throw new Error('Missing token')
@@ -55,14 +64,16 @@ export const authPlugin = fp(async (fastify: FastifyInstance) => {
       const user = await verifyJwt(token)
       request.user = user
     } catch (err) {
-      reply.code(401).send({ error: 'Unauthorized' })
+      return reply.code(401).send({ error: 'Unauthorized' })
     }
   })
 })
 
-// ✅ Route-level authentication
+// ✅ Route-level authentication: register the plugin before the routes
+await fastify.register(authPlugin)
+
 fastify.get('/protected', {
-  preHandler: [fastify.authenticate]
+  onRequest: [fastify.authenticate]
 }, async (request, reply) => {
   return { user: request.user }
 })
@@ -74,39 +85,44 @@ fastify.get('/protected', {
 
 ```typescript
 // packages/database/src/repositories/base.repository.ts
-import { Collection, ObjectId, Document } from 'mongodb'
+import {
+  type Collection, type Document, type Filter, ObjectId, type OptionalUnlessRequiredId, type WithId
+} from 'mongodb'
+import { ValidationError } from '@packages/utils'
 
 export abstract class BaseRepository<T extends Document> {
   constructor(protected collection: Collection<T>) {}
 
   // ✅ Anti-corruption layer: id (string) ↔ _id (ObjectId)
-  protected toEntity(doc: T & { _id: ObjectId }): T & { id: string } {
+  protected toEntity(doc: WithId<T>): T & { id: string } {
     const { _id, ...rest } = doc
-    return { ...rest, id: _id.toHexString() } as T & { id: string }
+    return { ...rest, id: _id.toHexString() } as unknown as T & { id: string }
   }
 
   protected toObjectId(id: string): ObjectId {
+    if (!ObjectId.isValid(id)) throw new ValidationError('Invalid id') // new ObjectId('abc') throws a plain error
     return new ObjectId(id)
   }
 
   async findById(id: string): Promise<(T & { id: string }) | null> {
-    const doc = await this.collection.findOne({ _id: this.toObjectId(id) })
+    const doc = await this.collection.findOne({ _id: this.toObjectId(id) } as Filter<T>)
     return doc ? this.toEntity(doc) : null
   }
 
-  async findAll(filter: Partial<T> = {}): Promise<(T & { id: string })[]> {
+  // Build the filter from validated fields: a raw query such as { $ne: null } is an operator
+  async findAll(filter: Filter<T> = {}): Promise<(T & { id: string })[]> {
     const docs = await this.collection.find(filter).toArray()
     return docs.map(doc => this.toEntity(doc))
   }
 
   async create(data: Omit<T, '_id'>): Promise<T & { id: string }> {
-    const result = await this.collection.insertOne(data as T)
-    return this.toEntity({ ...data, _id: result.insertedId } as T & { _id: ObjectId })
+    const result = await this.collection.insertOne(data as OptionalUnlessRequiredId<T>)
+    return this.toEntity({ ...data, _id: result.insertedId } as unknown as WithId<T>)
   }
 
   async update(id: string, data: Partial<T>): Promise<(T & { id: string }) | null> {
     const result = await this.collection.findOneAndUpdate(
-      { _id: this.toObjectId(id) },
+      { _id: this.toObjectId(id) } as Filter<T>,
       { $set: data },
       { returnDocument: 'after' }
     )
@@ -114,7 +130,7 @@ export abstract class BaseRepository<T extends Document> {
   }
 
   async delete(id: string): Promise<boolean> {
-    const result = await this.collection.deleteOne({ _id: this.toObjectId(id) })
+    const result = await this.collection.deleteOne({ _id: this.toObjectId(id) } as Filter<T>)
     return result.deletedCount > 0
   }
 }
@@ -124,12 +140,14 @@ export abstract class BaseRepository<T extends Document> {
 
 ```typescript
 // packages/database/src/repositories/cacheable-base.repository.ts
-import { RedisClient } from '../cache/redis.client'
+import type { Redis } from 'ioredis'
+import type { Collection, Document } from 'mongodb'
+import { BaseRepository } from './base.repository'
 
 export abstract class CacheableBaseRepository<T extends Document> extends BaseRepository<T> {
   constructor(
     collection: Collection<T>,
-    protected redis: RedisClient,
+    protected redis: Redis,
     protected cachePrefix: string,
     protected ttl: number = 300 // 5 minutes
   ) {
@@ -138,7 +156,8 @@ export abstract class CacheableBaseRepository<T extends Document> extends BaseRe
 
   // ✅ Cache key pattern: {prefix}:{id}
   protected getCacheKey(id: string): string {
-    return `${this.cachePrefix}:${id}`
+    // Check the id before it reaches Redis: 'email:a@b.c' would read another key. This also lowercases it.
+    return `${this.cachePrefix}:${this.toObjectId(id).toHexString()}`
   }
 
   async findById(id: string): Promise<(T & { id: string }) | null> {
@@ -147,7 +166,7 @@ export abstract class CacheableBaseRepository<T extends Document> extends BaseRe
     // Check cache first
     const cached = await this.redis.get(cacheKey)
     if (cached) {
-      return JSON.parse(cached)
+      return JSON.parse(cached) // Date fields come back as strings: convert them in the subclass
     }
 
     // Cache miss - fetch from database
@@ -160,15 +179,17 @@ export abstract class CacheableBaseRepository<T extends Document> extends BaseRe
     return entity
   }
 
-  // ✅ Invalidate cache on mutations
+  // ✅ Write first, then invalidate. The other order lets a reader cache the old value again.
   async update(id: string, data: Partial<T>): Promise<(T & { id: string }) | null> {
+    const updated = await super.update(id, data)
     await this.redis.del(this.getCacheKey(id))
-    return super.update(id, data)
+    return updated
   }
 
   async delete(id: string): Promise<boolean> {
+    const deleted = await super.delete(id)
     await this.redis.del(this.getCacheKey(id))
-    return super.delete(id)
+    return deleted
   }
 
   async invalidateCache(id: string): Promise<void> {
@@ -183,6 +204,7 @@ export abstract class CacheableBaseRepository<T extends Document> extends BaseRe
 // apps/api/src/services/user.service.ts
 import { UserRepository } from '@packages/database'
 import { CreateUserDto, UpdateUserDto } from '@packages/types-shared'
+import { ConflictError, NotFoundError } from '@packages/utils'
 
 export class UserService {
   constructor(private userRepo: UserRepository) {}
@@ -197,20 +219,23 @@ export class UserService {
     // Hash password before storing
     const hashedPassword = await hashPassword(dto.password)
 
-    return this.userRepo.create({
+    const { password: _hash, ...user } = await this.userRepo.create({
       ...dto,
+      role: 'user', // set by the server, never by the request
       password: hashedPassword,
       createdAt: new Date()
     })
+    return user // never return the password hash
   }
 
   async updateUser(id: string, dto: UpdateUserDto) {
-    const user = await this.userRepo.findById(id)
-    if (!user) {
+    const updated = await this.userRepo.update(id, dto)
+    if (!updated) {
       throw new NotFoundError('User not found')
     }
 
-    return this.userRepo.update(id, dto)
+    const { password: _hash, ...user } = updated
+    return user // never return the password hash
   }
 }
 ```
@@ -227,7 +252,9 @@ const users = await collection
   .sort({ createdAt: -1 })
   .limit(10)
   .toArray()
+```
 
+```typescript
 // ❌ BAD: Fetch all fields
 const users = await collection.find({ status: 'active' }).toArray()
 ```
@@ -240,7 +267,9 @@ const posts = await postRepo.findAll()
 for (const post of posts) {
   post.author = await userRepo.findById(post.authorId)  // N queries
 }
+```
 
+```typescript
 // ✅ GOOD: Batch fetch with $in
 const posts = await postRepo.findAll()
 const authorIds = [...new Set(posts.map(p => p.authorId))]
@@ -256,23 +285,29 @@ posts.forEach(post => {
 
 ```typescript
 async function transferCredits(fromUserId: string, toUserId: string, amount: number) {
+  // A negative amount would move credits the other way
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Amount must be a positive integer')
+
   const session = client.startSession()
 
   try {
     await session.withTransaction(async () => {
       // Deduct from sender
-      await usersCollection.updateOne(
+      const debit = await usersCollection.updateOne(
         { _id: new ObjectId(fromUserId), credits: { $gte: amount } },
         { $inc: { credits: -amount } },
         { session }
       )
+      // An update that matches nothing is not an error. Throw, or the credit below still happens.
+      if (debit.modifiedCount !== 1) throw new Error('Insufficient credits')
 
       // Add to receiver
-      await usersCollection.updateOne(
+      const credit = await usersCollection.updateOne(
         { _id: new ObjectId(toUserId) },
         { $inc: { credits: amount } },
         { session }
       )
+      if (credit.modifiedCount !== 1) throw new Error('Receiver not found')
     })
   } finally {
     await session.endSession()
@@ -315,16 +350,17 @@ const CACHE_KEYS = {
 ```typescript
 // ✅ Pattern-based invalidation
 async function invalidateUserCache(userId: string) {
-  const keys = await redis.keys(`user:${userId}:*`)
-  if (keys.length > 0) {
-    await redis.del(...keys)
+  // SCAN works in small steps. KEYS blocks the whole Redis server.
+  for await (const keys of redis.scanStream({ match: `user:${userId}:*` })) {
+    if (keys.length > 0) await redis.del(...keys)
   }
   await redis.del(`user:${userId}`)
 }
 
 // ✅ Event-driven invalidation
-eventEmitter.on('user:updated', async (userId: string) => {
-  await invalidateUserCache(userId)
+eventEmitter.on('user:updated', (userId: string) => {
+  // Nothing awaits an event handler, so an unhandled rejection here would end the process
+  invalidateUserCache(userId).catch((err) => logger.error({ err }, 'Cache invalidation failed'))
 })
 ```
 
@@ -368,21 +404,32 @@ export class ValidationError extends AppError {
 
 ```typescript
 // apps/api/src/plugins/error-handler.ts
-import { FastifyError, FastifyReply, FastifyRequest } from 'fastify'
+import type { FastifyReply, FastifyRequest } from 'fastify'
+import { hasZodFastifySchemaValidationErrors } from 'fastify-type-provider-zod'
+import { MongoServerError } from 'mongodb'
 import { ZodError } from 'zod'
 import { AppError } from '@packages/utils'
 
 export function errorHandler(
-  error: FastifyError,
+  error: unknown,
   request: FastifyRequest,
   reply: FastifyReply
 ) {
-  // Zod validation error
+  // The request does not match the Zod schema of the route
+  if (hasZodFastifySchemaValidationErrors(error)) {
+    return reply.code(400).send({
+      success: false,
+      error: 'Validation failed',
+      details: error.validation.map(({ instancePath, message }) => ({ path: instancePath, message }))
+    })
+  }
+
+  // Zod error from your own parse() call on client input
   if (error instanceof ZodError) {
     return reply.code(400).send({
       success: false,
       error: 'Validation failed',
-      details: error.errors
+      details: error.issues
     })
   }
 
@@ -396,7 +443,7 @@ export function errorHandler(
   }
 
   // MongoDB duplicate key error
-  if (error.name === 'MongoServerError' && (error as any).code === 11000) {
+  if (error instanceof MongoServerError && error.code === 11000) {
     return reply.code(409).send({
       success: false,
       error: 'Duplicate entry',
@@ -404,8 +451,15 @@ export function errorHandler(
     })
   }
 
+  // Fastify and plugin errors, such as a broken JSON body (400) or a rate limit (429).
+  // The message goes to the client. Catch errors from HTTP clients yourself: they can carry their own statusCode.
+  const { statusCode, message } = (error ?? {}) as { statusCode?: unknown; message?: unknown }
+  if (typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500) {
+    return reply.code(statusCode).send({ success: false, error: message })
+  }
+
   // Unexpected error
-  request.log.error(error)
+  request.log.error({ err: error }, 'Unexpected error')
   return reply.code(500).send({
     success: false,
     error: 'Internal server error'
@@ -421,25 +475,34 @@ export function errorHandler(
 // apps/auth/src/plugins/jwt.ts
 import fp from 'fastify-plugin'
 import fastifyJwt from '@fastify/jwt'
+import { FastifyReply, FastifyRequest } from 'fastify'
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    authenticate: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>
+  }
+}
 
 export const jwtPlugin = fp(async (fastify) => {
   fastify.register(fastifyJwt, {
     secret: process.env.JWT_SECRET!,
-    sign: { expiresIn: '7d' }
+    sign: { expiresIn: '15m' } // a role in the token stays valid until it expires
   })
 
-  fastify.decorate('authenticate', async (request, reply) => {
+  fastify.decorate('authenticate', async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       await request.jwtVerify()
     } catch (err) {
-      reply.code(401).send({ error: 'Unauthorized' })
+      return reply.code(401).send({ error: 'Unauthorized' })
     }
   })
 })
 
-// Usage in routes
+// Usage in routes: register the plugin first
+await fastify.register(jwtPlugin)
+
 fastify.get('/me', {
-  preHandler: [fastify.authenticate]
+  onRequest: [fastify.authenticate]
 }, async (request) => {
   return { user: request.user }
 })
@@ -461,15 +524,15 @@ export function requirePermission(permission: Permission) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const user = request.user as { role: Role }
 
-    if (!rolePermissions[user.role].includes(permission)) {
-      reply.code(403).send({ error: 'Insufficient permissions' })
+    if (!rolePermissions[user.role]?.includes(permission)) {
+      return reply.code(403).send({ error: 'Insufficient permissions' })
     }
   }
 }
 
 // Usage
 fastify.delete('/users/:id', {
-  preHandler: [fastify.authenticate, requirePermission('delete')]
+  onRequest: [fastify.authenticate, requirePermission('delete')]
 }, deleteUserHandler)
 ```
 
@@ -483,7 +546,7 @@ import { z } from 'zod'
 
 export const userSchema = z.object({
   id: z.string(),
-  email: z.string().email(),
+  email: z.email(),
   name: z.string().min(2).max(100),
   role: z.enum(['admin', 'moderator', 'user']),
   createdAt: z.date(),
@@ -492,6 +555,7 @@ export const userSchema = z.object({
 
 export const createUserSchema = userSchema.omit({
   id: true,
+  role: true, // a client must not choose its own role
   createdAt: true,
   updatedAt: true
 }).extend({
@@ -510,19 +574,31 @@ export type UpdateUserDto = z.infer<typeof updateUserSchema>
 
 ### Fastify Schema Integration
 
+Fastify expects JSON Schema, so a Zod schema in `schema.body` stops the server from starting. Connect Zod with `fastify-type-provider-zod` (it also needs `@fastify/swagger` and `openapi-types`):
+
 ```typescript
+import Fastify from 'fastify'
+import {
+  serializerCompiler,
+  validatorCompiler,
+  type ZodTypeProvider
+} from 'fastify-type-provider-zod'
 import { createUserSchema } from '@packages/types-shared'
 
+const fastify = Fastify().withTypeProvider<ZodTypeProvider>()
+fastify.setValidatorCompiler(validatorCompiler)
+fastify.setSerializerCompiler(serializerCompiler)
+fastify.setErrorHandler(errorHandler)
+
 fastify.post('/users', {
-  schema: {
-    body: createUserSchema
-  },
-  preHandler: async (request) => {
-    // Zod validation
-    request.body = createUserSchema.parse(request.body)
-  }
-}, createUserHandler)
+  schema: { body: createUserSchema }
+}, async (request, reply) => {
+  const { email, name } = request.body // parsed and typed; an invalid body gets a 400
+  return reply.code(201).send({ email, name })
+})
 ```
+
+After this, use Zod for every schema in the app, including `response` schemas. A plain JSON Schema no longer works.
 
 ## Monorepo Patterns
 
@@ -572,11 +648,13 @@ export function getConfig() {
 ```typescript
 import Fastify from 'fastify'
 import fastifyRateLimit from '@fastify/rate-limit'
-import Redis from 'ioredis'
+import { Redis } from 'ioredis'
 
 const redis = new Redis(process.env.REDIS_URL!)
 
-const app = Fastify()
+// Trust only the addresses of your proxies. `true` lets a client fake its IP. A number trusts no proxy,
+// so every client behind the proxy shares one limit.
+const app = Fastify({ trustProxy: ['10.0.0.0/8'] })
 
 // Configure rate limiting with Redis store (multi-instance safe)
 await app.register(fastifyRateLimit, {
@@ -593,9 +671,6 @@ await app.register(fastifyRateLimit, {
     message: `Rate limit exceeded. Retry after ${context.after}`,
   }),
 })
-
-// Trust proxy — set to number of proxy hops, not true (avoids header spoofing)
-const app = Fastify({ trustProxy: 1 })
 ```
 
 > **Local-dev only** — If you need a simple in-memory limiter for local development:
@@ -620,11 +695,12 @@ const app = Fastify({ trustProxy: 1 })
 
 > **⚠️ Data loss risk**: An in-memory queue loses all pending jobs on process restart, crash, or deploy. Never use it for work that must not be lost (payments, emails, indexing).
 
-**Recommended approach**: Persist the job before returning 202. Use BullMQ (Redis-backed), pg-boss (Postgres), or a cloud queue (SQS/Pub-Sub) for durability, retry, and dead-letter handling.
+**Recommended approach**: Persist the job before returning 202. Use BullMQ (Redis-backed), pg-boss (Postgres), or a cloud queue (SQS/Pub-Sub) for durability and retry.
 
 ```typescript
 import { Queue, Worker } from 'bullmq'
-import Redis from 'ioredis'
+import { Redis } from 'ioredis'
+import { z } from 'zod'
 
 const connection = new Redis(process.env.REDIS_URL!, { maxRetriesPerRequest: null })
 
@@ -632,7 +708,9 @@ const connection = new Redis(process.env.REDIS_URL!, { maxRetriesPerRequest: nul
 const indexQueue = new Queue<{ marketId: string }>('market-indexing', { connection })
 
 export async function POST(request: Request) {
-  const { marketId } = await request.json()
+  const body = z.object({ marketId: z.string().min(1) }).safeParse(await request.json().catch(() => null))
+  if (!body.success) return Response.json({ success: false, error: 'Invalid body' }, { status: 400 })
+  const { marketId } = body.data
 
   // Job is persisted in Redis before we respond — survives restarts
   await indexQueue.add('index', { marketId }, {
@@ -654,7 +732,7 @@ const worker = new Worker<{ marketId: string }>(
 )
 
 worker.on('failed', (job, err) => {
-  // Structured error logging — job goes to dead-letter after max attempts
+  // After the last attempt the job stays in the failed set: BullMQ has no dead-letter queue
   console.error({ jobId: job?.id, marketId: job?.data.marketId, error: err.message })
 })
 ```
@@ -728,12 +806,28 @@ export async function GET(request: Request) {
 
   try {
     const markets = await fetchMarkets()
-    return NextResponse.json({ success: true, data: markets })
+    return Response.json({ success: true, data: markets })
   } catch (error) {
     logger.error('Failed to fetch markets', error as Error, { requestId })
-    return NextResponse.json({ error: 'Internal error' }, { status: 500 })
+    return Response.json({ error: 'Internal error' }, { status: 500 })
   }
 }
 ```
 
 **Remember**: Backend patterns enable scalable, maintainable server-side applications. Choose patterns that fit your complexity level.
+
+## Sources
+
+| Kind | Name | Version | Checked | Source |
+|---|---|---|---|---|
+| npm | fastify | 5.12.10 | 2026-12-30 | https://fastify.dev/docs/latest/ |
+| npm | fastify-plugin | 6.0.1 | 2026-12-30 | https://github.com/fastify/fastify-plugin |
+| npm | fastify-type-provider-zod | 7.0.0 | 2026-12-30 | https://github.com/turkerdev/fastify-type-provider-zod |
+| npm | zod | 4.6.7 | 2026-12-30 | https://zod.dev/v4/changelog |
+| npm | @fastify/jwt | 10.2.10 | 2026-12-30 | https://github.com/fastify/fastify-jwt |
+| npm | @fastify/rate-limit | 11.3.1 | 2026-12-30 | https://github.com/fastify/fastify-rate-limit |
+| npm | mongodb | 8.0.0 | 2026-12-30 | https://www.mongodb.com/docs/drivers/node/current/ |
+| npm | ioredis | 6.2.0 | 2026-12-30 | https://github.com/redis/ioredis |
+| npm | bullmq | 6.9.8 | 2026-12-30 | https://docs.bullmq.io/ |
+
+Not verified: the MongoDB, Redis, and BullMQ examples against real servers (they were type-checked and ran with fake clients).
