@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 description: Run a deterministic harness health audit and return a prioritized scorecard.
 category: harness-management
 ---
@@ -47,9 +47,17 @@ Return:
 
 ## After the audit
 
+Before the first user-facing message of this section, run `node .harness/scripts/lang.js resolve --kind=conversation` once.
+If it exits non-zero or its stdout is not exactly `ko` or `en`, use `en`.
+In the same step, Read the catalogs this file references: `.harness/i18n/<lang>/commands/harness/audit.md` for the chosen language and `.harness/i18n/en/commands/harness/audit.md`.
+Resolve each reference token with the chosen language. If any catalog file or ID is missing, Read `.claude/rules/common/component-boundaries.md` (Message Catalogs > Failure Policy) and follow it.
+
 If the score is below 80%:
-- Invoke **harness-optimizer** agent to propose and apply the top fix. Immediately before the delegation, run `node .harness/scripts/lang.js resolve --kind=conversation`, `--kind=docs`, and `--kind=commit`; for each dimension, if the resolve exits non-zero or its stdout is not exactly `ko` or `en`, use `en`. Put `Language: conversation=<ko|en> docs=<ko|en> commit=<ko|en>` as the first line of the delegation prompt.
-- Re-run after each change to measure progress
+- Invoke the **harness-optimizer** agent with `Mode: propose` on the line after the Language line. Immediately before each delegation, run `node .harness/scripts/lang.js resolve --kind=conversation`, `--kind=docs`, and `--kind=commit`; for each dimension, if the resolve exits non-zero or its stdout is not exactly `ko` or `en`, use `en`. Put `Language: conversation=<ko|en> docs=<ko|en> commit=<ko|en>` as the first line of the delegation prompt.
+- Show the full proposal, including its change text, then call `AskUserQuestion` with {{ask:APPLY_FIX|APPLY|STOP}}. `{file}` is the proposed file and `{reason}` the one-line reason from the proposal. Answer-required IDs: `APPLY_FIX_Q`, `APPLY_FIX_HEADER`, `APPLY_FIX_APPLY_LABEL`, `APPLY_FIX_APPLY_DESC`, `APPLY_FIX_STOP_LABEL`, `APPLY_FIX_STOP_DESC`. When any is in neither catalog, print the diagnostics of the Failure Policy and stop without delegating again.
+- `APPLY`: invoke **harness-optimizer** again with `Mode: apply` and the approved proposal copied verbatim, including its change text, in the prompt. It applies the change, re-runs the audit, and reports the score change
+- `STOP`: change nothing
+- Other input: invoke it again with `Mode: propose` and the input, then ask again
 
 ## Example
 

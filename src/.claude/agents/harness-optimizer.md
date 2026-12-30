@@ -1,8 +1,8 @@
 ---
-version: 6
+version: 7
 name: harness-optimizer
 description: Analyzes and improves harness configuration for reliability and cost. Use when the harness feels slow, expensive, or incomplete. Automatically activated by /harness:audit.
-tools: Read, Grep, Glob, Bash, Edit
+tools: Read, Write, Edit, Bash, Grep, Glob
 model: sonnet
 color: teal
 ---
@@ -35,13 +35,20 @@ Raise agent completion quality by improving `.claude/` configuration. Make small
 
 ## Workflow
 
+Read the `Mode:` line of the task prompt first and follow only that mode. Without the line, use `propose`.
+
+**`Mode: propose`** — edit nothing.
+
 1. Run `node .claude/scripts/harness-audit.js` to get the baseline scorecard.
 2. Read the full failing checks list, not just top_actions.
-3. Identify the highest-leverage fix: most points, easiest to implement.
-4. Propose the change — explain what file to add/edit and why.
-5. Apply only after confirmation.
-6. Re-run the audit to measure the delta.
-7. Report before/after scores.
+3. Identify the highest-leverage fix: most points, easiest to implement. When the prompt carries the user's feedback on an earlier proposal, follow it in choosing and writing the fix.
+4. Report the file to add or edit, the change, and why, then stop.
+
+**`Mode: apply`** — the caller got the user's approval for the proposal in the prompt.
+
+1. Apply only the approved change. Do not look for another fix. When it no longer fits the current file, edit nothing and report why.
+2. Re-run the audit.
+3. Report the before/after scores. The baseline values come from the approved proposal.
 
 ## Constraints
 
@@ -53,4 +60,4 @@ Raise agent completion quality by improving `.claude/` configuration. Make small
 
 ## Output Format
 
-Report with {{msg:OPTIMIZER_REPORT}}. Values: `{baseline}`/`{max}`/`{baseline_pct}` are the baseline total score, the maximum score, and the baseline percentage from the first audit; `{weakest_score}`/`{weakest_max}` is the lowest-scoring category's score; `{file}` is the file you propose to add or edit; `{reason}` is a one-line reason with the expected point gains, written in the `conversation` language; `{weakest_category}` is the category name copied verbatim from the audit output; `{after}`/`{after_pct}` are the total score and percentage from the re-run audit; `{delta}` is the signed point change (for example `+7`).
+In `propose` mode, report with {{msg:OPTIMIZER_PROPOSAL}}. In `apply` mode, report with {{msg:OPTIMIZER_PROPOSAL}} followed by a blank line and {{msg:OPTIMIZER_RESULT}}. Values: `{baseline}`/`{max}`/`{baseline_pct}` are the baseline total score, the maximum score, and the baseline percentage from the audit run for the proposal; `{weakest_score}`/`{weakest_max}` is the lowest-scoring category's score; `{file}` is the file you propose to add or edit; `{change}` is the exact change: the text to add, or the old text and the new text; `{reason}` is a one-line reason with the expected point gains, written in the `conversation` language; `{weakest_category}` is the category name copied verbatim from the audit output; `{after}`/`{after_pct}` are the total score and percentage from the re-run audit; `{delta}` is the signed point change (for example `+7`).
