@@ -205,21 +205,22 @@
 - **Done**: 65f3d5c1dcc266678ef8b55b6fcfe35b20955345
 - **Commit**: `fix(skill): stack-backend의 Zod 4 오류 처리와 스키마 연결을 고친다`
 
-### [ ] Story 10: stack-nextjs 다시 쓰기와 stack-frontend 고치기
+### [x] Story 10: stack-nextjs 다시 쓰기와 stack-frontend 고치기
 - **Type**: config
 - **Goal**: Next.js 빌드와 `proxy`, Motion 패키지 이름을 현재 문서에 맞춘다.
 - **Tasks**:
-  - [ ] T10.1 — Rewrite stack-nextjs in English for current Next.js
+  - [x] T10.1 — Rewrite stack-nextjs in English for current Next.js
     - Turbopack은 `next build`에서도 기본이고 `--webpack`으로 끈다. `middleware`는 `proxy`로 바뀌었다
-  - [ ] T10.2 — Replace framer-motion with motion/react in stack-frontend
-  - [ ] T10.3 — Test the examples, add both Sources tables, and self-sync
+  - [x] T10.2 — Replace framer-motion with motion/react in stack-frontend
+  - [x] T10.3 — Test the examples, add both Sources tables, and self-sync
 - **Completion Criteria**:
-  - [ ] `grep -rn -e '--no-turbopack' -e 'framer-motion' src/.claude/skills/stack-nextjs src/.claude/skills/stack-frontend`가 출력 없이 1로 끝난다
-  - [ ] 임시 Next.js 프로젝트에서 문서의 빌드 명령과 `proxy` 예제가 통과하고, 애니메이션 예제가 타입 검사를 통과한다
-  - [ ] `git diff HEAD -- src/.claude/skills/stack-frontend/SKILL.md`에서 삭제된 `##`·`###` 제목은 `### Framer Motion Animations`뿐이다
-  - [ ] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-nextjs`와 `stack-frontend`가 없다
-  - [ ] 두 `SKILL.md`가 `version: 3`이다
-  - [ ] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+  - [x] `grep -rn -e '--no-turbopack' -e 'framer-motion' src/.claude/skills/stack-nextjs src/.claude/skills/stack-frontend`가 출력 없이 1로 끝난다
+  - [x] 임시 Next.js 프로젝트에서 문서의 빌드 명령과 `proxy` 예제가 통과하고, 애니메이션 예제가 타입 검사를 통과한다
+  - [x] `git diff HEAD -- src/.claude/skills/stack-frontend/SKILL.md`에서 삭제된 `##`·`###` 제목은 `### Framer Motion Animations`뿐이다
+  - [x] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-nextjs`와 `stack-frontend`가 없다
+  - [x] 두 `SKILL.md`가 `version: 3`이다
+  - [x] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+- **Done**: ea8964387cdc037e0d7f50eef0a3dd84635bad4b
 - **Commit**: `fix(skill): stack-nextjs와 stack-frontend를 현재 버전에 맞춘다`
 
 ### [ ] Story 11: stack-e2e-testing 다시 쓰기
