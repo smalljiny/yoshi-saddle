@@ -143,5 +143,5 @@ await agent.invoke({ messages: [{ role: "user", content: "Read /workspace/a.md" 
 - `mode` is only `"allow"` or `"deny"`. Any other value allows the call; use `interruptOn` for approval.
 - The rules cover only the built-in file tools, not your own tools.
 - Tell the agent to pass a path inside `/workspace` to `glob` and `grep`. Without a path they search from `/`, which is denied here.
-- With `FilesystemBackend`, the rules also check the real file name, so `.ENV` does not get around a rule for `.env` on a disk that ignores case.
+- With `FilesystemBackend` on a disk that ignores case (the macOS default), a deny rule for `.env` stops `.ENV` only when a file named `.env` exists. It does not stop reading a file saved as `.Env`, or creating `.ENV` where there is no `.env`. Keep secrets outside `rootDir`.
 - With a backend that has `execute`, `permissions` is refused with an error: use `interruptOn` or a sandbox there. The exception is a `CompositeBackend` where every rule path is under a route.

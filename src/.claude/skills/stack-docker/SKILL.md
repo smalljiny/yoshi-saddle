@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 name: stack-docker
 description: Docker and Docker Compose patterns for local development, container security, networking, volume strategies, and multi-service orchestration.
 origin: ECC
@@ -142,7 +142,7 @@ services:
     volumes: !reset []                # Drop the dev bind mount
     command: !reset null              # Use the CMD of the production image
     ports: !override
-      - "3000:3000"                   # Drop this when a reverse proxy runs in the same network
+      - "3000:3000"                   # Use "ports: !reset []" when a reverse proxy runs in the same network
     environment:
       - NODE_ENV=production
       - DATABASE_URL=postgres://postgres:${POSTGRES_PASSWORD:?set it in .env}@db:5432/app_dev

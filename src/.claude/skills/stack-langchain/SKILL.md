@@ -1,5 +1,5 @@
 ---
-version: 11
+version: 12
 name: stack-langchain
 description: LangChain, LangGraph, and Deep Agents implementation guide for TypeScript and Python. Use when building or changing AI agents, workflows, or multi-agent applications with these libraries, or when moving code from LangChain 0.x to v1. Covers agents, tools, structured output, middleware, human approval, memory, streaming, graphs, and persistence.
 origin: SCE
