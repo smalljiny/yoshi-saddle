@@ -19,7 +19,7 @@
 
 | 필드 | 값 |
 |------|----|
-| `version` | `4` |
+| `version` | `8` |
 | `name` | `skill-registry` |
 | `description` | capability 기반 스킬 탐색이 필요할 때 로드. 스킬 이름을 모를 때, 여러 후보 중 동적 선택이 필요할 때, search-adapter 계약 구현 시 |
 | `origin` | `harness` |
@@ -68,7 +68,7 @@
 
 **다중 매치 쿼리** (그룹 태그만 사용 시 의도적으로 여러 개 반환):
 ```
-[language-patterns, python]   → stack-python + stack-claude-api (호출측이 선택)
+[language-patterns, python]   → stack-python + stack-claude-api + stack-langchain (호출측이 선택)
 [language-patterns, typescript]→ 6개 스킬 (호출측이 선택)
 [search-adapter]              → 설치된 모든 어댑터 반환
 ```
@@ -103,7 +103,7 @@ capabilities: [search-adapter, <provider-tag>]
 | stack-fastify | `[language-patterns, typescript, fastify]` |
 | stack-backend | `[language-patterns, typescript, backend]` |
 | stack-frontend | `[language-patterns, typescript, react]` |
-| stack-langchain | `[language-patterns, typescript, langchain]` |
+| stack-langchain | `[language-patterns, python, typescript, langchain]` |
 | stack-nextjs | `[language-patterns, typescript, nextjs]` |
 | stack-claude-api | `[language-patterns, python, typescript, claude-api]` |
 | stack-python-test | `[testing, python]` |

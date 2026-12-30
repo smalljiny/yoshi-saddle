@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 name: skill-registry
 description: >
   Use this skill whenever a command or skill needs to dynamically discover which
@@ -202,10 +202,9 @@ Steps:
 
 Some queries intentionally return multiple skills. For example:
 
-- `[language-patterns, python]` matches both `stack-python` and `stack-claude-api`
-  (the Claude API skill includes Python SDK patterns). Use `[language-patterns, python, claude-api]`
-  to target the Claude API skill specifically, or `[language-patterns, python]` and pick the
-  first non-claude-api result for general Python patterns.
+- `[language-patterns, python]` matches `stack-python`, `stack-claude-api`, and `stack-langchain`
+  (the last two cover both Python and TypeScript). Add `claude-api` or `langchain` to target one of
+  them. For general Python patterns, pick `stack-python` from the results.
 - `[language-patterns, typescript]` matches 6+ skills. Add a framework tag to narrow:
   `[language-patterns, typescript, fastify]`, `[language-patterns, typescript, react]`, etc.
 

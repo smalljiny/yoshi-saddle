@@ -105,19 +105,20 @@
 - **Done**: 94e04ae548ea9a2f244106c2fda83222931e300f
 - **Commit**: `feat(skill): LangGraph 그래프·저장·하위 그래프·워크플로를 두 언어로 쓴다`
 
-### [ ] Story 5: stack-langchain 메모리, 스트리밍, 다중 에이전트
+### [x] Story 5: stack-langchain 메모리, 스트리밍, 다중 에이전트
 - **Type**: config
 - **Goal**: 메모리, 스트리밍, 다중 에이전트를 두 언어로 쓴다.
 - **Tasks**:
-  - [ ] T5.1 — Write memory.md, streaming.md, and multi-agent.md in both languages
+  - [x] T5.1 — Write memory.md, streaming.md, and multi-agent.md in both languages
     - `memory.md` 하나에 단기와 장기 메모리를 함께 둔다
-  - [ ] T5.2 — Delete the old memory, streaming, and supervisor references
-  - [ ] T5.3 — Update the topic table, test the examples, and self-sync
+  - [x] T5.2 — Delete the old memory, streaming, and supervisor references
+  - [x] T5.3 — Update the topic table, test the examples, and self-sync
 - **Completion Criteria**:
-  - [ ] 두 언어 폴더에 세 파일이 있고, `references/memory/`, `references/streaming/`, `references/agents/`가 없다
-  - [ ] 두 언어의 예제가 예제 시험을 통과하고, `SKILL.md`가 가리키는 모든 `references/` 파일이 있다
-  - [ ] `grep -n '^version: 9' src/.claude/skills/stack-langchain/SKILL.md`가 1줄을 출력한다
-  - [ ] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+  - [x] 두 언어 폴더에 세 파일이 있고, `references/memory/`, `references/streaming/`, `references/agents/`가 없다
+  - [x] 두 언어의 예제가 예제 시험을 통과하고, `SKILL.md`가 가리키는 모든 `references/` 파일이 있다
+  - [x] `grep -n '^version: 9' src/.claude/skills/stack-langchain/SKILL.md`가 1줄을 출력한다
+  - [x] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+- **Done**: 1b389bd6b4670f290fa58da4d5eb48164bb69e85
 - **Commit**: `feat(skill): LangChain 메모리·스트리밍·다중 에이전트를 두 언어로 쓴다`
 
 ### [ ] Story 6: stack-langchain Deep Agents, v1 이전, 옛 문서 제거 완료

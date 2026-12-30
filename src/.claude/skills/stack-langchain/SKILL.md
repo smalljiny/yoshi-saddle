@@ -1,9 +1,9 @@
 ---
-version: 9
+version: 10
 name: stack-langchain
-description: LangChain and LangGraph TypeScript 1.0 implementation guide. This skill should be used when building AI agents, workflows, RAG systems, or multi-agent applications using LangChain/LangGraph in TypeScript. Covers agent patterns, memory management, streaming, tools, integrations, and Deep Agents.
+description: LangChain, LangGraph, and Deep Agents implementation guide for TypeScript and Python. Use when building or changing AI agents, workflows, or multi-agent applications with these libraries, or when moving code from LangChain 0.x to v1. Covers agents, tools, structured output, middleware, human approval, memory, streaming, graphs, and persistence.
 origin: SCE
-capabilities: [language-patterns, typescript, langchain]
+capabilities: [language-patterns, python, typescript, langchain]
 ---
 
 # LangChain and LangGraph
@@ -51,8 +51,8 @@ Paths are relative to `references/`.
 | Subgraphs | `typescript/subgraphs.md` | `python/subgraphs.md` |
 | Workflows | `typescript/workflows.md` | `python/workflows.md` |
 | Multi-agent | `typescript/multi-agent.md` | `python/multi-agent.md` |
-| Deep Agents | `deepagents/overview.md`, `deepagents/quickstart.md`, `deepagents/customization.md` | not available yet |
-| Migrating to v1 | `migration/langchain-v1.md`, `migration/langgraph-v1.md` | not available yet |
+| Deep Agents | `typescript/deep-agents.md` | `python/deep-agents.md` |
+| Migrating to v1 | `typescript/migration-v1.md` | `python/migration-v1.md` |
 
 ## Sources
 
@@ -62,6 +62,7 @@ Paths are relative to `references/`.
 | npm | @langchain/core | 1.5.7 | 2026-12-30 | https://docs.langchain.com/oss/javascript/langchain/overview |
 | npm | @langchain/langgraph | 1.8.2 | 2026-12-30 | https://docs.langchain.com/oss/javascript/langgraph/overview |
 | npm | @langchain/langgraph-checkpoint-postgres | 1.3.0 | 2026-12-30 | https://docs.langchain.com/oss/javascript/langgraph/persistence |
+| npm | deepagents | 1.18.0 | 2026-12-30 | https://docs.langchain.com/oss/javascript/deepagents/overview |
 | npm | @langchain/anthropic | 1.6.12 | 2026-12-30 | https://docs.langchain.com/oss/javascript/integrations/chat/anthropic |
 | npm | @langchain/openai | 1.9.1 | 2026-12-30 | https://docs.langchain.com/oss/javascript/integrations/chat/openai |
 | npm | @langchain/google | 0.2.23 | 2026-12-30 | https://docs.langchain.com/oss/javascript/integrations/chat/google |
@@ -69,6 +70,7 @@ Paths are relative to `references/`.
 | pypi | langchain | 1.7.1 | 2026-12-30 | https://docs.langchain.com/oss/python/langchain/overview |
 | pypi | langgraph | 1.3.6 | 2026-12-30 | https://docs.langchain.com/oss/python/langgraph/overview |
 | pypi | langgraph-checkpoint-postgres | 3.3.1 | 2026-12-30 | https://docs.langchain.com/oss/python/langgraph/persistence |
+| pypi | deepagents | 0.7.58 | 2026-12-30 | https://docs.langchain.com/oss/python/deepagents/overview |
 | pypi | langchain-anthropic | 1.9.3 | 2026-12-30 | https://docs.langchain.com/oss/python/integrations/chat/anthropic |
 | pypi | langchain-openai | 1.8.11 | 2026-12-30 | https://docs.langchain.com/oss/python/integrations/chat/openai |
 | pypi | langchain-google-genai | 4.6.1 | 2026-12-30 | https://docs.langchain.com/oss/python/integrations/chat/google_generative_ai |
