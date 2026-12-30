@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 name: stack-langchain
 description: LangChain and LangGraph TypeScript 1.0 implementation guide. This skill should be used when building AI agents, workflows, RAG systems, or multi-agent applications using LangChain/LangGraph in TypeScript. Covers agent patterns, memory management, streaming, tools, integrations, and Deep Agents.
 origin: SCE
@@ -41,9 +41,9 @@ Paths are relative to `references/`.
 | Agents | `typescript/create-agent.md` | `python/create-agent.md` |
 | Tools | `typescript/tools.md` | `python/tools.md` |
 | Structured output | `typescript/structured-output.md` | `python/structured-output.md` |
-| Middleware | `middleware/overview.md` | not available yet |
-| Human approval | `patterns/human-in-the-loop.md` | not available yet |
-| Context | `advanced/context-engineering.md` | not available yet |
+| Middleware | `typescript/middleware.md` | `python/middleware.md` |
+| Human approval | `typescript/human-in-the-loop.md` | `python/human-in-the-loop.md` |
+| Context | `typescript/context.md` | `python/context.md` |
 | Memory | `memory/short-term.md`, `memory/long-term.md` | not available yet |
 | Streaming | `streaming/modes.md` | not available yet |
 | Graphs | `agents/graph-basics.md`, `agents/graph-advanced.md` | not available yet |

@@ -50,20 +50,21 @@
 - **Done**: ec6b0edc63bd7444bb46afd48f9f1d0cd9918310
 - **Commit**: `fix(skill): stack-langchain의 종료 모델을 바꾸고 언어별 구조를 만든다`
 
-### [ ] Story 2: stack-langchain 에이전트, 도구, 구조화된 출력
+### [x] Story 2: stack-langchain 에이전트, 도구, 구조화된 출력
 - **Type**: config
 - **Goal**: 에이전트 작성의 기본 주제를 `createAgent`와 `create_agent` 기준으로 두 언어에 쓴다.
 - **Tasks**:
-  - [ ] T2.1 — Write agents.md, tools.md, and structured-output.md in both languages
-  - [ ] T2.2 — Delete agents/react-agent.md and the old tools references
-  - [ ] T2.3 — Update the topic table, test the examples, and self-sync
+  - [x] T2.1 — Write agents.md, tools.md, and structured-output.md in both languages
+  - [x] T2.2 — Delete agents/react-agent.md and the old tools references
+  - [x] T2.3 — Update the topic table, test the examples, and self-sync
 - **Completion Criteria**:
-  - [ ] `references/typescript/`와 `references/python/`에 세 파일이 있고, `references/agents/react-agent.md`와 `references/tools/`가 없다
-  - [ ] `grep -rn -e 'createReactAgent' -e 'create_react_agent' src/.claude/skills/stack-langchain/references/typescript src/.claude/skills/stack-langchain/references/python`이 출력 없이 1로 끝난다
-  - [ ] 두 언어에서 가짜 모델로 도구 호출과 구조화된 출력을 실행한 예제 시험이 통과한다
-  - [ ] `SKILL.md`가 가리키는 모든 `references/` 파일이 있다
-  - [ ] `grep -n '^version: 6' src/.claude/skills/stack-langchain/SKILL.md`가 1줄을 출력한다
-  - [ ] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+  - [x] `references/typescript/`와 `references/python/`에 세 파일이 있고, `references/agents/react-agent.md`와 `references/tools/`가 없다
+  - [x] `grep -rn -e 'createReactAgent' -e 'create_react_agent' src/.claude/skills/stack-langchain/references/typescript src/.claude/skills/stack-langchain/references/python`이 출력 없이 1로 끝난다
+  - [x] 두 언어에서 가짜 모델로 도구 호출과 구조화된 출력을 실행한 예제 시험이 통과한다
+  - [x] `SKILL.md`가 가리키는 모든 `references/` 파일이 있다
+  - [x] `grep -n '^version: 6' src/.claude/skills/stack-langchain/SKILL.md`가 1줄을 출력한다
+  - [x] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+- **Done**: f97539d7cc71cdf04f807f02a07c51da073b67cc
 - **Commit**: `feat(skill): LangChain 에이전트·도구·구조화된 출력을 두 언어로 쓴다`
 
 ### [ ] Story 3: stack-langchain 미들웨어, 사람 승인, 컨텍스트
