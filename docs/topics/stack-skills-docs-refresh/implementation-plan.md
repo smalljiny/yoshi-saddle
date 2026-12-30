@@ -67,23 +67,24 @@
 - **Done**: f97539d7cc71cdf04f807f02a07c51da073b67cc
 - **Commit**: `feat(skill): LangChain 에이전트·도구·구조화된 출력을 두 언어로 쓴다`
 
-### [ ] Story 3: stack-langchain 미들웨어, 사람 승인, 컨텍스트
+### [x] Story 3: stack-langchain 미들웨어, 사람 승인, 컨텍스트
 - **Type**: config
 - **Goal**: 권한 검사와 승인이 실제로 적용되는 예제를 두 언어로 쓴다.
 - **Tasks**:
-  - [ ] T3.1 — Write middleware.md, human-in-the-loop.md, and context.md in both languages
+  - [x] T3.1 — Write middleware.md, human-in-the-loop.md, and context.md in both languages
     - 기존 문서의 `createReactAgent` 관련 경고는 Story 6의 v1 이전 문서로 옮긴다
-  - [ ] T3.2 — Delete the old middleware, HITL, and context-engineering references
-  - [ ] T3.3 — Run the approval and permission regression tests in both languages
+  - [x] T3.2 — Delete the old middleware, HITL, and context-engineering references
+  - [x] T3.3 — Run the approval and permission regression tests in both languages
     - 승인 전과 거절 뒤에 도구가 실행되지 않고, 승인 뒤에만 실행된다
     - 권한 검사가 거부한 도구 호출은 실행되지 않는다
-  - [ ] T3.4 — Update the topic table, test the other examples, and self-sync
+  - [x] T3.4 — Update the topic table, test the other examples, and self-sync
 - **Completion Criteria**:
-  - [ ] 두 언어 폴더에 세 파일이 있고, `references/middleware/`, `references/patterns/human-in-the-loop.md`, `references/advanced/context-engineering.md`가 없다
-  - [ ] TypeScript와 Python의 승인 시험과 권한 시험이 `testRuns`에서 `exitCode` 0이다
-  - [ ] 나머지 예제가 예제 시험을 통과하고, `SKILL.md`가 가리키는 모든 `references/` 파일이 있다
-  - [ ] `grep -n '^version: 7' src/.claude/skills/stack-langchain/SKILL.md`가 1줄을 출력한다
-  - [ ] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+  - [x] 두 언어 폴더에 세 파일이 있고, `references/middleware/`, `references/patterns/human-in-the-loop.md`, `references/advanced/context-engineering.md`가 없다
+  - [x] TypeScript와 Python의 승인 시험과 권한 시험이 `testRuns`에서 `exitCode` 0이다
+  - [x] 나머지 예제가 예제 시험을 통과하고, `SKILL.md`가 가리키는 모든 `references/` 파일이 있다
+  - [x] `grep -n '^version: 7' src/.claude/skills/stack-langchain/SKILL.md`가 1줄을 출력한다
+  - [x] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+- **Done**: 4462fdf63e84a1d23f3fd9f3249a01978c73e954
 - **Commit**: `feat(skill): LangChain 미들웨어·사람 승인·컨텍스트를 두 언어로 쓴다`
 
 ### [ ] Story 4: stack-langchain 그래프, 저장과 재개, 하위 그래프, 워크플로
