@@ -24,29 +24,30 @@
 
 ## Story List
 
-### [ ] Story 1: stack-langchain 뼈대, 시작하기, 모델 제공사
+### [x] Story 1: stack-langchain 뼈대, 시작하기, 모델 제공사
 - **Type**: config
 - **Goal**: 종료되는 모델 이름을 없애고 언어별 구조의 진입점을 만든다.
 - **Tasks**:
-  - [ ] T1.1 — Rewrite stack-langchain SKILL.md as the language and topic router
+  - [x] T1.1 — Rewrite stack-langchain SKILL.md as the language and topic router
     - 스펙 3.1의 언어 판별, 도구 선택 기준, 주제 목록, 출처 표만 둔다. 지금의 코드 예제(Quick Reference)는 뺀다
     - 주제 표의 열은 Topic, TypeScript, Python이다. 옮기지 않은 주제는 기존 파일을 가리키고 Python 칸은 `not available yet`으로 둔다
     - 표가 같은 역할을 하므로 `references/_index.md`를 지운다
-  - [ ] T1.2 — Write getting-started.md and models.md for TypeScript and Python
+  - [x] T1.2 — Write getting-started.md and models.md for TypeScript and Python
     - `models.md`: Anthropic, OpenAI, Google, Azure, Bedrock. TypeScript의 Gemini는 `@langchain/google`
     - OpenAI 기본 모델 후보는 `gpt-6-luna`이며 공식 목록에서 확인한다
-  - [ ] T1.3 — Delete the old getting-started and integrations references
-  - [ ] T1.4 — Replace retired model names in the remaining old references
+  - [x] T1.3 — Delete the old getting-started and integrations references
+  - [x] T1.4 — Replace retired model names in the remaining old references
     - `migration/langchain-v1.md`, `streaming/modes.md`
-  - [ ] T1.5 — Test the examples, add the Sources table, and self-sync
+  - [x] T1.5 — Test the examples, add the Sources table, and self-sync
 - **Completion Criteria**:
-  - [ ] `grep -rn -e 'gpt-4' -e 'o1-preview' -e 'o1-mini' -e 'gemini-1' -e '@langchain/google-genai' src/.claude/skills/stack-langchain --include='*.md' --exclude-dir='python'`가 출력 없이 1로 끝난다
-  - [ ] `grep -rn -e 'gpt-4' -e 'o1-preview' -e 'o1-mini' -e 'gemini-1' src/.claude/skills/stack-langchain/references/python`이 출력 없이 1로 끝난다
-  - [ ] `SKILL.md`가 가리키는 모든 `references/` 파일이 있고, `references/_index.md`, `references/getting-started/`, `references/integrations/`가 없다
-  - [ ] 두 언어의 새 예제가 예제 시험을 통과한다
-  - [ ] `## Sources`에 설치한 패키지 행과 OpenAI, Google, Anthropic 모델 목록의 `doc` 행이 있고, `Not verified:`에 실제 모델 API 호출이 있다
-  - [ ] `grep -n '^version: 5' src/.claude/skills/stack-langchain/SKILL.md`가 1줄을 출력한다
-  - [ ] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+  - [x] `grep -rn -e 'gpt-4' -e 'o1-preview' -e 'o1-mini' -e 'gemini-1' -e '@langchain/google-genai' src/.claude/skills/stack-langchain --include='*.md' --exclude-dir='python'`가 출력 없이 1로 끝난다
+  - [x] `grep -rn -e 'gpt-4' -e 'o1-preview' -e 'o1-mini' -e 'gemini-1' src/.claude/skills/stack-langchain/references/python`이 출력 없이 1로 끝난다
+  - [x] `SKILL.md`가 가리키는 모든 `references/` 파일이 있고, `references/_index.md`, `references/getting-started/`, `references/integrations/`가 없다
+  - [x] 두 언어의 새 예제가 예제 시험을 통과한다
+  - [x] `## Sources`에 설치한 패키지 행과 OpenAI, Google, Anthropic 모델 목록의 `doc` 행이 있고, `Not verified:`에 실제 모델 API 호출이 있다
+  - [x] `grep -n '^version: 5' src/.claude/skills/stack-langchain/SKILL.md`가 1줄을 출력한다
+  - [x] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+- **Done**: ec6b0edc63bd7444bb46afd48f9f1d0cd9918310
 - **Commit**: `fix(skill): stack-langchain의 종료 모델을 바꾸고 언어별 구조를 만든다`
 
 ### [ ] Story 2: stack-langchain 에이전트, 도구, 구조화된 출력
