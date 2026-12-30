@@ -121,29 +121,30 @@
 - **Done**: 1b389bd6b4670f290fa58da4d5eb48164bb69e85
 - **Commit**: `feat(skill): LangChain 메모리·스트리밍·다중 에이전트를 두 언어로 쓴다`
 
-### [ ] Story 6: stack-langchain Deep Agents, v1 이전, 옛 문서 제거 완료
+### [x] Story 6: stack-langchain Deep Agents, v1 이전, 옛 문서 제거 완료
 - **Type**: config
 - **Goal**: 마지막 옛 문서를 없애고 Python 지원을 탐색 태그와 문서에 반영한다.
 - **Tasks**:
-  - [ ] T6.1 — Write deep-agents.md and migration-v1.md in both languages
+  - [x] T6.1 — Write deep-agents.md and migration-v1.md in both languages
     - `migration-v1.md`에 `createReactAgent`가 `middleware`와 `interruptOn`을 오류 없이 무시한다는 경고를 둔다. Python은 `create_react_agent`의 동작을 확인해 쓴다
-  - [ ] T6.2 — Delete the last old references (deepagents/ and migration/)
-  - [ ] T6.3 — Add the python capability and Python to the description
-  - [ ] T6.4 — Align skill-registry SKILL.md and docs/specs/meta/skill-registry.md
+  - [x] T6.2 — Delete the last old references (deepagents/ and migration/)
+  - [x] T6.3 — Add the python capability and Python to the description
+  - [x] T6.4 — Align skill-registry SKILL.md and docs/specs/meta/skill-registry.md
     - `[language-patterns, python]` 다중 매치 설명, `stack-langchain` 태그, 문서의 `version` 값
-  - [ ] T6.5 — Retest all examples in both languages on one version set
+  - [x] T6.5 — Retest all examples in both languages on one version set
     - 스펙 3.4의 세 회귀 시험을 포함한다. Deep Agents는 셸 실행 도구 이름이 `execute`이고 승인 전에 실행되지 않는지 본다
-  - [ ] T6.6 — Finalize the Sources table with the retested versions and self-sync
+  - [x] T6.6 — Finalize the Sources table with the retested versions and self-sync
 - **Completion Criteria**:
-  - [ ] `ls src/.claude/skills/stack-langchain/references`가 `python`과 `typescript`만 출력한다
-  - [ ] `ls src/.claude/skills/stack-langchain/references/typescript`와 `ls src/.claude/skills/stack-langchain/references/python`의 파일 이름이 같다. 한쪽에만 있는 주제는 `SKILL.md`에 이유가 있다
-  - [ ] `grep -rl -e 'createReactAgent' -e 'create_react_agent' src/.claude/skills/stack-langchain`이 두 언어의 `migration-v1.md`만 출력한다
-  - [ ] 승인, 권한, `execute` 회귀 시험이 두 언어 모두 `testRuns`에서 `exitCode` 0이고, 나머지 예제 시험도 통과한다
-  - [ ] `grep -n 'not available yet' src/.claude/skills/stack-langchain/SKILL.md`가 출력 없이 1로 끝난다
-  - [ ] `grep -n '^capabilities:.*python.*langchain' src/.claude/skills/stack-langchain/SKILL.md`가 1줄을 출력하고, `docs/specs/meta/skill-registry.md`의 태그와 같다
-  - [ ] 모든 `npm`과 `pypi` 행의 `Version`이 T6.5에서 설치한 버전과 같다
-  - [ ] `stack-langchain`은 `version: 10`, `skill-registry`는 `version: 8`이고 `docs/specs/meta/skill-registry.md`에 적힌 값도 `8`이다
-  - [ ] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+  - [x] `ls src/.claude/skills/stack-langchain/references`가 `python`과 `typescript`만 출력한다
+  - [x] `ls src/.claude/skills/stack-langchain/references/typescript`와 `ls src/.claude/skills/stack-langchain/references/python`의 파일 이름이 같다. 한쪽에만 있는 주제는 `SKILL.md`에 이유가 있다
+  - [x] `grep -rl -e 'createReactAgent' -e 'create_react_agent' src/.claude/skills/stack-langchain`이 두 언어의 `migration-v1.md`만 출력한다
+  - [x] 승인, 권한, `execute` 회귀 시험이 두 언어 모두 `testRuns`에서 `exitCode` 0이고, 나머지 예제 시험도 통과한다
+  - [x] `grep -n 'not available yet' src/.claude/skills/stack-langchain/SKILL.md`가 출력 없이 1로 끝난다
+  - [x] `grep -n '^capabilities:.*python.*langchain' src/.claude/skills/stack-langchain/SKILL.md`가 1줄을 출력하고, `docs/specs/meta/skill-registry.md`의 태그와 같다
+  - [x] 모든 `npm`과 `pypi` 행의 `Version`이 T6.5에서 설치한 버전과 같다
+  - [x] `stack-langchain`은 `version: 10`, `skill-registry`는 `version: 8`이고 `docs/specs/meta/skill-registry.md`에 적힌 값도 `8`이다
+  - [x] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+- **Done**: 42929c0dae2b009ec5980faeaf99f578cf2f795d
 - **Commit**: `feat(skill): stack-langchain의 Python 지원을 마치고 옛 문서를 없앤다`
 
 ### [ ] Story 7: 스킬 버전 점검 명령
