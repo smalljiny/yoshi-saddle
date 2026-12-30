@@ -1,7 +1,7 @@
 # Contract: Spec Document Format
 
 - **Producer**: Claude brainstorming skill (content) + `/flow-spec` (persistence)
-- **Consumer**: `/flow-spec` split check in a new Step 4 round (before the first review), Codex `spec-review` skill (quality validation)
+- **Consumer**: `/flow-spec` split check in a new Step 4 round (before the first review), the selected review engine running the `spec-review` skill (quality validation)
 
 This contract defines the section structure a spec document must have and the criteria for judging a mergeable PR unit.
 `/flow-spec` injects this file as the format reference when it invokes brainstorming.

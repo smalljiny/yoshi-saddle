@@ -1,5 +1,5 @@
 ---
-version: 14
+version: 15
 name: plan-review
 description: >-
   Review an implementation plan against an 8-point quality gate. Resolves plan
@@ -146,7 +146,7 @@ Use that contract as the expected structure of the plan under review (Story fiel
 
 Apply the checklist in `references/checklist-template.md`.
 
-**Commit 섹션 검증** (warning level, not a separate check — apply within check 4 "Completion Criteria Verifiable"):
+**Commit field validation** (warning level, not a separate check — apply within check 4 "Completion Criteria Verifiable"):
 
 For each Story block that contains a `**Commit**:` field:
 - `type` must be one of: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `ci` → warn if not
@@ -155,15 +155,6 @@ For each Story block that contains a `**Commit**:` field:
 - Each Story's commit should reflect only that Story's output → flag if the message appears to cover multiple Stories
 
 **If a Story has no `**Commit**` field**: skip Commit validation for that Story (backward-compatible). Do not fail the plan for missing Commit fields.
-
-**Task 라인 first-line subject 검증** (warning level, fold-in within check 4 "Completion Criteria Verifiable"):
-
-For each Story's `**Tasks**:` list, validate every `- [ ] T<storyN>.<taskM> — <subject>` line:
-- Subject must be non-empty → warn if missing
-- Subject must be 80 characters or fewer → warn if exceeded
-- Subject must be a single-line imperative phrase (TaskCreate-compatible) → warn if line wraps or contains markup
-
-This check produces warnings; it does not add a 9th checklist item — Checklist remains 8 fixed lines.
 
 ### 3. Produce decision
 

@@ -1,7 +1,7 @@
 # Contract: Spec Decisions Record
 
 - **Producer**: Claude `/flow-spec` (Step 3 draft save, Step 1 header recovery, Step 4 auto-review loop, Step 5 manual reflection)
-- **Consumers**: Codex `spec-review` (resolution check for accepted decisions, re-raise check against rejected decisions), Claude `/flow-spec` early warning (baseline line count, Reset, Round position)
+- **Consumers**: the selected review engine running the `spec-review` skill (resolution check for accepted decisions, re-raise check against rejected decisions), Claude `/flow-spec` early warning (baseline line count, Reset, Round position)
 
 ## File Location
 

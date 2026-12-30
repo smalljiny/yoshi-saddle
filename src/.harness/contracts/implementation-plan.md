@@ -1,7 +1,7 @@
 # Contract: Implementation Plan Document
 
 - **Producer**: Claude planner agent (invoked by `/flow-plan`)
-- **Consumer**: Codex `plan-review` skill (validates against spec), Claude `/flow-impl` (executes Stories)
+- **Consumer**: the selected review engine running the `plan-review` skill (validates against spec), Claude `/flow-impl` (executes Stories)
 
 ## File Location
 
