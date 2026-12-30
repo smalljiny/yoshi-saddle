@@ -148,10 +148,76 @@ auto_start 모드: 승인 없이 바로 구현을 시작합니다. (config.dev_i
 [FAIL] {criterion} — {evidence}
 ```
 
-## NO_COMMIT_FIELD
+## START_Q
 
 ```text
-이 Story에 **Commit** 필드가 없습니다. commit을 건너뛰시겠습니까? (y/skip)
+위 작업 계획으로 {story_id} {story_name} 구현을 시작하시겠습니까? 계획을 바꾸려면 기타 답변에 내용을 입력하세요.
+```
+
+## START_HEADER
+
+```text
+구현 시작
+```
+
+## START_GO_LABEL
+
+```text
+시작
+```
+
+## START_GO_DESC
+
+```text
+이 Story를 구현합니다.
+```
+
+## START_STOP_LABEL
+
+```text
+중단
+```
+
+## START_STOP_DESC
+
+```text
+지금은 구현하지 않습니다. /flow-impl을 다시 실행하면 이어 갑니다.
+```
+
+## NO_COMMIT_Q
+
+```text
+{story_id}에 **Commit** 필드가 없습니다. commit을 건너뛰시겠습니까?
+```
+
+## NO_COMMIT_HEADER
+
+```text
+커밋 필드 없음
+```
+
+## NO_COMMIT_SKIP_LABEL
+
+```text
+건너뛰기
+```
+
+## NO_COMMIT_SKIP_DESC
+
+```text
+commit 없이 Story를 완료로 기록합니다.
+```
+
+## NO_COMMIT_STOP_LABEL
+
+```text
+중단
+```
+
+## NO_COMMIT_STOP_DESC
+
+```text
+Story를 완료로 기록하지 않습니다.
 ```
 
 ## AUTO_COMMIT_DONE
@@ -187,7 +253,49 @@ auto_commit: {commit_message}
 ## COMMIT_CONFIRM_Q
 
 ```text
-지금 commit하시겠습니까? (y/n/skip)
+이 Story를 지금 commit하시겠습니까? {commit_subject}
+```
+
+## COMMIT_CONFIRM_HEADER
+
+```text
+커밋
+```
+
+## COMMIT_CONFIRM_COMMIT_LABEL
+
+```text
+commit
+```
+
+## COMMIT_CONFIRM_COMMIT_DESC
+
+```text
+위에 표시한 파일을 commit합니다.
+```
+
+## COMMIT_CONFIRM_SKIP_LABEL
+
+```text
+건너뛰기
+```
+
+## COMMIT_CONFIRM_SKIP_DESC
+
+```text
+commit 없이 Story를 완료로 기록합니다.
+```
+
+## COMMIT_CONFIRM_STOP_LABEL
+
+```text
+중단
+```
+
+## COMMIT_CONFIRM_STOP_DESC
+
+```text
+commit하지 않고 Story도 완료로 기록하지 않습니다.
 ```
 
 ## STORY_COMPLETE_TITLE

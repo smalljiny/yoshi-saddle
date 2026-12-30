@@ -64,10 +64,40 @@ origin remote이 없습니다. git remote add origin <url> 로 먼저 추가하�
 ## OVERWRITE_Q
 
 ```text
-덮어쓰시겠습니까? (y/n)
+config.git에 위 값이 이미 저장돼 있습니다. 새 값으로 바꾸는 단계로 진행하시겠습니까?
 ```
 
-## DETECTED_CONFIRM
+## OVERWRITE_HEADER
+
+```text
+덮어쓰기
+```
+
+## OVERWRITE_CONTINUE_LABEL
+
+```text
+진행
+```
+
+## OVERWRITE_CONTINUE_DESC
+
+```text
+저장하기 전에 감지된 값을 확인합니다.
+```
+
+## OVERWRITE_STOP_LABEL
+
+```text
+중단
+```
+
+## OVERWRITE_STOP_DESC
+
+```text
+저장된 값을 유지합니다.
+```
+
+## DETECTED_VALUES
 
 ```text
 감지된 git 설정:
@@ -75,8 +105,42 @@ origin remote이 없습니다. git remote add origin <url> 로 먼저 추가하�
   pullRemote   : {pull_remote}
   baseBranch   : {base_branch}
   branchPattern: {branch_pattern}
+```
 
-이 값으로 저장하시겠습니까? (y/n 또는 수정할 필드명=값 입력)
+## DETECTED_Q
+
+```text
+위에 표시한 git 설정을 저장하시겠습니까? 고치려면 기타 답변에 필드명=값(예: baseBranch=develop)을 입력하세요.
+```
+
+## DETECTED_HEADER
+
+```text
+git 설정
+```
+
+## DETECTED_SAVE_LABEL
+
+```text
+저장
+```
+
+## DETECTED_SAVE_DESC
+
+```text
+네 값을 config.git에 저장합니다. baseBranch가 정해져 있어야 합니다.
+```
+
+## DETECTED_STOP_LABEL
+
+```text
+중단
+```
+
+## DETECTED_STOP_DESC
+
+```text
+아무것도 저장하지 않습니다.
 ```
 
 ## UNKNOWN_FIELD

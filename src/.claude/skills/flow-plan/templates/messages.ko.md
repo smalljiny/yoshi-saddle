@@ -26,7 +26,13 @@
 ## TOPIC_SELECT_Q
 
 ```text
-플랜할 토픽 번호를 선택하세요:
+어느 토픽을 플랜할까요? 선택지에 없는 토픽은 기타 답변에 목록 번호를 입력하세요.
+```
+
+## TOPIC_SELECT_HEADER
+
+```text
+토픽 선택
 ```
 
 ## GATE_FAILED
@@ -38,11 +44,40 @@ spec:confirmed 상태여야 합니다.
 먼저 /flow-spec {topic}을 실행하여 스펙 리뷰를 통과하세요.
 ```
 
-## SWITCH_CONFIRM
+## TOPIC_SWITCH_Q
 
 ```text
-현재 작업 중인 토픽: {current_topic}
-{topic}으로 전환하시겠습니까? (y/n)
+현재 작업 중인 토픽은 {current_topic}입니다. {topic}으로 전환하시겠습니까?
+```
+
+## TOPIC_SWITCH_HEADER
+
+```text
+토픽 전환
+```
+
+## TOPIC_SWITCH_SWITCH_LABEL
+
+```text
+전환
+```
+
+## TOPIC_SWITCH_SWITCH_DESC
+
+```text
+{topic}을 현재 토픽으로 바꾸고 계획을 작성합니다.
+```
+
+## TOPIC_SWITCH_KEEP_LABEL
+
+```text
+전환 안 함
+```
+
+## TOPIC_SWITCH_KEEP_DESC
+
+```text
+{current_topic}을 유지하고 중단합니다.
 ```
 
 ## SWITCH_DECLINED

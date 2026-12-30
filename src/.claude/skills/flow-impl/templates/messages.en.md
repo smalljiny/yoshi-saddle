@@ -148,10 +148,76 @@ user declined to skip commit (no **Commit** field)
 [FAIL] {criterion} — {evidence}
 ```
 
-## NO_COMMIT_FIELD
+## START_Q
 
 ```text
-This Story has no **Commit** field. Skip the commit? (y/skip)
+Start implementing {story_id} {story_name} with the work plan above? To change the plan, enter the change as the other answer.
+```
+
+## START_HEADER
+
+```text
+Start
+```
+
+## START_GO_LABEL
+
+```text
+Start
+```
+
+## START_GO_DESC
+
+```text
+Implement this Story.
+```
+
+## START_STOP_LABEL
+
+```text
+Stop
+```
+
+## START_STOP_DESC
+
+```text
+Implement nothing now. Run /flow-impl again to resume.
+```
+
+## NO_COMMIT_Q
+
+```text
+{story_id} has no **Commit** field. Skip the commit?
+```
+
+## NO_COMMIT_HEADER
+
+```text
+No commit
+```
+
+## NO_COMMIT_SKIP_LABEL
+
+```text
+Skip the commit
+```
+
+## NO_COMMIT_SKIP_DESC
+
+```text
+Mark the Story done without a commit.
+```
+
+## NO_COMMIT_STOP_LABEL
+
+```text
+Stop
+```
+
+## NO_COMMIT_STOP_DESC
+
+```text
+Do not mark the Story done.
 ```
 
 ## AUTO_COMMIT_DONE
@@ -187,7 +253,49 @@ Files to stage: {files}
 ## COMMIT_CONFIRM_Q
 
 ```text
-Commit now? (y/n/skip)
+Commit this Story now? {commit_subject}
+```
+
+## COMMIT_CONFIRM_HEADER
+
+```text
+Commit
+```
+
+## COMMIT_CONFIRM_COMMIT_LABEL
+
+```text
+Commit
+```
+
+## COMMIT_CONFIRM_COMMIT_DESC
+
+```text
+Commit the files shown above.
+```
+
+## COMMIT_CONFIRM_SKIP_LABEL
+
+```text
+Skip
+```
+
+## COMMIT_CONFIRM_SKIP_DESC
+
+```text
+Mark the Story done without a commit.
+```
+
+## COMMIT_CONFIRM_STOP_LABEL
+
+```text
+Stop
+```
+
+## COMMIT_CONFIRM_STOP_DESC
+
+```text
+Do not commit and do not mark the Story done.
 ```
 
 ## STORY_COMPLETE_TITLE

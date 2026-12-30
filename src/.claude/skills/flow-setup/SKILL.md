@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 name: flow-setup
 description: Configure project-level settings in dev-context.json. Subcommand `git` auto-detects git remotes and saves config.git.* fields used by /flow-pr, /flow-docs, and /flow-review.
 origin: harness
@@ -119,20 +119,20 @@ node .harness/scripts/dev-context.js read --field=config.git.branchPattern
 
 When reading each field, an empty line from `dev-context.js read` (trimmed to `""`) means the field is unset — render it as {{msg:UNSET_VALUE}}. "All four are empty" means all four reads returned empty strings.
 
-If any of the four values is non-empty, show the current block: {{msg:CURRENT_TITLE}} (decoration part), then {{msg:CURRENT_VALUES}} (target part; `{push_remote}`, `{pull_remote}`, `{base_branch}`, `{branch_pattern}` are the saved values, each unset one shown as the `UNSET_VALUE` message), a blank line, and {{msg:OVERWRITE_Q}} (question part). Answer-required IDs: `CURRENT_VALUES`, `OVERWRITE_Q`, and `UNSET_VALUE` when at least one field is unset. Apply the answer-required check before printing the block: if any is absent from both catalog files, print only the diagnostics — none of the block, not even the title or a question of your own — and do not change `config.git` or continue to Step 8. `CURRENT_TITLE` is decoration: if it alone is absent, print `[missing message: CURRENT_TITLE]` as the first line and print the rest normally.
-- `n`: stop without changes
-- `y`: continue to Step 8
+If any of the four values is non-empty, show the current block: {{msg:CURRENT_TITLE}} (decoration part), then {{msg:CURRENT_VALUES}} (target part; `{push_remote}`, `{pull_remote}`, `{base_branch}`, `{branch_pattern}` are the saved values, each unset one shown as the `UNSET_VALUE` message), and call `AskUserQuestion` with {{ask:OVERWRITE|CONTINUE|STOP}} (question part). Answer-required IDs: `CURRENT_VALUES`, `OVERWRITE_Q`, `OVERWRITE_HEADER`, `OVERWRITE_CONTINUE_LABEL`, `OVERWRITE_CONTINUE_DESC`, `OVERWRITE_STOP_LABEL`, `OVERWRITE_STOP_DESC`, and `UNSET_VALUE` when at least one field is unset. Apply the answer-required check before printing the block: if any is absent from both catalog files, print only the diagnostics — none of the block, not even the title or a question of your own — and do not change `config.git` or continue to Step 8. `CURRENT_TITLE` is decoration: if it alone is absent, print `[missing message: CURRENT_TITLE]` as the first line and print the rest normally.
+- `STOP`: stop without changes
+- `CONTINUE`: continue to Step 8
 
 If all four are empty, skip this step and go directly to Step 8.
 
 ### 8. Present and confirm
 
-Show the proposed values and ask for confirmation with {{msg:DETECTED_CONFIRM}} as a plain-text question (`{push_remote}`, `{pull_remote}`, `{base_branch}`, `{branch_pattern}`: the proposed values; when the proposed `baseBranch` is unset, `{base_branch}` is the `UNSET_VALUE` message). Answer-required IDs: `DETECTED_CONFIRM`, and `UNSET_VALUE` when the proposed `baseBranch` is unset. Apply the answer-required check; if it stops, do not save any `config.git` value.
+Show the proposed values with {{msg:DETECTED_VALUES}} (target part), then call `AskUserQuestion` with {{ask:DETECTED|SAVE|STOP}} (question part) (`{push_remote}`, `{pull_remote}`, `{base_branch}`, `{branch_pattern}`: the proposed values; when the proposed `baseBranch` is unset, `{base_branch}` is the `UNSET_VALUE` message and `STOP` is the recommended option). Answer-required IDs: `DETECTED_VALUES`, `DETECTED_Q`, `DETECTED_HEADER`, `DETECTED_SAVE_LABEL`, `DETECTED_SAVE_DESC`, `DETECTED_STOP_LABEL`, `DETECTED_STOP_DESC`, and `UNSET_VALUE` when the proposed `baseBranch` is unset. Apply the answer-required check; if it stops, do not save any `config.git` value.
 
-- `y` while the proposed `baseBranch` is unset: do not save. Output {{msg:BASE_REQUIRED}}, then ask the same question again.
-- `y` while the proposed `baseBranch` is set: save all four values (proceed to Step 9)
-- `n`: stop without changes
-- `<field>=<value>` input: update that field in the proposed set, re-validate, re-display. Repeat until `y` or `n`.
+- `SAVE` while the proposed `baseBranch` is unset: do not save. Output {{msg:BASE_REQUIRED}}, then ask the same question again.
+- `SAVE` while the proposed `baseBranch` is set: save all four values (proceed to Step 9)
+- `STOP`: stop without changes
+- `<field>=<value>` as other input: update that field in the proposed set, re-validate, re-display. Repeat until `SAVE` or `STOP`.
 
 **Field edit parsing rules**:
 - Allowed field names (whitelist): `pushRemote`, `pullRemote`, `baseBranch`, `branchPattern`
@@ -169,7 +169,7 @@ Output {{msg:SAVED}} (`{push_remote}`, `{pull_remote}`, `{base_branch}`, `{branc
 ## Key Principles
 
 - **Validation before save** — remote names and branch name are validated before any `set-field` call; never write an invalid value
-- **Explicit confirmation required** — the user must type `y` before values are saved
+- **Explicit confirmation required** — the user must choose `SAVE` before values are saved
 - **Overwrite protection** — if existing values are present, the user is shown them and must confirm before overwriting
 - **No SessionStart automation** — `/flow-setup git` must be run explicitly; no hook auto-detection
 - **Global config** — `set-field` calls use no `--topic` flag; these values are project-wide

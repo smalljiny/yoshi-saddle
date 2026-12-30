@@ -212,7 +212,37 @@ Proposed sub-topics:
 ## SPLIT_APPROVE_Q
 
 ```text
-Approve?
+Split analysis result: {recommendation}. Approve it? To change the split or the sub-topics, enter the change as the other answer.
+```
+
+## SPLIT_APPROVE_HEADER
+
+```text
+Split
+```
+
+## SPLIT_APPROVE_APPROVE_LABEL
+
+```text
+Approve
+```
+
+## SPLIT_APPROVE_APPROVE_DESC
+
+```text
+Follow the recommendation above.
+```
+
+## SPLIT_APPROVE_DECLINE_LABEL
+
+```text
+Do not split
+```
+
+## SPLIT_APPROVE_DECLINE_DESC
+
+```text
+Continue with the spec as a single topic.
 ```
 
 ## NEXT_PLAN

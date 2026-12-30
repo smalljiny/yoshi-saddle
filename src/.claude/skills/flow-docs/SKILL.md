@@ -1,5 +1,5 @@
 ---
-version: 12
+version: 13
 name: flow-docs
 description: Reconcile spec with implementation, update existing docs/specs/ files (or create new ones), carry still-valid decisions into them, and commit them together with the deletion of the topic's tracked documents. Run before /flow-pr.
 origin: harness
@@ -73,16 +73,16 @@ When either read exits non-zero, show its stderr and stop. When the `localDir` r
 
 When all three pass, go to Step 2. When one fails, output {{msg:REVIEW_RECORD_REQUIRED}} and stop. `{condition}` is the number of the first failing condition (`1`, `2`, or `3`); `{report_path}` is the `reviewReport` value, or `-` when it is empty; `{reason}` is {{msg:REVIEW_REASON_EMPTY}} for condition 1, {{msg:REVIEW_REASON_FORMAT}} for condition 2, and {{msg:REVIEW_REASON_MISSING}} for condition 3. Do not write any state, field, or file and do not run Step 2 or any later step. A topic whose review report was written before this check existed has an empty record and stops at condition 1; running `/flow-review` once more writes the record.
 
-**Re-entry** (`docs:generated`): ask {{msg:REENTRY_CONFIRM}} as a plain-text question. Answer-required ID: `REENTRY_CONFIRM`. Apply the answer-required check; if it stops, do not continue to Step 2 or any later step.
-- `n`: stop
-- `y`: proceed (will create a new commit — amend is forbidden)
+**Re-entry** (`docs:generated`): call `AskUserQuestion` with {{ask:REENTRY|RERUN|STOP}}. Answer-required IDs: `REENTRY_Q`, `REENTRY_HEADER`, `REENTRY_RERUN_LABEL`, `REENTRY_RERUN_DESC`, `REENTRY_STOP_LABEL`, `REENTRY_STOP_DESC`. Apply the answer-required check; if it stops, do not continue to Step 2 or any later step.
+- `RERUN`: proceed (will create a new commit — amend is forbidden)
+- `STOP`: stop
 
 ### 2. Check /flow-verify status
 
 Look for evidence that `/flow-verify` has recently passed (e.g., a recent passing run in the session context).
-If no passing verification is found, ask {{msg:VERIFY_NOT_PASSED}} as a plain-text question. Answer-required ID: `VERIFY_NOT_PASSED`. Apply the answer-required check; if it stops, do not continue to Step 3 or any later step.
-- `n`: stop
-- `y`: continue
+If no passing verification is found, call `AskUserQuestion` with {{ask:VERIFY_SKIP|STOP|CONTINUE}}. Answer-required IDs: `VERIFY_SKIP_Q`, `VERIFY_SKIP_HEADER`, `VERIFY_SKIP_STOP_LABEL`, `VERIFY_SKIP_STOP_DESC`, `VERIFY_SKIP_CONTINUE_LABEL`, `VERIFY_SKIP_CONTINUE_DESC`. Apply the answer-required check; if it stops, do not continue to Step 3 or any later step.
+- `STOP`: stop
+- `CONTINUE`: continue
 
 ### 3. Collect changed files (git diff)
 
@@ -121,16 +121,15 @@ Collect changed files from all three sources and deduplicate:
 
 Merge the three lists and remove duplicates. Apply the **topic-folder exclusion**, then the **sourceFilter application rule**.
 
-**If all three sources are empty after the topic-folder exclusion**: ask {{msg:BASE_BRANCH_PROMPT}} as a plain-text question. `{base_branch}` is the `baseBranch` value used above. Answer-required ID: `BASE_BRANCH_PROMPT`. Apply the answer-required check; if it stops, do not re-run the diff sources.
+**If all three sources are empty after the topic-folder exclusion**: call `AskUserQuestion` with {{ask:BASE_BRANCH|KEEP|STOP}}. `{base_branch}` is the `baseBranch` value used above. Answer-required IDs: `BASE_BRANCH_Q`, `BASE_BRANCH_HEADER`, `BASE_BRANCH_KEEP_LABEL`, `BASE_BRANCH_KEEP_DESC`, `BASE_BRANCH_STOP_LABEL`, `BASE_BRANCH_STOP_DESC`. Apply the answer-required check; if it stops, do not re-run the diff sources.
+`KEEP`: keep `<baseBranch>` and proceed to Step 4 with an empty change set, without the question below. `STOP`: stop. Any other input is the branch name to compare with.
 Validate the user-provided branch name with the branch name rule before using it: it matches `^[a-zA-Z0-9][a-zA-Z0-9_/.-]*$` (leading `-` is rejected to prevent option injection), does not contain `..`, and is not `null`, `true`, `false`, or an integer string. If invalid, re-prompt with the same question. Then verify the branch exists (`git rev-parse --quiet --verify <branch>`); if not found, show an error and stop. Then re-run the three diff sources with this branch as base and apply the **topic-folder exclusion**, then the **sourceFilter application rule**. From here on, `<baseBranch>` is this branch (the topic record is not changed).
 
 **If no files found after filtering**:
 
-- If `sourceFilter` was empty (no filter applied): ask {{msg:NO_CHANGED_FILES}} as a plain-text question. Answer-required ID: `NO_CHANGED_FILES`.
-- If `sourceFilter` was non-empty (filter applied): ask {{msg:NO_CHANGED_FILES_FILTERED}} as a plain-text question. Answer-required ID: `NO_CHANGED_FILES_FILTERED`.
-- Apply the answer-required check to the question you ask; if it stops, do not continue to Step 4.
-- `n`: stop
-- `y`: proceed to Step 4 with an empty change set
+- Call `AskUserQuestion` with {{ask:NO_CHANGES|STOP|CONTINUE}}. `{source_filter}` is the `sourceFilter` value joined with `, `, or `-` when it is empty (no filter applied). Answer-required IDs: `NO_CHANGES_Q`, `NO_CHANGES_HEADER`, `NO_CHANGES_STOP_LABEL`, `NO_CHANGES_STOP_DESC`, `NO_CHANGES_CONTINUE_LABEL`, `NO_CHANGES_CONTINUE_DESC`. Apply the answer-required check; if it stops, do not continue to Step 4.
+- `STOP`: stop
+- `CONTINUE`: proceed to Step 4 with an empty change set
 
 ### 4. Spec reconciliation
 
@@ -151,9 +150,9 @@ Compare its contents against the collected changed files to identify discrepanci
 
 If any item is a goal-change item, output {{msg:GOAL_CHANGE_STOP}} and stop immediately without showing the approval prompt.
 
-If no goal-level changes exist, ask {{msg:SPEC_APPLY_CONFIRM}} as a plain-text question. Answer-required ID: `SPEC_APPLY_CONFIRM`. Apply the answer-required check; if it stops, do not write `spec.md` and do not continue to Step 5.
-- `y`: apply all listed discrepancies to `spec.md` and save. Note: corrections only (typos, missing details, wording) do not require re-running `specReview`, `planReview`, or `implementation-plan.md`. When the spec came from `HEAD` or the pre-deletion commit (source 2 or 3), the tracked spec no longer exists in the working tree: apply the discrepancies to the `docs/specs/` documents written in Step 6 instead, as part of their update. With source 1, the edited `spec.md` is deleted in Step 8 without being committed: its corrections reach the repository only through the `docs/specs/` update in Step 6, so carry them there.
-- `n`: skip spec update and proceed to Step 5
+If no goal-level changes exist, call `AskUserQuestion` with {{ask:SPEC_APPLY|APPLY|SKIP}}. Answer-required IDs: `SPEC_APPLY_Q`, `SPEC_APPLY_HEADER`, `SPEC_APPLY_APPLY_LABEL`, `SPEC_APPLY_APPLY_DESC`, `SPEC_APPLY_SKIP_LABEL`, `SPEC_APPLY_SKIP_DESC`. Apply the answer-required check; if it stops, do not write `spec.md` and do not continue to Step 5.
+- `APPLY`: apply all listed discrepancies to `spec.md` and save. Note: corrections only (typos, missing details, wording) do not require re-running `specReview`, `planReview`, or `implementation-plan.md`. When the spec came from `HEAD` or the pre-deletion commit (source 2 or 3), the tracked spec no longer exists in the working tree: apply the discrepancies to the `docs/specs/` documents written in Step 6 instead, as part of their update. With source 1, the edited `spec.md` is deleted in Step 8 without being committed: its corrections reach the repository only through the `docs/specs/` update in Step 6, so carry them there.
+- `SKIP`: skip spec update and proceed to Step 5
 
 **If no discrepancies**: output {{msg:NO_DISCREPANCY}} and proceed to Step 5 automatically.
 
@@ -163,26 +162,28 @@ Analyze the collected changed files and the (updated) spec to infer which existi
 
 1. {{msg:CANDIDATES_TITLE}} (decoration part).
 2. One line per candidate (target part), numbered from 1: {{msg:CANDIDATE_ITEM}} for an existing file, or {{msg:CANDIDATE_NEW_ITEM}} for a file that must be newly created. `{number}` is the candidate number, `{path}` is the existing `docs/specs/` path, `{name}` is the proposed new file name, and `{reason}` is a brief reason in the conversation language.
-3. {{msg:CANDIDATES_APPROVE}} (question part).
+3. Call `AskUserQuestion` with {{ask:CANDIDATES|PROCEED|STOP}} (question part).
 
-Answer-required IDs: `CANDIDATE_ITEM` (when an existing-file candidate is shown), `CANDIDATE_NEW_ITEM` (when a new-file candidate is shown), and `CANDIDATES_APPROVE`. Apply the answer-required check before printing the block, and include `CANDIDATES_TITLE` in the same `grep`: if any answer-required ID is absent from both catalog files, print only the diagnostics — none of the block, not even the decoration line or a question of your own — and do not run Step 6. `CANDIDATES_TITLE` is decoration: if it alone is absent, print `[missing message: CANDIDATES_TITLE]` as the first line of the block and print the rest normally.
+Answer-required IDs: `CANDIDATE_ITEM` (when an existing-file candidate is shown), `CANDIDATE_NEW_ITEM` (when a new-file candidate is shown), and `CANDIDATES_Q`, `CANDIDATES_HEADER`, `CANDIDATES_PROCEED_LABEL`, `CANDIDATES_PROCEED_DESC`, `CANDIDATES_STOP_LABEL`, `CANDIDATES_STOP_DESC`. Apply the answer-required check before printing the block, and include `CANDIDATES_TITLE` in the same `grep`: if any answer-required ID is absent from both catalog files, print only the diagnostics — none of the block, not even the decoration line or a question of your own — and do not run Step 6. `CANDIDATES_TITLE` is decoration: if it alone is absent, print `[missing message: CANDIDATES_TITLE]` as the first line of the block and print the rest normally.
 
-Interpret the reply by its first token:
+Apply the answer:
 
-- `y`: proceed with the proposed list
-- `- <번호>`: remove that candidate and re-confirm
-- `+ <경로>`: add a file and re-confirm
-- `edit`: user provides a new list from scratch, then re-confirm
-
-Re-confirm by showing the block again.
+- `PROCEED`: proceed with the proposed list
+- `STOP`: stop without running Step 6
+- Other input, by its first token: `- <number>` removes that candidate, `+ <path>` adds a file, and anything else is a new list that replaces the whole list. Then re-confirm by showing the block and the question again.
 
 **If zero existing-file candidates** (all content is new): use the same new-file flow as below.
 
-**If new file creation is needed** (no existing file covers the content): for each new file, sequentially propose a filename with {{msg:NEW_FILE_NAME_PROPOSE}} as a plain-text question. `{suggested_name}` is the proposed file name without `.md`. Answer-required ID: `NEW_FILE_NAME_PROPOSE`. Apply the answer-required check; if it stops, do not create the file and do not run Step 6.
-Validate against `^[a-zA-Z0-9_-]+\.md$` — if invalid, re-prompt.
-If `docs/specs/<name>.md` already exists, ask {{msg:FILE_EXISTS_OVERWRITE}} as a plain-text question. `{name}` is the chosen file name without `.md`. Answer-required ID: `FILE_EXISTS_OVERWRITE`. Apply the answer-required check; if it stops, do not overwrite or write any `docs/specs/` file and do not run Step 6.
-- `y`: overwrite
-- Other input: use new name (re-validate)
+**If new file creation is needed** (no existing file covers the content): for each new file, sequentially propose a filename: call `AskUserQuestion` with {{ask:NEW_FILE|SAVE|STOP}}. `{suggested_name}` is the proposed file name without `.md`. Answer-required IDs: `NEW_FILE_Q`, `NEW_FILE_HEADER`, `NEW_FILE_SAVE_LABEL`, `NEW_FILE_SAVE_DESC`, `NEW_FILE_STOP_LABEL`, `NEW_FILE_STOP_DESC`. Apply the answer-required check; if it stops, do not create the file and do not run Step 6.
+- `SAVE`: use the proposed name
+- `STOP`: stop without running Step 6
+- Other input: use it as the file name
+
+Append `.md` when the name does not end with it, then validate it against `^[a-zA-Z0-9_-]+\.md$` — if invalid, ask the same question again.
+If `docs/specs/<name>.md` already exists, call `AskUserQuestion` with {{ask:FILE_EXISTS|STOP|OVERWRITE}}. `{name}` is the chosen file name without `.md`. Answer-required IDs: `FILE_EXISTS_Q`, `FILE_EXISTS_HEADER`, `FILE_EXISTS_STOP_LABEL`, `FILE_EXISTS_STOP_DESC`, `FILE_EXISTS_OVERWRITE_LABEL`, `FILE_EXISTS_OVERWRITE_DESC`. Apply the answer-required check; if it stops, do not overwrite or write any `docs/specs/` file and do not run Step 6.
+- `STOP`: stop without running Step 6
+- `OVERWRITE`: overwrite
+- Other input: use it as the new name (re-validate)
 
 ### 6. Update each file
 
@@ -225,7 +226,7 @@ Full rewrite format (present tense, no migration guides, change history, Open Qu
 [Optional: still-valid decisions carried over from the topic, as a Decision | Rationale table]
 ```
 
-For full rewrites where the scope is large, invoke the `doc-updater` agent (reads spec, plan, and `git diff`) to produce the initial draft instead of drafting directly. When the spec came from source 2 or 3 of Step 4, the spec and plan files are not in the working tree, and `doc-updater` has no shell to run `git show`. Before the delegation, read `localDir` (`node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir`); when it is not exactly `docs/_local/topics/<topic>`, do not delegate and draft the rewrite directly. Otherwise write the two documents there with the revision `<rev>` Step 4 used (`HEAD` for source 2, `D^` for source 3) and the `spec`/`plan` field values as single-quoted shell words:
+For full rewrites where the scope is large, invoke the `doc-updater` agent (reads the spec, the plan, and the changed files you list) to produce the initial draft instead of drafting directly. When the spec came from source 2 or 3 of Step 4, the spec and plan files are not in the working tree, and `doc-updater` has no shell to run `git show`. Before the delegation, read `localDir` (`node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir`); when it is not exactly `docs/_local/topics/<topic>`, do not delegate and draft the rewrite directly. Otherwise write the two documents there with the revision `<rev>` Step 4 used (`HEAD` for source 2, `D^` for source 3) and the `spec`/`plan` field values as single-quoted shell words:
 
 ```bash
 mkdir -p 'docs/_local/topics/<topic>'
@@ -241,7 +242,7 @@ node .harness/scripts/lang.js resolve --kind=docs
 node .harness/scripts/lang.js resolve --kind=commit
 ```
 
-Judge each dimension separately: if a resolve exits non-zero or its stdout is not exactly `ko` or `en`, use `en` for that dimension. Put `Language: conversation=<ko|en> docs=<ko|en> commit=<ko|en>` as the first line of the delegation prompt. Put `Base branch: <baseBranch>` as the second line, where `<baseBranch>` is the base the Step 3 diff actually used (the `resolve-base` output, or the branch entered at the `BASE_BRANCH_PROMPT` question).
+Judge each dimension separately: if a resolve exits non-zero or its stdout is not exactly `ko` or `en`, use `en` for that dimension. Put `Language: conversation=<ko|en> docs=<ko|en> commit=<ko|en>` as the first line of the delegation prompt. Put `Base branch: <baseBranch>` as the second line, where `<baseBranch>` is the base the Step 3 diff actually used (the `resolve-base` output, or the branch entered at the `BASE_BRANCH` question). Add a `Changed files:` line after these lines (and after the `Spec file:`·`Plan file:` lines when present) with the Step 3 paths separated by spaces.
 
 ### 7. Select representative document and record refDoc
 

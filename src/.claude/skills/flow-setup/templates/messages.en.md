@@ -64,10 +64,40 @@ Saved config.git values:
 ## OVERWRITE_Q
 
 ```text
-Overwrite them? (y/n)
+config.git already has the values shown above. Continue to new values?
 ```
 
-## DETECTED_CONFIRM
+## OVERWRITE_HEADER
+
+```text
+Overwrite
+```
+
+## OVERWRITE_CONTINUE_LABEL
+
+```text
+Continue
+```
+
+## OVERWRITE_CONTINUE_DESC
+
+```text
+Review the detected values before anything is saved.
+```
+
+## OVERWRITE_STOP_LABEL
+
+```text
+Stop
+```
+
+## OVERWRITE_STOP_DESC
+
+```text
+Keep the saved values.
+```
+
+## DETECTED_VALUES
 
 ```text
 Detected git settings:
@@ -75,8 +105,42 @@ Detected git settings:
   pullRemote   : {pull_remote}
   baseBranch   : {base_branch}
   branchPattern: {branch_pattern}
+```
 
-Save these values? (y/n, or enter field=value to edit)
+## DETECTED_Q
+
+```text
+Save the detected git settings shown above? To edit one, enter field=value (for example baseBranch=develop) as the other answer.
+```
+
+## DETECTED_HEADER
+
+```text
+Git settings
+```
+
+## DETECTED_SAVE_LABEL
+
+```text
+Save
+```
+
+## DETECTED_SAVE_DESC
+
+```text
+Save all four values to config.git. baseBranch must be set first.
+```
+
+## DETECTED_STOP_LABEL
+
+```text
+Stop
+```
+
+## DETECTED_STOP_DESC
+
+```text
+Save nothing.
 ```
 
 ## UNKNOWN_FIELD

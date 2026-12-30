@@ -198,8 +198,7 @@ Story가 완료되면 같은 Edit에서 헤더를 `### [x] Story N`으로 바꾸
 **Step 3 — 작업 전 브리핑과 승인**
 
 - 배치 모드에서 두 번째 Story부터는 한 줄 시작 안내만 출력하고 바로 진행한다.
-- 그 밖에는 전체 브리핑(개요·작업 계획·변경 파일·주의 사항)을 출력하고 승인을 기다린다.
-  - 복잡한 Story(`infra` 타입 또는 Tasks ≥ 5)는 브리핑 직후 `advisor()`로 위험과 엣지 케이스를 점검한다. 도구가 없는 환경에서는 경고 후 건너뛴다.
+- 그 밖에는 전체 브리핑(개요·작업 계획·변경 파일·주의 사항)을 출력하고 시작·중단을 질문 도구로 묻는다. 기타 답변은 계획 수정 요청으로 받아 브리핑을 다시 보여 주고 묻는다.
   - `config.dev_impl.auto_start == "true"`이면 승인 없이 진행한다.
 
 **Step 4 — Task 진행 표시와 기준선 기록**
@@ -269,8 +268,8 @@ Step 7은 계획 문서를 고치지 않는다.
 `config.dev_impl.auto_commit`에 따라 커밋을 진행한다.
 
 - `auto_commit`이 `true`면 묻지 않고 커밋한다.
-- 그 밖(기본)이면 커밋 메시지와 `finalFiles`를 보여 주고 `y`/`n`/`skip`을 묻는다.
-  - `skip`이면 커밋하지 않고 Step 9에서 `- **Done**: skipped`를 기록한다.
+- 그 밖(기본)이면 커밋 메시지와 `finalFiles`를 보여 주고 커밋·건너뛰기·중단을 질문 도구로 묻는다.
+  - 건너뛰면 커밋하지 않고 Step 9에서 `- **Done**: skipped`를 기록한다.
   - `**Commit**` 필드가 없는 Story는 생략 여부를 묻는다.
 
 커밋은 한 번의 Bash 호출 안에서 `precommit` → `git --literal-pathspecs commit -F - -- <finalFiles>` → `postcommit` 순서로 실행한다. 각 단계는 `STORY_COMMIT_STEP=` 마커로 결과를 알린다. `postcommit`이 실패해도 이미 만든 커밋은 되돌리지 않고 정지한다.
@@ -365,7 +364,7 @@ Edit 직후 이 Story의 Task에 `TaskUpdate(status='completed')`를 호출한�
 | 4 | code-reviewer blocking 이슈 미해결 | Step 6 |
 | 5 | 재시험 명령 거부·정지 선택, 재시험 실패(`record-retest`) | Step 6.5 |
 | 6 | 기준 기록 실패(`record-criteria`), 정지 대상 기준 FAIL, `prompt` Story의 Acceptance 줄 없음 | Step 7 |
-| 7 | `**Commit**` 필드 없는 Story에서 생략 거부, 커밋 거부(`n`) | Step 8 |
+| 7 | `**Commit**` 필드 없는 Story에서 생략 거부, 커밋 거부(중단) | Step 8 |
 | 8 | 커밋 확인 실패(`precommit-failed`, `postcommit-failed`, 마커 없음), 커밋 명령 실패(`commit-failed`) | Step 8 |
 
 Step 5부터 커밋 실패까지의 구간에서 정지하면 Story 변경이 작업 트리에 남는다. 다시 실행하기 전에 먼저 정리하라는 안내를 함께 출력한다.
@@ -419,7 +418,6 @@ Step 5부터 커밋 실패까지의 구간에서 정지하면 Story 변경이 �
   - code-reviewer는 평가 대상 프롬프트 파일을 수정하지 않는다(comment-only).
 - **보조 도구**
   - `simplify`는 `tdd` 타입에만 적용한다.
-  - `advisor()`는 Claude Code 런타임 built-in 도구다. 노출되지 않은 환경에서는 경고 후 건너뛴다.
 - **미지원**
   - git hooks 자동 설치(commit-msg·pre-push hook)는 하지 않는다.
   - hotfix·release 브랜치는 지원하지 않는다. `feature`·`fix`·`chore` 브랜치만 쓴다.

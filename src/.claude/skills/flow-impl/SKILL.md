@@ -1,5 +1,5 @@
 ---
-version: 9
+version: 10
 name: flow-impl
 description: Execute Stories from the implementation plan. Supports `--all` for sequential batch execution of all remaining Stories. Automatically invokes tdd-specialist and code-reviewer per Story. Stops after one Story by default; `--all` or `config.dev_impl.batch_mode=true` runs all remaining Stories sequentially.
 origin: harness
@@ -171,19 +171,7 @@ Then proceed to Step 4 immediately without waiting for approval.
 
 Write the step, change, and caveat texts in the conversation language.
 
-After the briefing block is printed (closing `---`), **advisor 조건부 호출**을 먼저 수행한다:
-
-**복잡한 Story 판정 조건** — 아래 중 하나라도 해당하면 `advisor`를 호출한다:
-- Story Type이 `infra` (스크립트·코드 변경, 시스템 영향 큼)
-- Tasks 수 ≥ 5
-
-조건에 해당하면 `advisor()`를 호출해 설계 상 위험·엣지 케이스·대안을 사전 검토한다.
-
-`advisor()`는 Claude Code 런타임이 제공하는 built-in 도구이며 별도 스킬·에이전트 로드 없이 호출한다. 도구가 노출되지 않은 환경(headless Codex 등)에서는 호출이 실패하므로 경고 메시지를 출력한 뒤 advisor 단계를 건너뛰고 다음 단계로 진행한다 — `simplify`와 동일한 가용성 fallback 패턴이다.
-
-advisor 응답을 반영한 뒤 다음 단계로 진행한다. 이 호출은 `auto_start`와 무관하게 항상 실행된다.
-
-그 다음, auto_start config를 읽는다:
+After the briefing block is printed (closing `---`), read the auto_start config:
 
 ```bash
 node .harness/scripts/dev-context.js read --field=config.dev_impl.auto_start
@@ -191,7 +179,10 @@ node .harness/scripts/dev-context.js read --field=config.dev_impl.auto_start
 
 Branch on the result:
 - If the output equals the string `"true"`: print {{msg:AUTO_START_NOTICE}} immediately after the briefing block (not merged into it), then proceed to Step 4 without waiting for approval.
-- Otherwise (empty string, `"false"`, or any other value): preserve current behavior — do not start implementation without approval. Approval comes from the user's free reply in the conversation; do not ask it through `AskUserQuestion` or a catalog message.
+- Otherwise (empty string, `"false"`, or any other value): do not start implementation without approval. Call `AskUserQuestion` with {{ask:START|GO|STOP}} (`{story_id}`, `{story_name}`: the Story ID and name). Answer-required IDs: `START_Q`, `START_HEADER`, `START_GO_LABEL`, `START_GO_DESC`, `START_STOP_LABEL`, `START_STOP_DESC`. Apply the answer-required check; if it stops, do not run Step 4 or any later step.
+  - `GO`: proceed to Step 4
+  - `STOP`: stop; the phase stays `impl:in-progress`
+  - Other input: revise the work plan with it, show the full briefing again, and ask again
 
 ### 4. Start Task progress and record the baseline
 
@@ -276,8 +267,8 @@ For every stop from the Step 5 row through the `precommit-failed`, `tracked-add-
 | Step 7 (b) `record-criteria` execution failure or `ok:false` | show, stop | {{msg:BATCH_REASON_CRITERIA}} → Step 11 | not reached | not run |
 | Step 7 one or more stop-target criteria FAIL (`prompt`: Acceptance below N or a malformed Acceptance line; Eval lines within the Acceptance allowance excluded) | show, stop | {{msg:BATCH_REASON_CRITERIA}} → Step 11 | not reached | not run |
 | Step 7 `prompt` Story without an Acceptance line (`evidence-not-available`) | show {{msg:ACCEPTANCE_LINE_MISSING}}, stop | {{msg:BATCH_REASON_CRITERIA}} → Step 11 | not reached | not run |
-| Step 8 `NO_COMMIT_FIELD` answer other than `y`/`skip` | stop | {{msg:BATCH_REASON_NO_COMMIT_FIELD}} → Step 11 | not reached | not run |
-| Step 8 commit answer `n` | stop | {{msg:BATCH_REASON_COMMIT_REFUSED}} → Step 11 | not reached | not run |
+| Step 8 no-Commit-field answer other than `SKIP` | stop | {{msg:BATCH_REASON_NO_COMMIT_FIELD}} → Step 11 | not reached | not run |
+| Step 8 commit answer `STOP` | stop | {{msg:BATCH_REASON_COMMIT_REFUSED}} → Step 11 | not reached | not run |
 | Step 8 marker `STORY_COMMIT_STEP=precommit-failed` | show codes, stop | {{msg:BATCH_REASON_COMMIT_CHECK}} → Step 11 | not reached | not run |
 | Step 8 marker `STORY_COMMIT_STEP=tracked-add-failed` | show {{msg:TRACKED_ADD_FAILED}}, stop | {{msg:BATCH_REASON_COMMIT_COMMAND}} → Step 11 | not reached | not run |
 | Step 8 marker `STORY_COMMIT_STEP=commit-failed` | show {{msg:COMMIT_COMMAND_FAILED}}, stop | {{msg:BATCH_REASON_COMMIT_COMMAND}} → Step 11 | run, no commit created | not run |
@@ -407,8 +398,8 @@ node .harness/scripts/dev-context.js read --field=config.dev_impl.auto_commit
 - Extract the subject line (first backtick-quoted value after `**Commit**:`)
 - Include the body lines (indented code block under the subject) when present
 
-**If no `**Commit**` field exists** in this Story (pre-contract plan or omitted): ask {{msg:NO_COMMIT_FIELD}} as a plain-text question. Answer-required ID: `NO_COMMIT_FIELD`. Apply the answer-required check; if it stops, do not commit, do not decide to skip, and do not run Step 9 or any later step.
-- `y` or `skip`: do not run `precommit` or a commit; go to Step 9 and record `- **Done**: skipped`
+**If no `**Commit**` field exists** in this Story (pre-contract plan or omitted): call `AskUserQuestion` with {{ask:NO_COMMIT|SKIP|STOP}}. `{story_id}` is the Story ID. Answer-required IDs: `NO_COMMIT_Q`, `NO_COMMIT_HEADER`, `NO_COMMIT_SKIP_LABEL`, `NO_COMMIT_SKIP_DESC`, `NO_COMMIT_STOP_LABEL`, `NO_COMMIT_STOP_DESC`. Apply the answer-required check; if it stops, do not commit, do not decide to skip, and do not run Step 9 or any later step.
+- `SKIP`: do not run `precommit` or a commit; go to Step 9 and record `- **Done**: skipped`
 - Any other response:
   - `batch == true`: set `batch_failed = true` with reason {{msg:BATCH_REASON_NO_COMMIT_FIELD}} and proceed to Step 11 (terminal)
   - `batch == false`: stop
@@ -420,15 +411,15 @@ node .harness/scripts/dev-context.js read --field=config.dev_impl.auto_commit
 1. {{msg:COMMIT_CONFIRM_TITLE}} (decoration part).
 2. {{msg:COMMIT_CONFIRM_SUBJECT}} (`{commit_subject}`: the commit subject), then {{msg:COMMIT_CONFIRM_BODY}} once per body line when the **Commit** field has a body (`{commit_body}`: that body line). Then a blank line.
 3. {{msg:COMMIT_CONFIRM_FILES}} (`{files}`: the `finalFiles` paths separated by spaces), then {{msg:COMMIT_CONFIRM_TRACKED}} (`{tracked_dir}`: `<tracked_dir>`), then a blank line.
-4. {{msg:COMMIT_CONFIRM_Q}} (question part).
+4. Call `AskUserQuestion` with {{ask:COMMIT_CONFIRM|COMMIT|SKIP|STOP}} (question part; `{commit_subject}`: the commit subject).
 
-Answer-required IDs: `COMMIT_CONFIRM_SUBJECT`, `COMMIT_CONFIRM_BODY` (only when a body line is shown), `COMMIT_CONFIRM_FILES`, `COMMIT_CONFIRM_TRACKED`, `COMMIT_CONFIRM_Q`. Apply the answer-required check before printing the block: if any answer-required ID is absent from both catalog files, print only the diagnostics — none of the block, not even the title line or a question of your own — and do not commit, do not mark the Story complete (Step 9), and do not start the next Story. `COMMIT_CONFIRM_TITLE` is decoration: if it alone is absent, print `[missing message: COMMIT_CONFIRM_TITLE]` as the first line and print the rest normally.
+Answer-required IDs: `COMMIT_CONFIRM_SUBJECT`, `COMMIT_CONFIRM_BODY` (only when a body line is shown), `COMMIT_CONFIRM_FILES`, `COMMIT_CONFIRM_TRACKED`, `COMMIT_CONFIRM_Q`, `COMMIT_CONFIRM_HEADER`, `COMMIT_CONFIRM_COMMIT_LABEL`, `COMMIT_CONFIRM_COMMIT_DESC`, `COMMIT_CONFIRM_SKIP_LABEL`, `COMMIT_CONFIRM_SKIP_DESC`, `COMMIT_CONFIRM_STOP_LABEL`, `COMMIT_CONFIRM_STOP_DESC`. Apply the answer-required check before printing the block: if any answer-required ID is absent from both catalog files, print only the diagnostics — none of the block, not even the title line or a question of your own — and do not commit, do not mark the Story complete (Step 9), and do not start the next Story. `COMMIT_CONFIRM_TITLE` is decoration: if it alone is absent, print `[missing message: COMMIT_CONFIRM_TITLE]` as the first line and print the rest normally.
 
-- `y`: run the commit call below
-- `n`:
+- `COMMIT`: run the commit call below
+- `STOP`, or any other input:
   - `batch == true`: set `batch_failed = true` with reason {{msg:BATCH_REASON_COMMIT_REFUSED}} and proceed to Step 11 (terminal)
   - `batch == false`: stop
-- `skip`: no `precommit` and no commit; go to Step 9 and record `- **Done**: skipped` (not a failure)
+- `SKIP`: no `precommit` and no commit; go to Step 9 and record `- **Done**: skipped` (not a failure)
 
 **If `auto_commit = "true"`**: run the commit call below without asking, then print {{msg:AUTO_COMMIT_DONE}} (`{commit_message}` is the commit subject) after it ends with `STORY_COMMIT_STEP=done`.
 
@@ -498,7 +489,7 @@ echo 'STORY_COMMIT_STEP=done'
 4. Step 6: code-reviewer blocking issue not resolved ({{msg:BATCH_REASON_REVIEW_ISSUE}})
 5. Step 6.5: retest command refused, or retest failed (`record-retest`)
 6. Step 7: criteria recording failed (`record-criteria`), a stop-target criterion FAILs (`prompt`: Acceptance not met or malformed), or a `prompt` Story has no Acceptance line
-7. Step 8: `NO_COMMIT_FIELD` declined or commit refused (`n`)
+7. Step 8: skipping the commit declined (no Commit field) or commit refused (`STOP`)
 8. Step 8: commit check failed (`precommit-failed`, `postcommit-failed`, no marker) or commit command failed (`tracked-add-failed`, `commit-failed`)
 
 ### 9. Record completion in the plan (one Edit)
@@ -602,11 +593,10 @@ Each terminal briefing starts and ends with a `---` line. Write free-text items 
 - **Pre-work briefing for first Story only in batch mode** — Story 2 onward shows a single "Starting Story" line; full briefing and approval gate apply only to the first Story (subject to `auto_start`)
 - **Prior approval required** (unless `config.dev_impl.auto_start=true`) — do not start the first Story without approving the work plan
 - **Gate + transition** — Step 1에서 `phase:status` 상태 테이블로 게이트 검사와 `plan:confirmed → impl:in-progress` 전환을 한 단계에 처리; `update-state` 비-zero exit 시 즉시 정지하고 `currentBatchRunning`·`currentBatchTopic`은 정리하지 않는다
-- **Approval rejection no rollback** — 사용자가 briefing 승인을 거절(`n`)해도 phase는 `impl:in-progress`로 유지된다. 게이트가 두 상태 모두 통과시키므로 다음 호출이 자연스럽게 재개된다.
+- **Approval rejection no rollback** — 사용자가 briefing 승인을 거절(`STOP`)해도 phase는 `impl:in-progress`로 유지된다. 게이트가 두 상태 모두 통과시키므로 다음 호출이 자연스럽게 재개된다.
 - **TDD enforced** — `tdd` type must write tests first
 - **Immediate review** — automatically invoke code-reviewer immediately after implementation
 - **simplify after code-review (tdd only)** — `tdd` 타입은 code-reviewer 직후 `simplify` 스킬을 추가 실행; `config`·`infra`·`refactor`·`prompt` 타입은 제외 (`prompt`는 REFINE 사이클이 담당)
-- **Pre-work advisor (complex Stories)** — `infra` 타입 또는 Tasks 수 ≥ 5인 Story는 브리핑 직후 `advisor()`를 호출해 설계 위험·엣지 케이스를 사전 점검
 - **Commit from plan** — commit message comes from the Story's `**Commit**` field; never invent a message
 - **Checked commit with SHA record** — Step 8 runs `precommit`, the staging of changed paths under the tracked topic folder (the previous Story's progress marks), a literal-path commit of `finalFiles` plus that folder when it changed, and `postcommit` in one Bash call; Step 9 records the Story header, the `- **Done**:` line with the full SHA (or `skipped`), the done Task checkboxes, and the passed criteria checkboxes in one Edit
 - **auto_commit default is false** — user sees and approves each commit unless `config.dev_impl.auto_commit=true`

@@ -212,7 +212,37 @@ Auto-review Stopped at attempt 3. Maximum attempts reached.
 ## SPLIT_APPROVE_Q
 
 ```text
-승인하시겠습니까?
+분할 분석 결과: {recommendation}. 승인하시겠습니까? 분할 여부나 서브 토픽을 바꾸려면 기타 답변에 내용을 입력하세요.
+```
+
+## SPLIT_APPROVE_HEADER
+
+```text
+분할 승인
+```
+
+## SPLIT_APPROVE_APPROVE_LABEL
+
+```text
+승인
+```
+
+## SPLIT_APPROVE_APPROVE_DESC
+
+```text
+위 추천대로 진행합니다.
+```
+
+## SPLIT_APPROVE_DECLINE_LABEL
+
+```text
+분할 안 함
+```
+
+## SPLIT_APPROVE_DECLINE_DESC
+
+```text
+스펙을 단일 토픽으로 진행합니다.
 ```
 
 ## NEXT_PLAN
