@@ -282,22 +282,23 @@
 - **Done**: c4bde44a82dbc9c61e69e64783145ee46ecd4abe
 - **Commit**: `fix(skill): stack-deploy와 stack-docker의 이미지·액션 버전을 고친다`
 
-### [ ] Story 14: stack-python과 stack-python-test 고치기
+### [x] Story 14: stack-python과 stack-python-test 고치기
 - **Type**: config
 - **Goal**: 도구 설정과 비동기 fixture가 현재 버전에서 동작하게 한다.
 - **Tasks**:
-  - [ ] T14.1 — Fix the pyproject.toml example in stack-python
+  - [x] T14.1 — Fix the pyproject.toml example in stack-python
     - 지원되는 Python 버전으로 올리고 ruff의 `select`를 `[tool.ruff.lint]`로 옮긴다
-  - [ ] T14.2 — Use pytest_asyncio.fixture for async fixtures in stack-python-test
-  - [ ] T14.3 — Run mypy, ruff, and pytest on the examples, add Sources, and self-sync
+  - [x] T14.2 — Use pytest_asyncio.fixture for async fixtures in stack-python-test
+  - [x] T14.3 — Run mypy, ruff, and pytest on the examples, add Sources, and self-sync
 - **Completion Criteria**:
-  - [ ] `grep -n -e 'python_version = "3.9"' -e 'requires-python = ">=3.9"' -e 'py39' src/.claude/skills/stack-python/SKILL.md`가 출력 없이 1로 끝난다
-  - [ ] 문서의 `pyproject.toml`로 실행한 mypy와 ruff가 설정 오류나 폐기 경고 없이 통과한다
-  - [ ] `grep -n '@pytest_asyncio.fixture' src/.claude/skills/stack-python-test/SKILL.md`가 1줄 이상을 출력하고, 비동기 fixture 예제가 pytest 실행을 통과한다
-  - [ ] `git diff HEAD -- src/.claude/skills/stack-python src/.claude/skills/stack-python-test`에 삭제된 `##`·`###` 제목이 없다
-  - [ ] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-python`과 `stack-python-test`가 없다
-  - [ ] 두 `SKILL.md`가 `version: 3`이다
-  - [ ] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+  - [x] `grep -n -e 'python_version = "3.9"' -e 'requires-python = ">=3.9"' -e 'py39' src/.claude/skills/stack-python/SKILL.md`가 출력 없이 1로 끝난다
+  - [x] 문서의 `pyproject.toml`로 실행한 mypy와 ruff가 설정 오류나 폐기 경고 없이 통과한다
+  - [x] `grep -n '@pytest_asyncio.fixture' src/.claude/skills/stack-python-test/SKILL.md`가 1줄 이상을 출력하고, 비동기 fixture 예제가 pytest 실행을 통과한다
+  - [x] `git diff HEAD -- src/.claude/skills/stack-python src/.claude/skills/stack-python-test`에 삭제된 `##`·`###` 제목이 없다
+  - [x] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-python`과 `stack-python-test`가 없다
+  - [x] 두 `SKILL.md`가 `version: 3`이다
+  - [x] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+- **Done**: 61c404e852b3cc83ff0fe3dc803ebff9fdf97a50
 - **Commit**: `fix(skill): Python 도구 설정과 비동기 fixture 예제를 바로잡는다`
 
 ### [ ] Story 15: stack-knip과 stack-dependency-cruiser 고치기
