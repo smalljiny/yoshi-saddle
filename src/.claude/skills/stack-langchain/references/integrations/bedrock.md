@@ -12,7 +12,7 @@ npm install @langchain/aws
 import { ChatBedrock } from "@langchain/aws";
 
 const model = new ChatBedrock({
-  model: "anthropic.claude-3-sonnet-20240229-v1:0",
+  model: "global.anthropic.claude-sonnet-5-6",
   region: "us-east-1",
 });
 
@@ -22,24 +22,27 @@ const response = await model.invoke("Hello!");
 ## Available Models
 
 ```
-anthropic.claude-3-opus-20240229-v1:0
-anthropic.claude-3-sonnet-20240229-v1:0
-anthropic.claude-3-haiku-20240307-v1:0
+global.anthropic.claude-opus-5-6
+global.anthropic.claude-sonnet-5-6
+global.anthropic.claude-haiku-5-5
 amazon.titan-text-express-v1
 meta.llama3-70b-instruct-v1:0
 ```
+
+- Claude IDs need an inference-profile prefix such as `global.` or `us.` in most regions; the base ID returns a 400. List the profiles in a region with `aws bedrock list-inference-profiles --region <region>`.
+- Claude Opus 5.6 requires 30-day data retention on Bedrock.
+- Current Claude models reject `temperature`, `top_p`, and `top_k`; do not set them.
 
 ## Configuration
 
 ```typescript
 const model = new ChatBedrock({
-  model: "anthropic.claude-3-sonnet-20240229-v1:0",
+  model: "global.anthropic.claude-sonnet-5-6",
   region: "us-east-1",
   credentials: {
     accessKeyId: process.env.AWS_ACCESS_KEY_ID,
     secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
   },
-  temperature: 0,
   maxTokens: 4096,
 });
 ```
@@ -50,7 +53,7 @@ const model = new ChatBedrock({
 import { fromIni } from "@aws-sdk/credential-providers";
 
 const model = new ChatBedrock({
-  model: "anthropic.claude-3-sonnet-20240229-v1:0",
+  model: "global.anthropic.claude-sonnet-5-6",
   region: "us-east-1",
   credentials: fromIni({ profile: "my-profile" }),
 });
@@ -87,7 +90,7 @@ import { createReactAgent } from "@langchain/langgraph/prebuilt";
 
 const agent = createReactAgent({
   llm: new ChatBedrock({
-    model: "anthropic.claude-3-sonnet-20240229-v1:0",
+    model: "global.anthropic.claude-sonnet-5-6",
     region: "us-east-1",
   }),
   tools: [myTool],

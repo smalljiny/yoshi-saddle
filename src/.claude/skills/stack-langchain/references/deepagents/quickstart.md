@@ -12,7 +12,7 @@ npm install deepagents @langchain/langgraph
 import { createDeepAgent } from "deepagents";
 
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
 });
 
 const result = await agent.invoke({
@@ -30,7 +30,7 @@ console.log(result.messages.at(-1).content);
 
 ```typescript
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   systemPrompt: `You are a senior developer.
     Follow best practices and add comments.
     Create tests for all code.`,
@@ -43,7 +43,7 @@ const agent = createDeepAgent({
 import { MemorySaver } from "@langchain/langgraph";
 
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   checkpointer: new MemorySaver(),
 });
 
@@ -70,7 +70,7 @@ const deployTool = tool(
 );
 
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   tools: [deployTool],  // Additional tools
 });
 ```
@@ -92,7 +92,7 @@ for await (const [message, metadata] of stream) {
 
 ```typescript
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   checkpointer: new MemorySaver(),
   interruptOn: {
     bash: true,        // Approve shell commands

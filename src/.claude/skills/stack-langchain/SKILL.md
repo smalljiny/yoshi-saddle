@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 name: stack-langchain
 description: LangChain and LangGraph TypeScript 1.0 implementation guide. This skill should be used when building AI agents, workflows, RAG systems, or multi-agent applications using LangChain/LangGraph in TypeScript. Covers agent patterns, memory management, streaming, tools, integrations, and Deep Agents.
 origin: SCE
@@ -50,7 +50,7 @@ const searchTool = tool(
   }
 );
 
-const model = new ChatAnthropic({ model: "claude-sonnet-4-20250514" });
+const model = new ChatAnthropic({ model: "claude-sonnet-5-6" });
 const agent = createReactAgent({ llm: model, tools: [searchTool] });
 
 const result = await agent.invoke({

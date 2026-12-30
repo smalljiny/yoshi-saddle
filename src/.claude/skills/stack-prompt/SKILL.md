@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 name: stack-prompt
 description: Prompt domain skill defining PROPOSE→EVAL→REFINE cycle for prompt type Stories. Provides strategy-specific eval logic (direct/rubric/judge), pass_count metric, and stagnation signals. Lazy-loads reference/authoring-patterns.md and reference/diagnostic-patterns.md. Loop control and persistence owned by the calling agent. Workflow-only — direct-load by `prompt-engineer` agent; not exposed via skill-registry.
 origin: harness
@@ -63,7 +63,7 @@ Consult `reference/authoring-patterns.md` for skeleton and Claude Code rules.
 
 ### `direct` 전략
 
-1. 평가자(이 스킬을 로드한 에이전트) 자신의 추론으로 현재 프롬프트가 Input에 어떻게 응답할지 예측한다 (외부 API 호출 없음 — self-judgment임을 인지하고 보수적으로 판정)
+1. 평가자(이 스킬을 로드한 에이전트) 자신의 추론으로 현재 프롬프트가 Input에 어떻게 응답할지 예측한다 (외부 API 호출 없음 — self-judgment이므로, 예측 응답이 Expected의 모든 조건을 충족할 때만 pass로 판정)
 2. Expected와 비교: 일치 → pass(1), 불일치 → fail(0)
 3. 불일치 원인을 메모한다 (REFINE 단계에서 활용)
 
@@ -71,14 +71,14 @@ Consult `reference/authoring-patterns.md` for skeleton and Claude Code rules.
 
 1. Eval Case의 Input에 현재 프롬프트를 적용했을 때의 응답을 추론한다
 2. Criteria와 Rubric 앵커(1점·5점 설명)를 읽는다
-3. **CoT before verdict**: 단계별 추론을 먼저 작성한다
+3. **판정 근거**: 기준별로 충족/미충족과 해당 응답 부분을 한 줄씩 적는다
 4. 마지막 줄에 `SCORE: N` (정수, 1-5) 고정 패턴 + 이유 한 줄을 출력한다
 5. `N >= Pass 임계값` → pass(1), 미달 → fail(0)
 
 루브릭 설계 원칙:
 - 기준 하나당 판정 하나 (criteria decomposition)
 - Rubric 필드에 1점·5점 앵커 설명 필수
-- CoT before verdict: 판정 전 추론 단계 먼저
+- 점수 앞에 기준별 근거를 한 줄씩 적는다
 - `SCORE: N` 고정 패턴 + 이유 한 줄
 
 ### `judge` 전략
@@ -89,7 +89,7 @@ Consult `reference/authoring-patterns.md` for skeleton and Claude Code rules.
    평가 기준: <Judge Criteria>
    기대 동작: <Expected>
    실제 응답 예측: <현재 프롬프트 적용 결과 추론>
-   CoT: <단계별 판단 근거>
+   근거: <기준별 충족/미충족과 해당 응답 부분, 한 줄씩>
    VERDICT: ACCEPT | REJECT
    ```
 3. `ACCEPT` → pass(1), `REJECT` → fail(0)

@@ -21,7 +21,7 @@ const searchTool = tool(
   }
 );
 
-const model = new ChatAnthropic({ model: "claude-sonnet-4-20250514" });
+const model = new ChatAnthropic({ model: "claude-sonnet-5-6" });
 const agent = createReactAgent({ llm: model, tools: [searchTool] });
 
 const result = await agent.invoke({

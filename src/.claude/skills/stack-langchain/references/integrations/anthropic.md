@@ -12,9 +12,8 @@ npm install @langchain/anthropic
 import { ChatAnthropic } from "@langchain/anthropic";
 
 const model = new ChatAnthropic({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   // Optional
-  temperature: 0,
   maxTokens: 4096,
 });
 
@@ -26,9 +25,9 @@ console.log(response.content);
 
 | Model | Use Case |
 |-------|----------|
-| `claude-sonnet-4-20250514` | Balanced performance (recommended) |
-| `claude-opus-4-20250514` | Most capable, complex tasks |
-| `claude-haiku-4-5-20251001` | Fast, simple tasks |
+| `claude-sonnet-5-6` | Balanced performance (recommended) |
+| `claude-opus-5-6` | Most capable, complex tasks |
+| `claude-haiku-5-5` | Fast, simple tasks |
 
 ## With System Message
 
@@ -76,6 +75,8 @@ if (response.tool_calls?.length) {
 
 ## Structured Output
 
+Claude Sonnet 5.6 returns a 400 on forced `tool_choice`. When the installed `@langchain/anthropic` release does not know this model ID, `withStructuredOutput` can still force a tool call: upgrade the package, or use its JSON schema method.
+
 ```typescript
 const schema = z.object({
   answer: z.string(),
@@ -93,19 +94,18 @@ const result = await structuredModel.invoke("What is 2+2?");
 import { createReactAgent } from "@langchain/langgraph/prebuilt";
 
 const agent = createReactAgent({
-  llm: new ChatAnthropic({ model: "claude-sonnet-4-20250514" }),
+  llm: new ChatAnthropic({ model: "claude-sonnet-5-6" }),
   tools: [weatherTool],
 });
 ```
 
-## Extended Thinking (Claude)
+## Adaptive Thinking (Claude)
 
 ```typescript
 const model = new ChatAnthropic({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   thinking: {
-    type: "enabled",
-    budgetTokens: 10000,
+    type: "adaptive",
   },
 });
 ```
@@ -114,11 +114,8 @@ const model = new ChatAnthropic({
 
 ```typescript
 const model = new ChatAnthropic({
-  model: "claude-sonnet-4-20250514",
-  temperature: 0.7,        // 0-1, creativity
+  model: "claude-sonnet-5-6",
   maxTokens: 4096,         // Max output tokens
-  topP: 0.9,               // Nucleus sampling
-  topK: 40,                // Top-k sampling
   stopSequences: ["END"],  // Stop generation
 });
 ```

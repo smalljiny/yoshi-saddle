@@ -40,7 +40,7 @@ Configure specialized subagents.
 
 ```typescript
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   subagents: [
     {
       name: "code-reviewer",
@@ -69,7 +69,7 @@ const loggingMiddleware = {
 };
 
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   middleware: [loggingMiddleware],
 });
 ```
@@ -78,7 +78,7 @@ const agent = createDeepAgent({
 
 ```typescript
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   checkpointer: new MemorySaver(),
   interruptOn: {
     bash: true,  // All decisions
@@ -108,7 +108,7 @@ const gitTool = tool(
 );
 
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   tools: [gitTool],
 });
 ```
@@ -151,9 +151,8 @@ Update it when users give feedback like "always do X".`,
 
 ```typescript
 const agent = createDeepAgent({
-  model: "claude-sonnet-4-20250514",
+  model: "claude-sonnet-5-6",
   modelConfig: {
-    temperature: 0,
     maxTokens: 8192,
   },
 });

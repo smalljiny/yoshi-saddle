@@ -1,7 +1,7 @@
 ---
-version: 2
+version: 3
 name: stack-claude-api
-description: Anthropic Claude API patterns for Python and TypeScript. Covers Messages API, streaming, tool use, vision, extended thinking, batches, prompt caching, and Claude Agent SDK. Use when building applications with the Claude API or Anthropic SDKs. Trigger when code imports `anthropic` or `@anthropic-ai/sdk`.
+description: Anthropic Claude API patterns for Python and TypeScript. Covers Messages API, streaming, tool use, vision, adaptive thinking, batches, prompt caching, and a manual agent loop. Use when building applications with the Claude API or Anthropic SDKs. Trigger when code imports `anthropic` or `@anthropic-ai/sdk`.
 origin: ECC
 capabilities: [language-patterns, python, typescript, claude-api]
 ---
@@ -15,18 +15,18 @@ Build applications with the Anthropic Claude API and SDKs.
 - Building applications that call the Claude API
 - Code imports `anthropic` (Python) or `@anthropic-ai/sdk` (TypeScript)
 - User asks about Claude API patterns, tool use, streaming, or vision
-- Implementing agent workflows with Claude Agent SDK
+- Implementing an agent loop on the Messages API
 - Optimizing API costs, token usage, or latency
 
 ## Model Selection
 
 | Model | ID | Best For |
 |-------|-----|----------|
-| Opus 4.7 | `claude-opus-4-7` | Complex reasoning, architecture, research |
-| Sonnet 4.6 | `claude-sonnet-4-6` | Balanced coding, most development tasks |
-| Haiku 4.5 | `claude-haiku-4-5` | Fast responses, high-volume, cost-sensitive |
+| Opus 5.6 | `claude-opus-5-6` | Complex reasoning, architecture, research |
+| Sonnet 5.6 | `claude-sonnet-5-6` | Balanced coding, most development tasks |
+| Haiku 5.5 | `claude-haiku-5-5` | Fast responses, high-volume, cost-sensitive |
 
-Default to Sonnet 4.6 unless the task requires deep reasoning (Opus) or speed/cost optimization (Haiku). For production, prefer pinned snapshot IDs over aliases.
+Default to Sonnet unless the task requires deep reasoning (Opus) or speed/cost optimization (Haiku). Use the IDs exactly as listed; do not append a date suffix. Thinking tokens count toward `max_tokens`, so leave room for them.
 
 ## Python SDK
 
@@ -44,21 +44,23 @@ import anthropic
 client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from env
 
 message = client.messages.create(
-    model="claude-sonnet-4-6",
-    max_tokens=1024,
+    model="claude-sonnet-5-6",
+    max_tokens=16000,
     messages=[
         {"role": "user", "content": "Explain async/await in Python"}
     ]
 )
-print(message.content[0].text)
+for block in message.content:  # a thinking block can come first
+    if block.type == "text":
+        print(block.text)
 ```
 
 ### Streaming
 
 ```python
 with client.messages.stream(
-    model="claude-sonnet-4-6",
-    max_tokens=1024,
+    model="claude-sonnet-5-6",
+    max_tokens=16000,
     messages=[{"role": "user", "content": "Write a haiku about coding"}]
 ) as stream:
     for text in stream.text_stream:
@@ -69,8 +71,8 @@ with client.messages.stream(
 
 ```python
 message = client.messages.create(
-    model="claude-sonnet-4-6",
-    max_tokens=1024,
+    model="claude-sonnet-5-6",
+    max_tokens=16000,
     system="You are a senior Python developer. Be concise.",
     messages=[{"role": "user", "content": "Review this function"}]
 )
@@ -92,21 +94,23 @@ import Anthropic from "@anthropic-ai/sdk";
 const client = new Anthropic(); // reads ANTHROPIC_API_KEY from env
 
 const message = await client.messages.create({
-  model: "claude-sonnet-4-6",
-  max_tokens: 1024,
+  model: "claude-sonnet-5-6",
+  max_tokens: 16000,
   messages: [
     { role: "user", content: "Explain async/await in TypeScript" }
   ],
 });
-console.log(message.content[0].text);
+for (const block of message.content) {
+  if (block.type === "text") console.log(block.text);
+}
 ```
 
 ### Streaming
 
 ```typescript
 const stream = client.messages.stream({
-  model: "claude-sonnet-4-6",
-  max_tokens: 1024,
+  model: "claude-sonnet-5-6",
+  max_tokens: 16000,
   messages: [{ role: "user", content: "Write a haiku" }],
 });
 
@@ -138,8 +142,8 @@ tools = [
 ]
 
 message = client.messages.create(
-    model="claude-sonnet-4-6",
-    max_tokens=1024,
+    model="claude-sonnet-5-6",
+    max_tokens=16000,
     tools=tools,
     messages=[{"role": "user", "content": "What's the weather in SF?"}]
 )
@@ -148,8 +152,8 @@ for block in message.content:
     if block.type == "tool_use":
         result = get_weather(**block.input)
         follow_up = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=1024,
+            model="claude-sonnet-5-6",
+            max_tokens=16000,
             tools=tools,
             messages=[
                 {"role": "user", "content": "What's the weather in SF?"},
@@ -172,8 +176,8 @@ with open("diagram.png", "rb") as f:
     image_data = base64.standard_b64encode(f.read()).decode("utf-8")
 
 message = client.messages.create(
-    model="claude-sonnet-4-6",
-    max_tokens=1024,
+    model="claude-sonnet-5-6",
+    max_tokens=16000,
     messages=[{
         "role": "user",
         "content": [
@@ -184,19 +188,17 @@ message = client.messages.create(
 )
 ```
 
-## Extended Thinking
+## Adaptive Thinking
 
-For complex reasoning tasks:
+Current models think adaptively. Set the depth with `effort`; a fixed budget (`type: "enabled"`, `budget_tokens`) returns a 400:
 
 ```python
 message = client.messages.create(
-    model="claude-sonnet-4-6",
+    model="claude-sonnet-5-6",
     max_tokens=16000,
-    thinking={
-        "type": "enabled",
-        "budget_tokens": 10000
-    },
-    messages=[{"role": "user", "content": "Solve this math problem step by step..."}]
+    thinking={"type": "adaptive", "display": "summarized"},  # default display returns empty thinking text
+    output_config={"effort": "high"},  # low | medium | high | xhigh | max
+    messages=[{"role": "user", "content": "Solve this math problem..."}]
 )
 
 for block in message.content:
@@ -212,8 +214,8 @@ Cache large system prompts or context to reduce costs:
 
 ```python
 message = client.messages.create(
-    model="claude-sonnet-4-6",
-    max_tokens=1024,
+    model="claude-sonnet-5-6",
+    max_tokens=16000,
     system=[
         {"type": "text", "text": large_system_prompt, "cache_control": {"type": "ephemeral"}}
     ],
@@ -235,8 +237,8 @@ batch = client.messages.batches.create(
         {
             "custom_id": f"request-{i}",
             "params": {
-                "model": "claude-sonnet-4-6",
-                "max_tokens": 1024,
+                "model": "claude-sonnet-5-6",
+                "max_tokens": 16000,
                 "messages": [{"role": "user", "content": prompt}]
             }
         }
@@ -251,14 +253,13 @@ while True:
     time.sleep(30)
 
 for result in client.messages.batches.results(batch.id):
-    print(result.result.message.content[0].text)
+    if result.result.type == "succeeded":
+        print(next(b.text for b in result.result.message.content if b.type == "text"))
 ```
 
-## Claude Agent SDK
+## Manual Agent Loop (Messages API)
 
-> Note: Agent SDK surface evolves — verify against official docs before adopting in production.
-
-Build multi-step agents:
+> The Claude Agent SDK is a separate package (`claude-agent-sdk`, `@anthropic-ai/claude-agent-sdk`); see https://code.claude.com/docs/en/agent-sdk. The loop below uses only the Messages API.
 
 ```python
 import anthropic
@@ -278,15 +279,18 @@ messages = [{"role": "user", "content": "Review the auth module for security iss
 
 while True:
     response = client.messages.create(
-        model="claude-sonnet-4-6",
-        max_tokens=4096,
+        model="claude-sonnet-5-6",
+        max_tokens=16000,
         tools=tools,
         messages=messages,
     )
-    if response.stop_reason == "end_turn":
-        break
     messages.append({"role": "assistant", "content": response.content})
-    # execute tools and append tool_result messages
+    if response.stop_reason != "tool_use":
+        break
+    messages.append({"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": block.id, "content": search_codebase(**block.input)}
+        for block in response.content if block.type == "tool_use"
+    ]})
 ```
 
 ## Cost Optimization
@@ -295,25 +299,24 @@ while True:
 |----------|---------|-------------|
 | Prompt caching | Up to 90% on cached tokens | Repeated system prompts or context |
 | Batches API | 50% | Non-time-sensitive bulk processing |
-| Haiku instead of Sonnet | ~75% | Simple tasks, classification, extraction |
+| Haiku instead of Sonnet | Up to ~95% (prompts up to 100K tokens) | Simple tasks, classification, extraction |
 | Shorter max_tokens | Variable | When you know output will be short |
 | Streaming | None (same cost) | Better UX, same price |
 
 ## Error Handling
 
 ```python
-import time
+import anthropic
 
-from anthropic import APIError, RateLimitError, APIConnectionError
-
+# The SDK already retries 429, 5xx, and connection errors; do not add a sleep loop.
 try:
     message = client.messages.create(...)
-except RateLimitError:
-    time.sleep(60)
-except APIConnectionError:
-    pass
-except APIError as e:
+except anthropic.RateLimitError:
+    print("Still rate limited after the SDK's retries")
+except anthropic.APIStatusError as e:
     print(f"API error {e.status_code}: {e.message}")
+except anthropic.APIConnectionError:
+    print("Connection failed after the SDK's retries")
 ```
 
 ## Environment Setup

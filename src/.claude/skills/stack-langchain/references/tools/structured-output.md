@@ -4,11 +4,13 @@ Receive LLM output in structured schema format.
 
 ## Basic Usage
 
+Claude Sonnet 5.6 returns a 400 on forced `tool_choice`. When the installed `@langchain/anthropic` release does not know this model ID, `withStructuredOutput` can still force a tool call: upgrade the package, or use its JSON schema method.
+
 ```typescript
 import { z } from "zod";
 import { ChatAnthropic } from "@langchain/anthropic";
 
-const model = new ChatAnthropic({ model: "claude-sonnet-4-20250514" });
+const model = new ChatAnthropic({ model: "claude-sonnet-5-6" });
 
 const responseSchema = z.object({
   answer: z.string().describe("The answer to the question"),

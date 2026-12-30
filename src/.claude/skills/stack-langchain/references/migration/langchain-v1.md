@@ -198,11 +198,11 @@ v1 includes built-in summarization middleware:
   import { createAgent, summarizationMiddleware } from "langchain";
 
   const agent = createAgent({
-    model: "claude-sonnet-4-5-20250929",
+    model: "claude-sonnet-5-6",
     tools,
     middleware: [
       summarizationMiddleware({
-        model: "claude-sonnet-4-5-20250929",
+        model: "claude-sonnet-5-6",
         trigger: { tokens: 1000 },
       }),
     ],
@@ -217,7 +217,7 @@ v1 includes built-in summarization middleware:
   }
 
   const agent = createReactAgent({
-    model: "claude-sonnet-4-5-20250929",
+    model: "claude-sonnet-5-6",
     tools,
     preModelHook: customSummarization,
   });
@@ -240,7 +240,7 @@ v1 includes a built-in human-in-the-loop middleware:
   import { createAgent, humanInTheLoopMiddleware } from "langchain";
 
   const agent = createAgent({
-    model: "claude-sonnet-4-5-20250929",
+    model: "claude-sonnet-5-6",
     tools: [readEmail, sendEmail],
     middleware: [
       humanInTheLoopMiddleware({
@@ -260,7 +260,7 @@ v1 includes a built-in human-in-the-loop middleware:
   }
 
   const agent = createReactAgent({
-    model: "claude-sonnet-4-5-20250929",
+    model: "claude-sonnet-5-6",
     tools: [readEmail, sendEmail],
     postModelHook: customHumanInTheLoopHook,
   });
@@ -303,7 +303,7 @@ Custom state is now defined in middleware using the `stateSchema` property. Use 
   );
 
   const agent = createAgent({
-    model: "claude-sonnet-4-5-20250929",
+    model: "claude-sonnet-5-6",
     tools: [greet],
     middleware: [userState],
   });
@@ -333,7 +333,7 @@ Custom state is now defined in middleware using the `stateSchema` property. Use 
 
   // Custom state was provided via agent-level state schema or accessed ad hoc in hooks
   const agent = createReactAgent({
-    model: "claude-sonnet-4-5-20250929",
+    model: "claude-sonnet-5-6",
     tools: [greet],
     stateSchema: UserState,
   });
@@ -434,7 +434,7 @@ You can now configure the handling of tool errors with middleware implementing t
   });
 
   const agent = createAgent({
-    model: "claude-sonnet-4-5-20250929",
+    model: "claude-sonnet-5-6",
     tools: [checkWeather, searchWeb],
     middleware: [handleToolErrors],
   });
@@ -444,7 +444,7 @@ You can now configure the handling of tool errors with middleware implementing t
   import { createReactAgent, ToolNode } from "@langchain/langgraph/prebuilts";
 
   const agent = createReactAgent({
-    model: "claude-sonnet-4-5-20250929",
+    model: "claude-sonnet-5-6",
     tools: new ToolNode(
       [checkWeather, searchWeb],
       { handleToolErrors: true } // [!code highlight]
