@@ -4,7 +4,7 @@ Receive LLM output in structured schema format.
 
 ## Basic Usage
 
-Claude Sonnet 5.6 returns a 400 on forced `tool_choice`. When the installed `@langchain/anthropic` release does not know this model ID, `withStructuredOutput` can still force a tool call: upgrade the package, or use its JSON schema method.
+With `ChatAnthropic`, pass `method: "jsonSchema"`. The default method, `functionCalling`, does not suit Claude Opus 5.6 and Claude Sonnet 5.6, which return a 400 on forced `tool_choice`: a release that knows these models sends the tool without forcing it and throws when the model does not call it, and an older release can still force the call. With `ChatBedrockConverse`, see `../integrations/bedrock.md`.
 
 ```typescript
 import { z } from "zod";
@@ -18,7 +18,7 @@ const responseSchema = z.object({
   sources: z.array(z.string()).describe("Source references"),
 });
 
-const structuredModel = model.withStructuredOutput(responseSchema);
+const structuredModel = model.withStructuredOutput(responseSchema, { method: "jsonSchema" });
 
 const result = await structuredModel.invoke("What is LangChain?");
 // { answer: "...", confidence: 0.95, sources: ["..."] }
@@ -40,19 +40,20 @@ const analysisSchema = z.object({
   }),
 });
 
-const analyzer = model.withStructuredOutput(analysisSchema);
+const analyzer = model.withStructuredOutput(analysisSchema, { method: "jsonSchema" });
 const analysis = await analyzer.invoke("Analyze this text: ...");
 ```
 
 ## With Method Option
 
 ```typescript
-// JSON mode (faster, less reliable)
-const jsonModel = model.withStructuredOutput(schema, {
-  method: "jsonMode",
+// JSON schema: the API constrains the output to the schema. Use this with Claude.
+const jsonSchemaModel = model.withStructuredOutput(schema, {
+  method: "jsonSchema",
 });
 
-// Function calling (more reliable)
+// Function calling: the default for ChatAnthropic. Do not use it with
+// Claude Opus 5.6 or Claude Sonnet 5.6 (see Basic Usage).
 const fcModel = model.withStructuredOutput(schema, {
   method: "functionCalling",
 });
@@ -62,6 +63,7 @@ const fcModel = model.withStructuredOutput(schema, {
 
 ```typescript
 const modelWithRaw = model.withStructuredOutput(schema, {
+  method: "jsonSchema",
   includeRaw: true,
 });
 
@@ -73,15 +75,12 @@ const result = await modelWithRaw.invoke("...");
 ## Enum Outputs
 
 ```typescript
-const classificationSchema = z.enum([
-  "bug_report",
-  "feature_request",
-  "question",
-  "other",
-]);
+const classificationSchema = z.object({
+  category: z.enum(["bug_report", "feature_request", "question", "other"]),
+});
 
-const classifier = model.withStructuredOutput(classificationSchema);
-const category = await classifier.invoke("I found an error in the code");
+const classifier = model.withStructuredOutput(classificationSchema, { method: "jsonSchema" });
+const { category } = await classifier.invoke("I found an error in the code");
 // "bug_report"
 ```
 
@@ -98,13 +97,15 @@ const flexibleSchema = z.object({
 ## Array Output
 
 ```typescript
-const listSchema = z.array(z.object({
-  title: z.string(),
-  description: z.string(),
-}));
+const listSchema = z.object({
+  items: z.array(z.object({
+    title: z.string(),
+    description: z.string(),
+  })),
+});
 
-const listModel = model.withStructuredOutput(listSchema);
-const items = await listModel.invoke("List 3 programming languages");
+const listModel = model.withStructuredOutput(listSchema, { method: "jsonSchema" });
+const { items } = await listModel.invoke("List 3 programming languages");
 ```
 
 ## In Agent Context
@@ -112,7 +113,7 @@ const items = await listModel.invoke("List 3 programming languages");
 ```typescript
 const extractorTool = tool(
   async ({ text }) => {
-    const extractor = model.withStructuredOutput(entitySchema);
+    const extractor = model.withStructuredOutput(entitySchema, { method: "jsonSchema" });
     const entities = await extractor.invoke(`Extract entities from: ${text}`);
     return JSON.stringify(entities);
   },

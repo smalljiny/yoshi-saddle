@@ -54,10 +54,10 @@ See the LangChain v1 docs for details:
   ```
 
   ```typescript v0 (old) theme={null}
-  import { createReactAgent } from "@langchain/langgraph/prebuilts";
+  import { createReactAgent } from "@langchain/langgraph/prebuilt";
 
   const agent = createReactAgent({
-    model,
+    llm: model,
     tools,
     prompt: "You are a helpful assistant.", // [!code highlight]
   });

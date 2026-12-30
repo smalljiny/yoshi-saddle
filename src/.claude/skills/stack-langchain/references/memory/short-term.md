@@ -59,7 +59,7 @@ const result = await graph.invoke(input, {
 ## Get Thread History
 
 ```typescript
-const history = await checkpointer.list({
+const history = checkpointer.list({
   configurable: { thread_id: "user-123" },
 });
 
@@ -78,6 +78,7 @@ import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
 const checkpointer = PostgresSaver.fromConnString(
   "postgresql://user:pass@localhost:5432/db"
 );
+await checkpointer.setup(); // Creates the tables. Needed the first time
 ```
 
 ### SQLite
@@ -92,13 +93,13 @@ const checkpointer = SqliteSaver.fromConnString("./memory.db");
 
 ```typescript
 // Delete specific thread
-await checkpointer.delete({ configurable: { thread_id: "user-123" } });
+await checkpointer.deleteThread("user-123");
 ```
 
 ## Memory in Streaming
 
 ```typescript
-const stream = agent.stream(
+const stream = await agent.stream(
   { messages: [{ role: "user", content: "Hello" }] },
   {
     configurable: { thread_id: "user-123" },
@@ -107,7 +108,7 @@ const stream = agent.stream(
 );
 
 for await (const [message, metadata] of stream) {
-  process.stdout.write(message.content || "");
+  process.stdout.write(message.text);
 }
 ```
 

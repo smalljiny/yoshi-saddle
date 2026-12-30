@@ -1,196 +1,240 @@
 # Middleware
 
-A system for inserting logic before and after agent execution.
+Middleware runs your code before, after, or around the model and tool calls of an agent.
 
-## Middleware Types
+- Create agents with `createAgent` and middleware with `createMiddleware`, both from `langchain`.
+- Do not pass `middleware` to `createReactAgent` from `@langchain/langgraph/prebuilt`. It ignores the option without an error, so guardrails and permission checks never run.
+- Check each guardrail with a test that sends input it must block.
 
-| Type | Timing | Use Case |
-|------|--------|----------|
-| `beforeModel` | Before LLM call | Input validation, prompt modification |
-| `afterModel` | After LLM call | Output filtering, logging |
-| `beforeToolCall` | Before tool execution | Permission check, input validation |
-| `afterToolCall` | After tool execution | Result processing, auditing |
+## Hooks
+
+| Hook | Runs | Use for |
+|------|------|---------|
+| `beforeAgent` | Once, when a run starts | Input guardrails, loading data |
+| `beforeModel` | Before every model call | Editing state, stopping early |
+| `wrapModelCall` | Around every model call | Changing the request, timing, fallback |
+| `wrapToolCall` | Around every tool call | Permission checks, error handling |
+| `afterModel` | After every model call | Checking or replacing the response |
+| `afterAgent` | Once, when a run ends | Cleanup, final logging |
+
+- `before*` and `after*` hooks receive `(state, runtime)`. Return nothing to continue, or an object with the state fields to update.
+- `wrap*` hooks receive `(request, handler)`. Call `handler(request)` to continue and return its result, or return your own result to skip the call.
+- To end the run from a `before*` or `after*` hook, use the `{ canJumpTo: ["end"], hook }` form and return `jumpTo: "end"`.
+- Read message text with `.text`. `.content` can be an array of blocks, and string checks on an array silently find nothing.
 
 ## Basic Middleware
 
 ```typescript
-import { createReactAgent } from "@langchain/langgraph/prebuilt";
+import { createAgent, createMiddleware } from "langchain";
 
-const loggingMiddleware = {
-  beforeModel: async (messages, config) => {
-    console.log("Input:", messages);
-    return messages;  // Return modified or original
+const loggingMiddleware = createMiddleware({
+  name: "Logging",
+  beforeModel: (state) => {
+    console.log("Messages:", state.messages.length);
   },
-  afterModel: async (response, config) => {
-    console.log("Output:", response.content);
-    return response;
+  afterModel: (state) => {
+    console.log("Output:", state.messages.at(-1)?.text);
   },
-};
+});
 
-const agent = createReactAgent({
-  llm: model,
-  tools: [myTool],
+const agent = createAgent({
+  model: "claude-sonnet-5-6",
+  tools: [searchTool],
   middleware: [loggingMiddleware],
 });
 ```
 
 ## Built-in Middleware
 
-### Rate Limiting
+Import all of these from `langchain`.
+
+### Call Limits
 
 ```typescript
-import { rateLimitMiddleware } from "@langchain/langgraph";
+import { createAgent, modelCallLimitMiddleware, toolCallLimitMiddleware } from "langchain";
 
-const agent = createReactAgent({
-  llm: model,
-  tools,
+const agent = createAgent({
+  model: "claude-sonnet-5-6",
+  tools: [searchTool],
   middleware: [
-    rateLimitMiddleware({
-      maxRequests: 10,
-      windowMs: 60000,  // 1 minute
-    }),
+    modelCallLimitMiddleware({ runLimit: 10, exitBehavior: "error" }),
+    toolCallLimitMiddleware({ toolName: "search", runLimit: 5, exitBehavior: "error" }),
   ],
 });
 ```
 
-### Caching
+These cap the number of calls per run (`runLimit`) or per conversation (`threadLimit`, which needs a checkpointer). They do not limit requests per minute.
+
+Set `exitBehavior: "error"` on both. With the default for the model limit (`"end"`), the run returns normally with a limit notice as the last message. With the default for the tool limit (`"continue"`), the run also returns normally when every tool call in a response is blocked: the last message is a tool error, and the model does not get another turn to answer.
+
+Every `before*` and `after*` hook also counts as a step toward the agent's `recursionLimit` (25 by default), which can stop the run before a call limit does. Raise it when you invoke the agent:
 
 ```typescript
-import { cacheMiddleware } from "@langchain/langgraph";
+await agent.invoke(
+  { messages: [{ role: "user", content: "Search for LangGraph" }] },
+  { recursionLimit: 100 },
+);
+```
 
-const agent = createReactAgent({
-  llm: model,
-  tools,
+### Retries
+
+```typescript
+import { createAgent, modelRetryMiddleware, toolRetryMiddleware } from "langchain";
+
+const agent = createAgent({
+  model: "claude-sonnet-5-6",
+  tools: [searchTool],
   middleware: [
-    cacheMiddleware({
-      ttl: 300000,  // 5 minutes
-      maxSize: 100,
-    }),
+    modelRetryMiddleware({ maxRetries: 3, onFailure: "error" }),
+    toolRetryMiddleware({ tools: ["search"], maxRetries: 2 }),
   ],
 });
 ```
 
-### Validation
+- The default `onFailure: "continue"` returns the error text as a normal message. Use `"error"` for model calls so that a failed call does not look like an answer.
+- List only tools that are safe to run twice in `toolRetryMiddleware`.
+
+### Refusals
 
 ```typescript
-import { validationMiddleware } from "@langchain/langgraph";
+import { createAgent, modelRefusalMiddleware } from "langchain";
 
-const agent = createReactAgent({
-  llm: model,
-  tools,
-  middleware: [
-    validationMiddleware({
-      maxInputLength: 10000,
-      blockedPatterns: [/password/i, /secret/i],
-    }),
-  ],
+const agent = createAgent({
+  model: "claude-sonnet-5-6",
+  tools: [searchTool],
+  middleware: [modelRefusalMiddleware()],
 });
 ```
+
+A refused request returns a successful response, so without this middleware the run ends as if it succeeded. With it, the run throws an error. To retry a refusal on another model, list `modelFallbackMiddleware` before `modelRefusalMiddleware`; in the reverse order the fallback never sees the refusal.
+
+### Other Built-ins
+
+| Middleware | Purpose |
+|------------|---------|
+| `humanInTheLoopMiddleware` | Pause for approval before selected tools |
+| `summarizationMiddleware` | Summarize long conversations. Read the warning in `../advanced/context-engineering.md` first |
+| `modelFallbackMiddleware` | Try another model when a call fails |
+| `piiMiddleware` | Redact or block personal data in string content |
+
+`piiMiddleware` converts `content` to a string before it searches. When `content` is an array of blocks, it finds nothing and reports no error. This affects user messages with images or text blocks, tool results that return blocks, and every response from models that always think, such as Claude Opus 5.6 and Claude Sonnet 5.6. For those, use custom hooks that read `.text`.
 
 ## Custom Middleware Examples
 
-### Content Filtering
+### Guardrails
 
 ```typescript
-const contentFilterMiddleware = {
-  afterModel: async (response, config) => {
-    if (containsSensitiveContent(response.content)) {
-      return {
-        ...response,
-        content: "[Content filtered]",
-      };
-    }
-    return response;
+import { AIMessage, createMiddleware, HumanMessage } from "langchain";
+
+const guardrailsMiddleware = createMiddleware({
+  name: "Guardrails",
+  beforeAgent: {
+    canJumpTo: ["end"],
+    hook: async (state) => {
+      // Check every user message: one call can add several.
+      const blocked: HumanMessage[] = [];
+      for (const message of state.messages) {
+        if (HumanMessage.isInstance(message) && (await isHarmful(message.text))) {
+          blocked.push(new HumanMessage({ id: message.id, content: "[Removed by guardrail]" }));
+        }
+      }
+      if (blocked.length > 0) {
+        // The same id replaces the message, so the next turn does not send it to the model.
+        return {
+          messages: [...blocked, new AIMessage("I cannot help with that request.")],
+          jumpTo: "end",
+        };
+      }
+    },
   },
-};
+  afterModel: {
+    canJumpTo: ["end"],
+    hook: async (state) => {
+      const response = state.messages.at(-1);
+      if (response && (await isHarmful(response.text))) {
+        // The same id replaces the message. Its tool calls are dropped too.
+        return {
+          messages: [
+            new AIMessage({ id: response.id, content: "I cannot provide that information." }),
+          ],
+          jumpTo: "end",
+        };
+      }
+    },
+  },
+});
 ```
+
+- `afterModel` runs when the response is complete. With `streamMode: "messages"`, the user has already received the tokens, so do not stream tokens to users when the output must be checked first.
+- `.text` does not include tool call arguments, images, or files. Check tool call arguments in `wrapToolCall`.
+- This example does not check tool results, which can carry injected instructions. Check them in `wrapToolCall`, on the value that `handler(request)` returns.
+- Build the `messages` input on your server and accept only user text from the client. This example checks user messages only, so a client that can send other roles bypasses it.
+- When the guardrail replaces a message from an earlier turn, for example after a policy change, start a new thread. Changing older messages can cause a 400 (see `../advanced/context-engineering.md`).
+- With a checkpointer, earlier checkpoints still contain the original message.
 
 ### Tool Permission
 
 ```typescript
-const permissionMiddleware = {
-  beforeToolCall: async (toolCall, state, config) => {
-    const user = config.configurable?.user;
-    const allowed = checkPermission(user, toolCall.name);
+import { createMiddleware, ToolMessage } from "langchain";
+import { z } from "zod";
 
-    if (!allowed) {
-      return {
-        block: true,
-        message: "Permission denied",
-      };
+const permissionMiddleware = createMiddleware({
+  name: "ToolPermission",
+  contextSchema: z.object({ userId: z.string() }),
+  wrapToolCall: async (request, handler) => {
+    // contextSchema sets the type only. Values are not validated here, so check them.
+    const userId = request.runtime.context?.userId;
+    const { name, args } = request.toolCall;
+    // Check the arguments too: a user allowed to call a tool may not own the record it names.
+    const validUser = typeof userId === "string" && userId.trim() !== "";
+    if (!validUser || !(await checkPermission(userId, name, args))) {
+      return new ToolMessage({
+        name,
+        content: "Permission denied",
+        tool_call_id: request.toolCall.id ?? "",
+        status: "error",
+      });
     }
-    return { block: false };
+    return handler(request);
   },
-};
+});
+```
+
+Take the user from `context`, which your server sets, and not from the messages:
+
+```typescript
+await agent.invoke(
+  { messages: [{ role: "user", content: "Search for LangGraph" }] },
+  { context: { userId: "user-1" } },
+);
 ```
 
 ### Metrics Collection
 
 ```typescript
-const metricsMiddleware = {
-  beforeModel: async (messages, config) => {
-    config.metrics = { startTime: Date.now() };
-    return messages;
-  },
-  afterModel: async (response, config) => {
-    const duration = Date.now() - config.metrics.startTime;
-    recordMetric("model_latency", duration);
-    return response;
-  },
-};
-```
+import { createMiddleware } from "langchain";
 
-### Retry Logic
-
-```typescript
-const retryMiddleware = {
-  afterModel: async (response, config, retry) => {
-    if (response.content.includes("error")) {
-      if (config.retryCount < 3) {
-        return retry({ retryCount: (config.retryCount || 0) + 1 });
-      }
+const metricsMiddleware = createMiddleware({
+  name: "Metrics",
+  wrapModelCall: async (request, handler) => {
+    const startTime = Date.now();
+    try {
+      return await handler(request);
+    } finally {
+      recordMetric("model_latency", Date.now() - startTime);
     }
-    return response;
   },
-};
-```
-
-## Middleware Chain
-
-```typescript
-const agent = createReactAgent({
-  llm: model,
-  tools,
-  middleware: [
-    validationMiddleware,  // First
-    loggingMiddleware,     // Second
-    metricsMiddleware,     // Third
-  ],
 });
-// Execution order: validation → logging → metrics
 ```
 
-## Guardrails Pattern
+## Execution Order
 
-```typescript
-const guardrailsMiddleware = {
-  beforeModel: async (messages, config) => {
-    // Input guardrails
-    const lastMessage = messages.at(-1);
-    if (await isHarmful(lastMessage.content)) {
-      throw new Error("Harmful content detected");
-    }
-    return messages;
-  },
-  afterModel: async (response, config) => {
-    // Output guardrails
-    if (await isHarmful(response.content)) {
-      return {
-        ...response,
-        content: "I cannot provide that information.",
-      };
-    }
-    return response;
-  },
-};
-```
+For `middleware: [first, second]`:
+
+| Hooks | Order |
+|-------|-------|
+| `beforeAgent`, `beforeModel` | first → second |
+| `wrapModelCall`, `wrapToolCall` | first wraps second |
+| `afterModel`, `afterAgent` | second → first |
+
+Because `afterModel` runs in reverse, a logger listed after the guardrails logs a response before the guardrails replace it. Listed first, its `afterModel` never sees the blocked response, because `jumpTo: "end"` skips the remaining `afterModel` hooks, but its `beforeAgent` hook sees unchecked input.

@@ -29,7 +29,9 @@ Deep Agent provides file-related tools by default:
 - `write_file` - Write files
 - `edit_file` - Edit files
 - `ls` - List directories
-- `bash` - Execute shell commands
+- `delete` - Delete files
+- `glob`, `grep` - Find files and search their contents
+- `execute` - Execute shell commands (only with a backend that supports execution)
 
 ## Basic Usage
 

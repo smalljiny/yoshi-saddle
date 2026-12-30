@@ -22,7 +22,7 @@ const result = await agent.invoke({
   }],
 });
 
-console.log(result.messages.at(-1).content);
+console.log(result.messages.at(-1)?.text);
 // Agent creates and saves the file
 ```
 
@@ -78,13 +78,13 @@ const agent = createDeepAgent({
 ## Streaming
 
 ```typescript
-const stream = agent.stream(
+const stream = await agent.stream(
   { messages: [{ role: "user", content: "Create a web app" }] },
   { streamMode: "messages" }
 );
 
 for await (const [message, metadata] of stream) {
-  process.stdout.write(message.content || "");
+  process.stdout.write(message.text);
 }
 ```
 
@@ -95,8 +95,10 @@ const agent = createDeepAgent({
   model: "claude-sonnet-5-6",
   checkpointer: new MemorySaver(),
   interruptOn: {
-    bash: true,        // Approve shell commands
+    execute: true,     // Approve shell commands
     write_file: true,  // Approve file writes
+    edit_file: true,
+    delete: true,
   },
 });
 ```

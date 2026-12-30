@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: stack-langchain
 description: LangChain and LangGraph TypeScript 1.0 implementation guide. This skill should be used when building AI agents, workflows, RAG systems, or multi-agent applications using LangChain/LangGraph in TypeScript. Covers agent patterns, memory management, streaming, tools, integrations, and Deep Agents.
 origin: SCE
@@ -98,7 +98,7 @@ await store.put(["user", "123"], "preferences", { theme: "dark" });
 ```typescript
 // Token streaming
 for await (const [msg, meta] of agent.stream(input, { streamMode: "messages" })) {
-  process.stdout.write(msg.content || "");
+  process.stdout.write(msg.text);
 }
 
 // Step streaming
@@ -115,7 +115,8 @@ const schema = z.object({
   confidence: z.number(),
 });
 
-const structuredModel = model.withStructuredOutput(schema);
+// ChatAnthropic: use "jsonSchema"; see references/tools/structured-output.md
+const structuredModel = model.withStructuredOutput(schema, { method: "jsonSchema" });
 const result = await structuredModel.invoke("What is 2+2?");
 ```
 

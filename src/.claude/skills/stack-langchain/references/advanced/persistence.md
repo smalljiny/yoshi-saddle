@@ -26,6 +26,7 @@ import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
 const checkpointer = PostgresSaver.fromConnString(
   "postgresql://user:pass@localhost:5432/db"
 );
+await checkpointer.setup(); // Creates the tables. Needed the first time
 
 const graph = workflow.compile({ checkpointer });
 ```
@@ -54,13 +55,13 @@ console.log(state.next);    // Next node(s) to execute
 ### Get History
 
 ```typescript
-const history = await graph.getStateHistory({
+const history = graph.getStateHistory({
   configurable: { thread_id: "thread-1" },
 });
 
-for await (const checkpoint of history) {
-  console.log(checkpoint.checkpoint_id);
-  console.log(checkpoint.values);
+for await (const snapshot of history) {
+  console.log(snapshot.config.configurable?.checkpoint_id);
+  console.log(snapshot.values);
 }
 ```
 
@@ -98,31 +99,29 @@ const result = await graph.invoke(null, {
 ### List Threads
 
 ```typescript
-const threads = await checkpointer.list({});
+// list() returns every checkpoint, so collect the distinct threads
+const threadIds = new Set<string>();
 
-for await (const thread of threads) {
-  console.log(thread.thread_id);
+for await (const { config } of checkpointer.list({})) {
+  const threadId = config.configurable?.thread_id;
+  if (typeof threadId === "string") threadIds.add(threadId);
 }
 ```
 
 ### Delete Thread
 
 ```typescript
-await checkpointer.delete({
-  configurable: { thread_id: "thread-1" },
-});
+await checkpointer.deleteThread("thread-1");
 ```
 
 ## Store (Long-term Memory)
 
 ```typescript
-import { InMemoryStore, PostgresStore } from "@langchain/langgraph";
+import { PostgresStore } from "@langchain/langgraph-checkpoint-postgres/store";
 
-// Development
-const store = new InMemoryStore();
-
-// Production
-const store = await PostgresStore.fromConnString(connectionString);
+// For development, use `new InMemoryStore()` from "@langchain/langgraph"
+const store = PostgresStore.fromConnString(connectionString);
+await store.setup(); // Creates the tables. Needed the first time
 
 const graph = workflow.compile({
   checkpointer,

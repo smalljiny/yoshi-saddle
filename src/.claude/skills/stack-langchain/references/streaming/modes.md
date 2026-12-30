@@ -25,15 +25,13 @@ for await (const chunk of await graph.stream(input, {
 ## Messages Mode (Token Streaming)
 
 ```typescript
-const stream = agent.stream(
+const stream = await agent.stream(
   { messages: [{ role: "user", content: "Tell me a story" }] },
   { streamMode: "messages" }
 );
 
 for await (const [message, metadata] of stream) {
-  if (message.content) {
-    process.stdout.write(message.content);
-  }
+  process.stdout.write(message.text);
 }
 ```
 
@@ -42,7 +40,7 @@ for await (const [message, metadata] of stream) {
 ```typescript
 for await (const [msg, metadata] of stream) {
   if (metadata.langgraph_node === "writer") {
-    process.stdout.write(msg.content || "");
+    process.stdout.write(msg.text);
   }
 }
 ```
@@ -54,7 +52,7 @@ const model = new ChatOpenAI({ tags: ["main-response"] });
 
 for await (const [msg, metadata] of stream) {
   if (metadata.tags?.includes("main-response")) {
-    process.stdout.write(msg.content || "");
+    process.stdout.write(msg.text);
   }
 }
 ```
@@ -62,7 +60,7 @@ for await (const [msg, metadata] of stream) {
 ## Updates Mode (Step-by-step)
 
 ```typescript
-for await (const update of agent.stream(input, { streamMode: "updates" })) {
+for await (const update of await agent.stream(input, { streamMode: "updates" })) {
   // { nodeName: { stateKey: newValue } }
   console.log("Step:", update);
 }
@@ -71,7 +69,7 @@ for await (const update of agent.stream(input, { streamMode: "updates" })) {
 ## Values Mode (Full State)
 
 ```typescript
-for await (const state of agent.stream(input, { streamMode: "values" })) {
+for await (const state of await agent.stream(input, { streamMode: "values" })) {
   console.log("Current state:", state);
 }
 ```
@@ -88,7 +86,7 @@ const myNode = async (state, config) => {
 };
 
 // Consume
-for await (const event of graph.stream(input, { streamMode: "custom" })) {
+for await (const event of await graph.stream(input, { streamMode: "custom" })) {
   if (event.type === "progress") {
     console.log(`Progress: ${event.value}%`);
   }
@@ -98,13 +96,14 @@ for await (const event of graph.stream(input, { streamMode: "custom" })) {
 ## Multiple Modes
 
 ```typescript
-const stream = agent.stream(input, {
+const stream = await agent.stream(input, {
   streamMode: ["updates", "messages"],
 });
 
 for await (const [mode, chunk] of stream) {
   if (mode === "messages") {
-    process.stdout.write(chunk.content || "");
+    const [message] = chunk; // [message, metadata]
+    process.stdout.write(message.text);
   } else if (mode === "updates") {
     console.log("Update:", chunk);
   }
@@ -114,7 +113,7 @@ for await (const [mode, chunk] of stream) {
 ## Stream from Subgraphs
 
 ```typescript
-for await (const chunk of graph.stream(input, {
+for await (const chunk of await graph.stream(input, {
   streamMode: "updates",
   subgraphs: true,
 })) {
@@ -138,7 +137,7 @@ for await (const event of stream) {
       console.log("Model starting...");
       break;
     case "on_chat_model_stream":
-      process.stdout.write(event.data.chunk.content || "");
+      process.stdout.write(event.data.chunk.text);
       break;
     case "on_chat_model_end":
       console.log("\nModel finished");
@@ -162,7 +161,7 @@ const model = new ChatOpenAI({
 ## With Thread ID
 
 ```typescript
-const stream = agent.stream(
+const stream = await agent.stream(
   { messages: [{ role: "user", content: "Hello" }] },
   {
     configurable: { thread_id: "user-123" },

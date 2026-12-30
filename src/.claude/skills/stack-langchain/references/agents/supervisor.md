@@ -5,17 +5,20 @@ Patterns for orchestrating multiple agents.
 ## Supervisor Pattern
 
 ```typescript
+import { createReactAgent } from "@langchain/langgraph/prebuilt";
 import { createSupervisor } from "@langchain/langgraph-supervisor";
 
 const researchAgent = createReactAgent({
   llm: model,
   tools: [searchTool, fetchTool],
+  name: "researcher", // Required by createSupervisor
   prompt: "You are a research specialist.",
 });
 
 const writerAgent = createReactAgent({
   llm: model,
   tools: [writeTool],
+  name: "writer",
   prompt: "You are a content writer.",
 });
 
@@ -26,7 +29,7 @@ const supervisor = createSupervisor({
     Delegate tasks to:
     - researcher: for information gathering
     - writer: for content creation`,
-});
+}).compile();
 
 const result = await supervisor.invoke({
   messages: [{ role: "user", content: "Write an article about AI" }],
@@ -38,7 +41,8 @@ const result = await supervisor.invoke({
 ```typescript
 const AgentState = Annotation.Root({
   messages: Annotation<BaseMessage[]>({
-    reducer: (x, y) => x.concat(y),
+    reducer: messagesStateReducer, // Merges by message id
+    default: () => [],
   }),
   nextAgent: Annotation<string>(),
 });
@@ -50,12 +54,12 @@ async function supervisorNode(state: typeof AgentState.State) {
 }
 
 async function researcherNode(state: typeof AgentState.State) {
-  const response = await researcherAgent.invoke(state.messages);
+  const response = await researcherAgent.invoke({ messages: state.messages });
   return { messages: response.messages };
 }
 
 async function writerNode(state: typeof AgentState.State) {
-  const response = await writerAgent.invoke(state.messages);
+  const response = await writerAgent.invoke({ messages: state.messages });
   return { messages: response.messages };
 }
 

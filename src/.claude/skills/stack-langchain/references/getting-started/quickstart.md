@@ -103,15 +103,13 @@ const result = await agent.invoke(
 ## 5. Streaming
 
 ```typescript
-const stream = agent.stream(
+const stream = await agent.stream(
   { messages: [{ role: "user", content: "Tell me a joke" }] },
   { streamMode: "messages" }
 );
 
 for await (const [message, metadata] of stream) {
-  if (message.content) {
-    process.stdout.write(message.content);
-  }
+  process.stdout.write(message.text);
 }
 ```
 

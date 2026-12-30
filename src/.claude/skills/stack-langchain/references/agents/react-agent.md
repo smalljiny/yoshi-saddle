@@ -76,17 +76,17 @@ const agent = createReactAgent({
 
 ```typescript
 // Stream messages (token by token)
-const stream = agent.stream(
+const stream = await agent.stream(
   { messages: [{ role: "user", content: "Hello" }] },
   { streamMode: "messages" }
 );
 
 for await (const [message, metadata] of stream) {
-  process.stdout.write(message.content || "");
+  process.stdout.write(message.text);
 }
 
 // Stream updates (step by step)
-for await (const update of agent.stream(input, { streamMode: "updates" })) {
+for await (const update of await agent.stream(input, { streamMode: "updates" })) {
   console.log(update);
 }
 ```

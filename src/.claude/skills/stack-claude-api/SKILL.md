@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: stack-claude-api
 description: Anthropic Claude API patterns for Python and TypeScript. Covers Messages API, streaming, tool use, vision, adaptive thinking, batches, prompt caching, and a manual agent loop. Use when building applications with the Claude API or Anthropic SDKs. Trigger when code imports `anthropic` or `@anthropic-ai/sdk`.
 origin: ECC
@@ -27,6 +27,31 @@ Build applications with the Anthropic Claude API and SDKs.
 | Haiku 5.5 | `claude-haiku-5-5` | Fast responses, high-volume, cost-sensitive |
 
 Default to Sonnet unless the task requires deep reasoning (Opus) or speed/cost optimization (Haiku). Use the IDs exactly as listed; do not append a date suffix. Thinking tokens count toward `max_tokens`, so leave room for them.
+
+### Constraints on Opus 5.6 and Sonnet 5.6
+
+A request that breaks one of these rules can return a 400:
+
+- **Thinking**: omit `thinking` or use `{"type": "adaptive"}`. `disabled`, `between_tools`, and `enabled` with `budget_tokens` are rejected.
+- **Tool choice**: use `auto` or `none`. Forced `any` and `tool` are rejected; say in the prompt when to use the tool, and handle a response without a tool call.
+- **Sampling**: do not send `temperature`, `top_p`, or `top_k`.
+- **Prefill**: end `messages` with a user turn, not a partial assistant turn.
+- **History**: keep it append-only. Send thinking blocks back unchanged, and do not edit the `system` prompt, `tools`, or messages before them.
+- **Data retention (Opus 5.6 only)**: 30-day retention is required, unless the organization is eligible to use the model under zero data retention.
+
+The default effort is `medium` on both. At `xhigh` or `max`, start `max_tokens` at 64,000; for agentic coding, start at 128,000. Stream at these limits.
+
+### Stop Reasons
+
+Check `stop_reason` before you use the content:
+
+| `stop_reason` | Action |
+|---|---|
+| `end_turn` | Use the response |
+| `tool_use` | Run every requested tool and return all results in one user message |
+| `max_tokens`, `model_context_window_exceeded` | The output is cut off and can have no text. Raise `max_tokens` or lower effort; shorten the input when the context window is full |
+| `refusal` | Do not use the output. Check `stop_details.category`: for `reasoning_extraction`, change the prompt; otherwise show a message or retry on a fallback model |
+| other | Treat the response as incomplete |
 
 ## Python SDK
 
@@ -148,21 +173,22 @@ message = client.messages.create(
     messages=[{"role": "user", "content": "What's the weather in SF?"}]
 )
 
-for block in message.content:
-    if block.type == "tool_use":
-        result = get_weather(**block.input)
-        follow_up = client.messages.create(
-            model="claude-sonnet-5-6",
-            max_tokens=16000,
-            tools=tools,
-            messages=[
-                {"role": "user", "content": "What's the weather in SF?"},
-                {"role": "assistant", "content": message.content},
-                {"role": "user", "content": [
-                    {"type": "tool_result", "tool_use_id": block.id, "content": str(result)}
-                ]}
-            ]
-        )
+if message.stop_reason == "tool_use":
+    # Claude can call several tools in one turn: return every result in one message.
+    tool_results = [
+        {"type": "tool_result", "tool_use_id": block.id, "content": str(get_weather(**block.input))}
+        for block in message.content if block.type == "tool_use"
+    ]
+    follow_up = client.messages.create(
+        model="claude-sonnet-5-6",
+        max_tokens=16000,
+        tools=tools,
+        messages=[
+            {"role": "user", "content": "What's the weather in SF?"},
+            {"role": "assistant", "content": message.content},
+            {"role": "user", "content": tool_results}
+        ]
+    )
 ```
 
 ## Vision
@@ -197,7 +223,7 @@ message = client.messages.create(
     model="claude-sonnet-5-6",
     max_tokens=16000,
     thinking={"type": "adaptive", "display": "summarized"},  # default display returns empty thinking text
-    output_config={"effort": "high"},  # low | medium | high | xhigh | max
+    output_config={"effort": "high"},  # low | medium | high | xhigh | max (xhigh and max: 64000 max_tokens and streaming)
     messages=[{"role": "user", "content": "Solve this math problem..."}]
 )
 
@@ -253,8 +279,14 @@ while True:
     time.sleep(30)
 
 for result in client.messages.batches.results(batch.id):
-    if result.result.type == "succeeded":
-        print(next(b.text for b in result.result.message.content if b.type == "text"))
+    if result.result.type != "succeeded":
+        print(f"{result.custom_id}: {result.result.type}")
+        continue
+    message = result.result.message
+    if message.stop_reason != "end_turn":  # for example refusal or max_tokens
+        print(f"{result.custom_id}: stopped with {message.stop_reason}")
+        continue
+    print("".join(b.text for b in message.content if b.type == "text"))
 ```
 
 ## Manual Agent Loop (Messages API)
@@ -278,15 +310,18 @@ client = anthropic.Anthropic()
 messages = [{"role": "user", "content": "Review the auth module for security issues"}]
 
 while True:
-    response = client.messages.create(
+    with client.messages.stream(
         model="claude-sonnet-5-6",
-        max_tokens=16000,
+        max_tokens=128000,
         tools=tools,
         messages=messages,
-    )
+    ) as stream:
+        response = stream.get_final_message()
     messages.append({"role": "assistant", "content": response.content})
-    if response.stop_reason != "tool_use":
+    if response.stop_reason == "end_turn":
         break
+    if response.stop_reason != "tool_use":  # for example refusal or max_tokens
+        raise RuntimeError(f"Agent stopped early: {response.stop_reason}")
     messages.append({"role": "user", "content": [
         {"type": "tool_result", "tool_use_id": block.id, "content": search_codebase(**block.input)}
         for block in response.content if block.type == "tool_use"
@@ -300,7 +335,7 @@ while True:
 | Prompt caching | Up to 90% on cached tokens | Repeated system prompts or context |
 | Batches API | 50% | Non-time-sensitive bulk processing |
 | Haiku instead of Sonnet | Up to ~95% (prompts up to 100K tokens) | Simple tasks, classification, extraction |
-| Shorter max_tokens | Variable | When you know output will be short |
+| Lower effort (`output_config.effort`) | Variable | Simple tasks where quality holds at `low`. Do not cut `max_tokens` to save cost: it includes thinking, so the answer can be cut off |
 | Streaming | None (same cost) | Better UX, same price |
 
 ## Error Handling
