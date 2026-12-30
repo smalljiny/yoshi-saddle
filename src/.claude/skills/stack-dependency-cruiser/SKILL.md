@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 name: stack-dependency-cruiser
 description: Architecture and dependency analysis for JavaScript/TypeScript projects using dependency-cruiser. Detects circular dependencies, layer violations, orphan modules, and generates dependency graphs. Activate when package.json exists and circular deps or architecture validation is needed.
 origin: SCE
@@ -82,9 +82,10 @@ module.exports = {
   options: { tsPreCompilationDeps: true }, // without it, type-only imports are not checked; with it, type-only cycles are errors too
   forbidden: [
     { name: 'no-circular', severity: 'error', from: {}, to: { circular: true } },
-    // $1 is the app name captured in `from`, so imports inside the same app are allowed
+    // Group 1 is the app name captured in `from`, so imports inside the same app are allowed.
+    // The dollar sign is separate because Claude Code replaces a dollar sign plus a digit in a skill. Joining them in your config is fine.
     { name: 'no-app-to-app', severity: 'error',
-      from: { path: '^apps/([^/]+)/' }, to: { path: '^apps/', pathNot: '^apps/$1/' } },
+      from: { path: '^apps/([^/]+)/' }, to: { path: '^apps/', pathNot: '^apps/' + '$' + '1/' } },
   ],
 }
 ```
