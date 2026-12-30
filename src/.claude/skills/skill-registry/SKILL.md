@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 name: skill-registry
 description: >
   Use this skill whenever a command or skill needs to dynamically discover which
@@ -31,7 +31,7 @@ Before printing each message, look its ID up in the catalog text you read. When 
 
 Load this skill when:
 
-- A command must select a skill at runtime based on what the user needs (e.g. "search the web" could resolve to `firecrawl-search` or `exa-search`)
+- A command must select a skill at runtime based on what the user needs (e.g. "search the web" could resolve to `adapter-firecrawl` or `adapter-exa`)
 - A new skill must conform to the search-adapter pattern (see [Adapter Pattern](#adapter-pattern) below)
 - You need to enumerate all skills registered for a given capability tag
 
@@ -188,7 +188,7 @@ Steps:
 ```
 Query capabilities: [search-adapter]
 
-Resolves to: any installed search-adapter skill (e.g. firecrawl-search, exa-search)
+Resolves to: any installed search-adapter skill (e.g. adapter-firecrawl, adapter-exa)
 Use case: A command needs to perform a web search without knowing which adapter is installed
 ```
 

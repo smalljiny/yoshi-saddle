@@ -1,5 +1,5 @@
 ---
-version: 16
+version: 17
 name: meta-dev-context
 description: Shared contract for reading and writing dev-context.json via the dev-context.js CLI. Load this skill whenever a command needs to inspect or mutate topic lifecycle state.
 origin: harness
@@ -213,33 +213,30 @@ Then check `$PHASE:$STATUS` against the required state. If it does not match, ha
 
 | Step | Call |
 |------|------|
-| After saving spec draft | `register-topic --topic=<name> --spec=<backlog-path>` |
-| Before Codex review loop | `update-state --topic=<name> --phase=spec --status=reviewing` |
-| Codex returns NOT READY | `update-state --topic=<name> --phase=spec --status=drafting` |
+| After saving spec draft | `register-topic --topic=<name> --spec=docs/topics/<name>/spec.md` |
+| Before the review | `update-state --topic=<name> --phase=spec --status=reviewing` |
+| Review returns NOT READY | `update-state --topic=<name> --phase=spec --status=drafting` |
 | Spec confirmed | `update-state --topic=<name> --phase=spec --status=confirmed` |
 
 ### `/flow-plan`
 
-> `plan:confirmed` is set by the Codex `plan-review` skill (not by Claude directly) when it returns READY or READY WITH NOTE.
+> `plan:confirmed` and `plan:ready` after a review are set by the adapter's publish step in automatic runs and by the `plan-review` skill in manual runs, whichever engine `config.review.engine` selects.
 
 | Step | Call |
 |------|------|
-| Gate check | `read --topic=<name> --field=phase` + `read --topic=<name> --field=status` → must be `spec:confirmed` |
-| After moving files to active/ | `set-field --topic=<name> --field=spec --value=<active-spec-path>` |
-| After moving files to active/ | `set-field --topic=<name> --field=specReview --value=<active-review-path>` |
-| After planner generates plan | `set-field --topic=<name> --field=plan --value=<plan-path>` |
-| After planner completes | `update-state --topic=<name> --phase=plan --status=ready` |
-| Before Codex plan-review | `update-state --topic=<name> --phase=plan --status=reviewing` |
-| *(Codex plan-review)* READY / READY WITH NOTE | `update-state --topic=<name> --phase=plan --status=confirmed` |
-| *(Codex plan-review)* NOT READY | `update-state --topic=<name> --phase=plan --status=ready` |
-| *(Codex plan-review)* After writing review file | `set-field --topic=<name> --field=planReview --value=<review-path>` |
+| Gate check (new plan) | `read --topic=<name> --field=phase` + `read --topic=<name> --field=status` → must be `spec:confirmed` |
+| After the plan is approved | `update-state --topic=<name> --phase=plan --status=ready`, then `set-field --topic=<name> --field=plan --value=docs/topics/<name>/implementation-plan.md` |
+| Before the plan review | `set-field --topic=<name> --field=reviewBaseline --value=<latest report name>`, then `update-state --topic=<name> --phase=plan --status=reviewing` |
+| *(plan review)* READY / READY WITH NOTE | `update-state --topic=<name> --phase=plan --status=confirmed` |
+| *(plan review)* NOT READY | `update-state --topic=<name> --phase=plan --status=ready` |
+| *(plan review)* After writing the review file | `set-field --topic=<name> --field=planReview --value=<review-path>` |
 
 ### `/flow-impl`
 
 | Step | Call |
 |------|------|
-| Gate check | `read --topic=<name> --field=phase` + `read --topic=<name> --field=status` → must be `plan:confirmed` |
-| On first Story start | `update-state --topic=<name> --phase=impl --status=in-progress` |
+| Gate check | `read --topic=<name> --field=phase` + `read --topic=<name> --field=status` → `plan:confirmed` or `impl:in-progress` |
+| On first Story start (`plan:confirmed`) | `update-state --topic=<name> --phase=impl --status=in-progress` |
 | After each Story | `set-field --topic=<name> --field=currentStory --value=<story-id>` |
 
 ### `/flow-review`
@@ -261,6 +258,9 @@ Then check `$PHASE:$STATUS` against the required state. If it does not match, ha
 |------|------|
 | `/flow-docs` Step 1 review completion check (first run, `review:in-progress` only) | `read --topic=<name> --field=reviewReport`, `read --topic=<name> --field=localDir` |
 | `/flow-docs` Step 3 (before collecting the diff) and `/flow-pr` Step 3 (Read config) | `resolve-base --topic=<name> --pin` |
+| `/flow-docs` Step 7 | `set-field --topic=<name> --field=refDoc --value=docs/specs/<selected>.md` |
+| `/flow-docs` Step 9, after the commit | `update-state --topic=<name> --phase=docs --status=generated` |
+| `/flow-pr` Step 8, after the PR is created or updated | `update-state --topic=<name> --phase=pr --status=created` |
 
 ### `/flow-worktree` (worktree provisioning and teardown)
 
@@ -278,8 +278,8 @@ No `dev-context.json` calls. This command runs quality gates (build, type-check,
 
 | Step | Call |
 |------|------|
-| Gate check | `read --topic=<name> --field=phase` + `read --topic=<name> --field=status` → must be `review:in-progress` |
-| After archiving files | `remove-topic --topic=<name>` |
+| Gate check | `read --topic=<name> --field=phase` + `read --topic=<name> --field=status` → must be `pr:created` |
+| After deleting the local topic folder | `remove-topic --topic=<name>` |
 
 ---
 
@@ -294,6 +294,8 @@ No `dev-context.json` calls. This command runs quality gates (build, type-check,
 | `plan:reviewing` | `plan:confirmed`, `plan:ready` |
 | `plan:confirmed` | `impl:in-progress` |
 | `impl:in-progress` | `review:in-progress` |
-| `review:in-progress` | `impl:in-progress` (review failure → re-impl) |
+| `review:in-progress` | `impl:in-progress` (review failure → re-impl), `docs:generated` |
+| `docs:generated` | `pr:created`, `review:in-progress` |
+| `pr:created` | `docs:generated` (rewrite the reference document, then update the PR) |
 
 Any transition not listed above exits 3 with an error message.

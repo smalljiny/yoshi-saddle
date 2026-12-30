@@ -1,5 +1,4 @@
 ## EVAL: adapter-firecrawl
-버전: 5
 마지막 실행: 2026-04-24
 
 ### Capability Evals

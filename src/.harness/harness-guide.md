@@ -1,5 +1,5 @@
 ---
-version: 40
+version: 41
 ---
 
 # 하네스 가이드
@@ -14,8 +14,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 ├── commands/        슬래시 커맨드 (/harness:audit, /harness:learn)
 │   └── harness/     하네스 관리 커맨드
 ├── rules/           개발 규칙
-│   ├── common/      언어 독립 공유 규칙
-│   └── typescript/  TypeScript 전용 규칙
+│   └── common/      Claude 전용 운영 규칙
 ├── scripts/         훅 구현 Node.js 스크립트
 │   └── hooks/       (lib/ 공통 입출력 모듈 포함)
 ├── sessions/        세션 로그 (git-ignored, .jsonl 형식)
@@ -108,7 +107,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 
 ## 에이전트
 
-| 에이전트 | 모델 | 자동 활성화 |
+| 에이전트 | 모델 | 사용 시점 |
 |---------|------|------------|
 | planner | opus | 복잡한 기능 요청 시 |
 | tdd-specialist | opus | /flow-impl 중 |
@@ -142,7 +141,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 - **스킬**: `.claude/skills/<name>/SKILL.md` — YAML frontmatter (version, name, description, origin) + 내용. 신규 스킬은 5-tier prefix(`flow-`/`wf-`/`adapter-`/`stack-`/`meta-`) 중 하나를 선택해 명명한다. tier 판별 기준은 `.claude/rules/common/component-boundaries.md` 참조. **`flow-*` 스킬은 frontmatter에 `user-invocable: true`를 명시**한다 — 슬래시 커맨드 노출의 단일 진실 원천이며, 그 외 tier(`wf-/adapter-/stack-/meta-`)는 미명시 (오케스트레이터·스킬 Load 또는 capabilities 발견으로만 호출). 되돌리기 어려운 부작용(push·PR 생성, 산출물 이동·토픽 제거, worktree 제거)이 있는 `flow-pr`·`flow-done`·`flow-worktree`는 `disable-model-invocation: true`를 함께 명시해 사용자가 직접 호출할 때만 실행되게 한다. 배포 설정(`settings.json`)의 `permissions.deny`는 강제 push(`git push --force`·`-f`)를 막는다 — 접두 일치라 `git push origin x --force` 같은 형태는 통과하는 보조 방어다. `gh pr merge`는 deny 대신 PreToolUse 훅 `pr-merge-guard.js`가 PR base로 판정해 토픽 브랜치(`feature/*`)로 가는 병합만 허용한다. 훅은 Bash 도구에 넘긴 명령만 보므로 스크립트 파일 안에서 부르는 `gh pr merge`와 `gh` alias는 검사하지 못한다 — 병합은 단독 명령으로 실행한다.
 - **공유 규칙**: `.harness/rules/<name>.md` 또는 `.harness/rules/typescript/<name>.md` — YAML frontmatter (version) + 규칙 (Claude + Codex 공유; coding-style, git-workflow, testing, security, typescript)
 - **Claude 규칙**: `.claude/rules/common/<name>.md` — YAML frontmatter (version) + 규칙 (Claude Code 운영 규칙: agents, performance, development-workflow, component-boundaries, command-safety. Codex가 맥락 파악 목적으로 일부 참조 가능)
-- **프롬프트 작성 규칙**: 모든 컴포넌트 작성·수정 시 `.claude/rules/common/prompt-authoring.md`의 7가지 규칙을 따른다 (Opus 4.7 리터럴 해석 대응).
+- **프롬프트 작성 규칙**: 모든 컴포넌트 작성·수정 시 `.claude/rules/common/prompt-authoring.md`의 7가지 규칙을 따른다.
 
 항상 frontmatter에서 `version: 1`로 시작한다.
 
@@ -308,7 +307,7 @@ node .harness/scripts/dev-context.js read --field=config.graphify.targets
 # 활성화 (로컬 dev-context.json)
 node .harness/scripts/dev-context.js set-field --field=config.spec.auto_review --value=true
 node .harness/scripts/dev-context.js set-field --field=config.plan.auto_review --value=true
-node .harness/scripts/dev-context.js set-field --field=config.graphify.targets --value='["./src","./docs"]'
+node .harness/scripts/dev-context.js set-field --field=config.graphify.targets --value='["./src","./docs/specs","scripts"]'
 ```
 
 ## Codex CLI와의 차이점
@@ -341,39 +340,31 @@ graphify 빌드의 분석 대상은 `dev-context.json`의 `config.graphify.targe
 node .harness/scripts/dev-context.js read --field=config.graphify.targets
 
 # 설정 (본 하네스 예시)
-node .harness/scripts/dev-context.js set-field --field=config.graphify.targets --value='["./src","./docs"]'
+node .harness/scripts/dev-context.js set-field --field=config.graphify.targets --value='["./src","./docs/specs","scripts"]'
 ```
 
 ### 권장 호출 형태
 
-> **graphify v0.7.11 CLI 변경 주의**: 본 절의 `uv run graphify <path>` 직접 호출 형태는 v0.7.11에서 `error: unknown command '<path>'`로 실패한다 (`docs/_local/active/harness-knowledge-index/validation-notes.md` T5.2 참조). 풀 빌드는 `/graphify <path>` slash command (Claude Code/Codex 등 AI agent 환경) 또는 `graphify extract <path> --backend <claude|gemini|kimi|openai>` 헤드리스 서브커맨드로만 동작한다. 본 가이드 코드 블록은 후속 토픽에서 v1 CLI 사양에 맞춰 정정한다.
+`config.graphify.targets` 배열의 길이에 따라 호출 형태가 달라진다. `graphify <path>`를 셸에서 직접 부르는 형태는 쓰지 않는다(v0.7.11에서 `error: unknown command '<path>'`로 실패).
 
-`config.graphify.targets` 배열의 길이에 따라 호출 형태가 달라진다.
-
-**targets 1개**: 단일 디렉토리를 직접 빌드한다.
+**targets 1개**: 에이전트 세션에서 슬래시 커맨드로 빌드한다.
 
 ```
-uv run graphify ./src
+/graphify ./src
 ```
 
-**targets 2개 이상 (본 하네스 — `["./src", "./docs/specs", "scripts"]`)**: 디렉토리별로 풀 빌드한 뒤 `merge-graphs`로 결합한다. 다중 인자 단일 호출(`graphify ./src ./docs/specs ./scripts`)은 graphify v1에서 안정 동작이 보장되지 않으므로 분리 빌드 후 머지 패턴을 권장한다.
+**targets 2개 이상 (본 하네스 — `["./src", "./docs/specs", "scripts"]`)**: 디렉토리별로 `graphify extract`를 실행한 뒤 `merge-graphs`로 결합한다. `extract`는 결과를 대상 디렉토리 안의 `graphify-out/`에 쓴다. `<backend>`는 API 키를 설정한 백엔드다.
 
 ```
-uv run graphify ./src --out graphify-out/g-src.json
-uv run graphify ./docs/specs --out graphify-out/g-docs-specs.json
-uv run graphify scripts --out graphify-out/g-scripts.json
-uv run graphify merge-graphs graphify-out/g-src.json graphify-out/g-docs-specs.json graphify-out/g-scripts.json --out graphify-out/graph.json
+uv run graphify extract ./src --backend <backend>
+uv run graphify extract ./docs/specs --backend <backend>
+uv run graphify extract scripts --backend <backend>
+uv run graphify merge-graphs ./src/graphify-out/graph.json ./docs/specs/graphify-out/graph.json scripts/graphify-out/graph.json --out graphify-out/graph.json
 ```
 
-**배포 대상 프로젝트 (실코드 디렉토리, 예 `["./apps", "./packages"]`)**: 동일하게 디렉토리별 빌드 + merge-graphs 패턴을 적용한다.
+하위 디렉토리의 `graphify-out/`은 아래 gitignore 정책(루트 경로 기준)에 걸리지 않으므로 병합 뒤 커밋하지 않는다.
 
-```
-uv run graphify ./apps --out graphify-out/g-apps.json
-uv run graphify ./packages --out graphify-out/g-packages.json
-uv run graphify merge-graphs graphify-out/g-apps.json graphify-out/g-packages.json --out graphify-out/graph.json
-```
-
-배포 프로젝트는 자신의 소스 루트를 `targets`에 직접 명시한다 (`./src` 단일 구조든 모노레포 `./apps`·`./packages`든). 마크다운 중심 인프라 디렉토리(`./.claude`, `./.harness`)는 제외한다. 단일 호출 동작이 graphify v2에서 안정화되면 본 가이드를 단순화할 수 있다.
+배포 프로젝트도 같은 패턴을 쓰고, 자신의 소스 루트를 `targets`에 직접 명시한다 (`./src` 단일 구조든 모노레포 `./apps`·`./packages`든). 마크다운 중심 인프라 디렉토리(`./.claude`, `./.harness`)는 제외한다.
 
 ### 출력 위치
 
@@ -439,7 +430,7 @@ uv run graphify update "<path>"
 
 ### graphify CLI 미설치·호출 실패 시 fallback
 
-`uv run graphify ...` 호출이 실패하거나 graphify CLI가 설치되지 않은 환경에서는 grep/glob/Read 도구로 회귀해 작업을 진행한다. CLAUDE.md / AGENTS.md `## graphify` 5번째 규칙과 일관된 동작이다. CLI 설치는 위 `### user-level 사전 조건` 섹션의 `pip install graphifyy` (또는 `uv pip install graphifyy`) 절차를 참고한다. 풀 빌드는 사용자에게 명시 안내한 뒤 실행한다.
+`uv run graphify ...` 호출이 실패하거나 graphify CLI가 설치되지 않은 환경에서는 grep/glob/Read 도구로 회귀해 작업을 진행한다. CLI 설치는 위 `### user-level 사전 조건` 섹션의 `pip install graphifyy` (또는 `uv pip install graphifyy`) 절차를 참고한다. 풀 빌드는 사용자에게 명시 안내한 뒤 실행한다.
 
 ### Stage 2 진행 조건
 

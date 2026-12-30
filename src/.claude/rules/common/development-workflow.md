@@ -1,5 +1,5 @@
 ---
-version: 17
+version: 18
 ---
 # Development Workflow
 
@@ -159,7 +159,7 @@ Claude Code Bash 도구도 zsh로 실행된다.
 grep -rnE 'declare\s+-[aA]|mapfile|readarray' .claude .harness
 ```
 
-현재 코드베이스 grep 결과: 0건 (2026-04-21 기준).
+금지 구문을 설명하는 이 규칙 파일과 `wf-worktree-context/SKILL.md`의 언급은 위반이 아니다.
 
 **`set -u` 환경에서 빈 배열 확장:**
 

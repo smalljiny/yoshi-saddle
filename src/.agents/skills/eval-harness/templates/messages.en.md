@@ -3,7 +3,7 @@
 ```text
 Eval case file not found: .claude/evals/{skill_name}.md
 Write the eval case file for that skill first.
-Format: see the ## EVAL: {skill_name} section of .claude/evals/SKILL.md
+Format: see the ## EVAL: {skill_name} section of .claude/evals/adapter-exa.md
 ```
 
 ## SKILL_NAME_REQUIRED
@@ -11,7 +11,7 @@ Format: see the ## EVAL: {skill_name} section of .claude/evals/SKILL.md
 ```text
 Specify the skill name.
 Usage: codex "eval-harness 스킬로 <skill-name>을 eval해줘"
-Example: codex "eval-harness 스킬로 stack-exa를 eval해줘"
+Example: codex "eval-harness 스킬로 adapter-exa를 eval해줘"
 ```
 
 ## LOG_WRITE_FAILED

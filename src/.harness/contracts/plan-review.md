@@ -53,7 +53,7 @@ node .harness/scripts/dev-context.js read --topic=<current_topic> --field=spec
 - [PASS|FAIL|NOTE] 8. No Scope Creep - <evidence>
 
 ## Notes
-- <only include when Decision is READY WITH NOTE>
+- <non-blocking observations; may appear with any Decision>
 
 ## Required Fixes
 - <only include when Decision is NOT READY>

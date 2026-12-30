@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 name: eval-harness
 description: >-
   Eval-Driven Development framework for Claude Code harness skills. Invoked as:
@@ -54,7 +54,7 @@ codex "eval-harness 스킬로 <skill-name>을 eval해줘"
 호출 문자열 `"eval-harness 스킬로 <skill-name>을 eval해줘"`에서 `<skill-name>`을 추출한다.
 
 ```bash
-# 예: "eval-harness 스킬로 stack-exa를 eval해줘" → SKILL_NAME="stack-exa"
+# 예: "eval-harness 스킬로 adapter-exa를 eval해줘" → SKILL_NAME="adapter-exa"
 SKILL_NAME="<user가 지정한 스킬 이름>"
 
 # 입력 검증: 영문자·숫자·하이픈·언더스코어만 허용 (경로 트라버설 차단)
@@ -226,11 +226,11 @@ done
 
 ```json
 {
-  "stack-exa": {
+  "adapter-exa": {
     "lastPass": "2026-04-24T19:09:39Z",
     "gitSHA": "abc1234"
   },
-  "stack-firecrawl": {
+  "adapter-firecrawl": {
     "lastPass": "2026-04-24T19:15:00Z",
     "gitSHA": "abc1234"
   }
@@ -253,27 +253,11 @@ jq --arg skill "$SKILL_NAME" --arg ts "$NOW" --arg sha "$GIT_SHA" \
 
 ## Resources
 
-- `docs/_local/active/eval-harness/spec.md` — 스펙 (설계 결정 근거)
 - Origin: the `eval-harness` skill of everything-claude-code (ECC). Not vendored in this repository.
 - `.agents/skills/spec-review/SKILL.md` — Codex 스킬 형식 참조
 - `.claude/evals/` — eval 케이스 파일 및 실행 이력 저장 디렉토리
 
-## E2E 검증 결과 (2026-04-24)
+## 레퍼런스 eval 케이스 형식 주의
 
-레퍼런스 eval 케이스 2건에 대해 Codex CLI end-to-end 검증 완료:
-
-```
-codex "eval-harness 스킬로 stack-exa를 eval해줘"
-→ Decision: PASS (git: 1b180bc)
-
-codex "eval-harness 스킬로 stack-firecrawl를 eval해줘"
-→ Decision: PASS (git: 1b180bc)
-```
-
-**Open Question #3 (Codex sandbox 쓰기 권한) 결과:**
-- `workspace-write` 모드(workdir 포함)에서 `.claude/evals/*.log`와 `baseline.json` 쓰기 모두 성공
-- 별도 sandbox 설정 변경 없이 정상 작동 확인
-
-**레퍼런스 eval 케이스 형식 주의:**
 - Response schema 필드 검증 시 JSON 형식(`"query"`, `"results"` 등 큰따옴표 포함)으로 확인해야 함
 - `:` 없는 필드명 검색은 false negative 발생 가능

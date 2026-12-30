@@ -1,5 +1,5 @@
 ---
-version: 13
+version: 14
 name: plan-review
 description: >-
   Review an implementation plan against an 8-point quality gate. Resolves plan
@@ -148,7 +148,7 @@ Apply the checklist in `references/checklist-template.md`.
 
 **Commit 섹션 검증** (warning level, not a separate check — apply within check 4 "Completion Criteria Verifiable"):
 
-For each Story block that contains a `**Commit**:` field (plans written after `pr-driven-commit-workflow` Task 4):
+For each Story block that contains a `**Commit**:` field:
 - `type` must be one of: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `ci` → warn if not
 - `scope` should match an entry in `.harness/commit-scopes.md` (free-form is acceptable) → warn if not in list
 - `subject` must be 72 characters or fewer → warn if exceeded

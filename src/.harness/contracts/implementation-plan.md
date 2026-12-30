@@ -179,7 +179,7 @@ Optional multi-line body (indented under the backtick line):
 - `subject` must be 72 characters or fewer
 - Scope parser regex: `^\|\s*([a-z0-9_-]+)\s*\|` (first column of the Markdown table, excluding `scope` header and separator rows)
 
-**Backward compatibility**: Plans written before the `pr-driven-commit-workflow` topic's Task 4 do not require a `**Commit**` field. `plan-review` skips Commit validation when the field is absent — it is treated as a warning, not a failure.
+**Missing field**: `plan-review` skips Commit validation when the field is absent — it is treated as a warning, not a failure.
 
 ## Key Constraints
 
@@ -187,4 +187,4 @@ Optional multi-line body (indented under the backtick line):
 - Completion Criteria must be verifiable (runnable command, observable output, or checkable file)
 - Story ordering must respect dependency relationships
 - Stories must not implement anything outside the spec scope
-- `**Commit**` field is expected (not enforced) for plans written after the `pr-driven-commit-workflow` topic's Task 4; `plan-review` validates it at warning level only
+- `**Commit**` field is expected (not enforced); `plan-review` validates it at warning level only
