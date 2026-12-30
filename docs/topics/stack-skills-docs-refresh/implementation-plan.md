@@ -320,21 +320,22 @@
 - **Done**: e25e74459b629c2431ec8835459940d9fe4f054c
 - **Commit**: `fix(skill): knip 예외 표시와 앱 간 의존 규칙을 바로잡는다`
 
-### [ ] Story 16: stack-claude-api와 stack-postgres의 출처 표
+### [x] Story 16: stack-claude-api와 stack-postgres의 출처 표
 - **Type**: config
 - **Goal**: 내용을 고치지 않는 두 스킬에 출처 표만 더한다.
 - **Tasks**:
-  - [ ] T16.1 — Test the stack-claude-api examples and check its model names
+  - [x] T16.1 — Test the stack-claude-api examples and check its model names
     - SDK 예제를 타입 검사한다. 실패하거나 종료 예정 모델이 있으면 고치지 않고 사용자에게 알린다
-  - [ ] T16.2 — Add the Sources tables to both skills and self-sync
+  - [x] T16.2 — Add the Sources tables to both skills and self-sync
     - `stack-postgres`는 `doc` 행만 두고 SQL은 `Not verified:`에 적는다
 - **Completion Criteria**:
-  - [ ] `git diff HEAD -- src/.claude/skills/stack-claude-api src/.claude/skills/stack-postgres`에서 바뀐 것은 `version`과 끝에 더한 `## Sources`뿐이다
-  - [ ] `stack-claude-api`의 예제 시험이 통과하고 모델 목록의 `doc` 행이 있다
-  - [ ] 두 스킬에 `Not verified:` 줄이 있다(실제 API 호출, 데이터베이스 실행)
-  - [ ] `stack-claude-api`는 `version: 5`, `stack-postgres`는 `version: 4`다
-  - [ ] `node scripts/check-skill-versions.mjs --offline`이 0으로 끝난다
-  - [ ] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+  - [x] `git diff HEAD -- src/.claude/skills/stack-claude-api src/.claude/skills/stack-postgres`에서 바뀐 것은 `version`과 끝에 더한 `## Sources`뿐이다
+  - [x] `stack-claude-api`의 예제 시험이 통과하고 모델 목록의 `doc` 행이 있다
+  - [x] 두 스킬에 `Not verified:` 줄이 있다(실제 API 호출, 데이터베이스 실행)
+  - [x] `stack-claude-api`는 `version: 5`, `stack-postgres`는 `version: 4`다
+  - [x] `node scripts/check-skill-versions.mjs --offline`이 0으로 끝난다
+  - [x] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+- **Done**: c47d4dbc1a4bc627e8bba83c19a37e1cff2cc3e5
 - **Commit**: `docs(skill): stack-claude-api와 stack-postgres에 출처 표를 더한다`
 
 ### [ ] Story 17: CI의 출처 표 형식 검사
