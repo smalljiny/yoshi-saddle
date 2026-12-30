@@ -129,7 +129,7 @@ Go on to comparing approaches without research
 ## RESEARCH_NO_FILE
 
 ```text
-There is no research result file, so the work continues without research context.
+The research report could not be created. If research content remains in the conversation, the work continues using only its facts.
 ```
 
 ## DRAFT_WRITTEN
