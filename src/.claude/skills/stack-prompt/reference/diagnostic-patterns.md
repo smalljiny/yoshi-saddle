@@ -62,7 +62,7 @@
 | # | Pattern | Bad Example | Fixed |
 |---|---------|-------------|-------|
 | #26 | **No comparison criteria** | "which approach is better?" | "Recommend one approach. Compare both on cost, failure modes, and migration effort, and give the deciding reason" |
-| #27 | **Adding CoT to reasoning models** | "think step by step" sent to a reasoning model | Remove it — reasoning models think internally, CoT instructions degrade output |
+| #27 | **Adding CoT to reasoning models** | "think step by step", a `<thinking>` section, or a `reasoning` output field sent to a reasoning model | Remove it — reasoning models think internally, and a request to write the reasoning in the output can be refused. Ask for a short explanation or the evidence instead. For wrong number-only answers, ask to work the calculation out in thinking or with a tool |
 | #28 | **Expecting inter-session memory** | "you already know my project" | Always re-provide the Memory Block in every new session |
 | #29 | **Contradicting prior work** | New prompt ignores earlier architecture | Include Memory Block with all established decisions |
 | #30 | **No grounding rule for factual tasks** | "summarize what experts say about X" | "Use only information you are highly confident is accurate. Say [uncertain] if not." |

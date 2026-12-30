@@ -47,7 +47,7 @@ Claude / Claude Code에서 우선 적용할 라우팅 규칙 11개. prompt-maste
 
 6. **첫 턴에 front-load** — Front-load everything in one turn — intent, constraints, acceptance criteria, relevant files. 추가 turn마다 reasoning overhead와 토큰 비용이 누적된다.
 
-7. **"think step by step" 금지** — Do NOT add "think step by step" or fixed thinking budget instructions. 현재 모델은 adaptive thinking으로 깊이를 자동 조절한다. 깊이를 바꾸려면 프롬프트 문구가 아니라 effort 설정(API `output_config.effort`, 에이전트·스킬 frontmatter `effort`)을 쓴다.
+7. **"think step by step" 금지** — Do NOT add "think step by step" or fixed thinking budget instructions. 현재 모델은 adaptive thinking으로 깊이를 자동 조절한다. 깊이를 바꾸려면 프롬프트 문구가 아니라 effort 설정(API `output_config.effort`, 에이전트·스킬 frontmatter `effort`)을 쓴다. `<thinking>` 섹션이나 `reasoning` 필드처럼 추론을 출력에 쓰게 하는 지시도 넣지 않는다. 모델이 거부할 수 있으므로 짧은 설명이나 근거를 요청한다. 예외: 숫자만 답하는 작업의 계산이 틀리면 사고 안에서 또는 도구로 계산을 풀라고 지시한다.
 
 8. **Stop conditions를 채운다** — Template M의 Stop Conditions 블록에 멈추고 물어볼 동작을 적는다. 비어 있으면 에이전트가 범위 밖 작업까지 이어 갈 수 있다.
 
