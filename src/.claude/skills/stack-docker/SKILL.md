@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: stack-docker
 description: Docker and Docker Compose patterns for local development, container security, networking, volume strategies, and multi-service orchestration.
 origin: ECC
@@ -30,7 +30,7 @@ services:
       context: .
       target: dev                     # Use dev stage of multi-stage Dockerfile
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"         # This machine only
     volumes:
       - .:/app                        # Bind mount for hot reload
       - /app/node_modules             # Anonymous volume -- preserves container deps
@@ -116,7 +116,7 @@ COPY --from=build --chown=appuser:appgroup /app/node_modules ./node_modules
 COPY --from=build --chown=appuser:appgroup /app/package.json ./
 ENV NODE_ENV=production
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://localhost:3000/health || exit 1
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:3000/health || exit 1
 CMD ["node", "dist/server.js"]
 ```
 
@@ -141,8 +141,11 @@ services:
       target: production
     volumes: !reset []                # Drop the dev bind mount
     command: !reset null              # Use the CMD of the production image
+    ports: !override
+      - "3000:3000"                   # Drop this when a reverse proxy runs in the same network
     environment:
       - NODE_ENV=production
+      - DATABASE_URL=postgres://postgres:${POSTGRES_PASSWORD:?set it in .env}@db:5432/app_dev
     restart: always
     deploy:
       resources:
@@ -151,6 +154,8 @@ services:
           memory: 512M
   db:
     ports: !reset []                  # Reachable only inside the Compose network
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}  # Compose stops when it is missing
   redis:
     ports: !reset []
   mailpit: !reset null                # Development only
@@ -164,7 +169,7 @@ docker compose up
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
-Compose merges the files: a setting that the production file does not override or `!reset` stays as in `docker-compose.yml`, including development passwords. Replace those before you deploy. Check the result with `docker compose -f docker-compose.yml -f docker-compose.prod.yml config`.
+Compose merges the files: a setting that the production file does not override or `!reset` stays as in `docker-compose.yml`. Use only letters and digits in `POSTGRES_PASSWORD`, because it is also part of a URL. PostgreSQL reads it only when it creates the data volume. Check the result with `docker compose -f docker-compose.yml -f docker-compose.prod.yml config`.
 
 ## Networking
 

@@ -36,12 +36,12 @@ const deleteFile = tool(async ({ path }) => `Deleted ${path}`, {
 
 const toolPermission = createMiddleware({
   name: "ToolPermission",
-  contextSchema: z.object({ userId: z.string() }),
+  contextSchema: z.object({ role: z.string() }),
   wrapToolCall: async (request, handler) => {
-    const userId = request.runtime.context?.userId;
+    const role = request.runtime.context?.role;
     const { id, name } = request.toolCall;
     // Deny by default. Check request.toolCall.args too when a user may not own every record.
-    if (!userId || !permissions.get(userId)?.includes(name)) {
+    if (!role || !permissions.get(role)?.includes(name)) {
       return new ToolMessage({
         name,
         content: "Permission denied",
@@ -61,7 +61,7 @@ const agent = createAgent({
 
 const result = await agent.invoke(
   { messages: [{ role: "user", content: "Delete a.txt" }] },
-  { context: { userId: "guest" } }, // set by your server, never taken from the messages
+  { context: { role: "guest" } }, // looked up by your server, never sent by the client
 );
 console.log(result.messages.at(-2)?.text);
 ```

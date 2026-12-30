@@ -3,7 +3,7 @@
 `create_deep_agent` is `create_agent` with file tools, subagents, and context summarizing already set up. Use it for long tasks. For a chat with a few tools, use `create_agent`.
 
 ```bash
-pip install deepagents langchain langgraph
+uv add deepagents langchain langgraph
 ```
 
 ```python
@@ -129,7 +129,11 @@ from deepagents import FilesystemPermission, create_deep_agent
 agent = create_deep_agent(
     model="anthropic:claude-sonnet-5-6",
     permissions=[
-        FilesystemPermission(operations=["read", "write"], paths=["/workspace/.env"], mode="deny"),
+        FilesystemPermission(
+            operations=["read", "write"],
+            paths=["/workspace/**/.env", "/workspace/**/.env.*"],  # in every folder
+            mode="deny",
+        ),
         FilesystemPermission(
             operations=["read", "write"], paths=["/workspace", "/workspace/**"], mode="allow"
         ),

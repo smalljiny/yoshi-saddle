@@ -35,7 +35,7 @@ PERMISSIONS = {"admin": {"delete_file"}}
 
 @dataclass
 class UserContext:
-    user_id: str
+    role: str
 
 
 @tool
@@ -49,7 +49,7 @@ def tool_permission(request, handler):
     context = request.runtime.context
     name = request.tool_call["name"]
     # Deny by default. Check request.tool_call["args"] too when a user may not own every record.
-    if context is None or name not in PERMISSIONS.get(context.user_id, set()):
+    if context is None or name not in PERMISSIONS.get(context.role, set()):
         return ToolMessage(
             "Permission denied",
             name=name,
@@ -68,7 +68,7 @@ agent = create_agent(
 
 result = agent.invoke(
     {"messages": [{"role": "user", "content": "Delete a.txt"}]},
-    context=UserContext(user_id="guest"),  # set by your server, never taken from the messages
+    context=UserContext(role="guest"),  # looked up by your server, never sent by the client
 )
 print(result["messages"][-2].text)
 ```

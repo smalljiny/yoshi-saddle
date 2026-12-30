@@ -72,6 +72,40 @@ graph = builder.compile()
 print(graph.invoke({"input": "Hello world"})["output"])
 ```
 
+## Go to a Parent Node
+
+A node inside a subgraph can send the run to a node of the parent graph:
+
+```python
+from typing import TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command
+
+
+class Draft(TypedDict):
+    text: str
+
+
+def check(state: Draft) -> Command:
+    # Without graph=Command.PARENT, goto looks for the node inside this subgraph.
+    return Command(goto="publish", update={"text": state["text"].strip()}, graph=Command.PARENT)
+
+
+child_builder = StateGraph(Draft)
+child_builder.add_node("check", check)
+child_builder.add_edge(START, "check")
+
+builder = StateGraph(Draft)
+builder.add_node("review", child_builder.compile(), destinations=("publish",))
+builder.add_node("publish", lambda state: {"text": f"Published: {state['text']}"})
+builder.add_edge(START, "review")
+builder.add_edge("publish", END)
+graph = builder.compile()
+
+print(graph.invoke({"text": " hi "})["text"])
+```
+
 ## What a Subgraph Remembers
 
 Set the checkpointer on the parent only. The subgraph's `compile(checkpointer=...)` value decides what it keeps:

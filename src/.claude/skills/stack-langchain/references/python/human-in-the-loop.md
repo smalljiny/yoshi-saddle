@@ -36,9 +36,9 @@ agent = create_agent(
 
 
 def ask_human(name: str, args: dict) -> dict:
-    """Replace with your review UI."""
+    """Replace with your review UI. Approve only after a person says yes."""
     print("Review:", name, args)
-    return {"type": "approve"}
+    return {"type": "reject", "message": "No reviewer is connected"}
 
 
 config = {"configurable": {"thread_id": "thread-1"}}

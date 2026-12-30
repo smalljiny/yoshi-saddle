@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: stack-backend
 description: "Backend architecture patterns for Node.js/Fastify: API design, repository pattern, rate limiting, background jobs, and logging."
 origin: ECC+SCE
@@ -156,7 +156,8 @@ export abstract class CacheableBaseRepository<T extends Document> extends BaseRe
 
   // ✅ Cache key pattern: {prefix}:{id}
   protected getCacheKey(id: string): string {
-    return `${this.cachePrefix}:${id.toLowerCase()}` // an ObjectId in upper case is the same document
+    // Check the id before it reaches Redis: 'email:a@b.c' would read another key. This also lowercases it.
+    return `${this.cachePrefix}:${this.toObjectId(id).toHexString()}`
   }
 
   async findById(id: string): Promise<(T & { id: string }) | null> {

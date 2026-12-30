@@ -55,6 +55,36 @@ const graph = new StateGraph(new StateSchema({ input: z.string(), output: z.stri
 console.log((await graph.invoke({ input: "Hello world" })).output);
 ```
 
+## Go to a Parent Node
+
+A node inside a subgraph can send the run to a node of the parent graph:
+
+```typescript
+import { Command, END, START, StateGraph, StateSchema } from "@langchain/langgraph";
+import { z } from "zod";
+
+const Draft = new StateSchema({ text: z.string() });
+
+const review = new StateGraph(Draft)
+  .addNode(
+    "check",
+    // Without graph: Command.PARENT, goto looks for the node inside this subgraph.
+    async (state) =>
+      new Command({ goto: "publish", update: { text: state.text.trim() }, graph: Command.PARENT }),
+  )
+  .addEdge(START, "check")
+  .compile();
+
+const graph = new StateGraph(Draft)
+  .addNode("review", review, { ends: ["publish"] })
+  .addNode("publish", async (state) => ({ text: `Published: ${state.text}` }))
+  .addEdge(START, "review")
+  .addEdge("publish", END)
+  .compile();
+
+console.log((await graph.invoke({ text: " hi " })).text);
+```
+
 ## What a Subgraph Remembers
 
 Set the checkpointer on the parent only. The subgraph's `compile({ checkpointer })` value decides what it keeps:

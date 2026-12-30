@@ -32,10 +32,10 @@ const agent = createAgent({
   ],
 });
 
-// Replace with your review UI.
+// Replace with your review UI. Approve only after a person says yes.
 const askHuman = async (name: string, args: Record<string, unknown>): Promise<Decision> => {
   console.log("Review:", name, args);
-  return { type: "approve" };
+  return { type: "reject", message: "No reviewer is connected" };
 };
 
 const config = { configurable: { thread_id: "thread-1" } };

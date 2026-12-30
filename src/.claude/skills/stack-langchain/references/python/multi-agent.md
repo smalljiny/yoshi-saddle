@@ -115,3 +115,4 @@ print(result["step"])
 
 - This example uses an OpenAI model on purpose: current Claude models can reject a thread whose prompt or tools changed (`context.md`). With Claude, keep both fixed and return the instructions of the next step in the tool message.
 - Hiding a tool is not a permission check. Check the step in the tool or in `wrap_tool_call` too.
+- The model writes the order ID, so a user can name someone else's order. In the refund tool, check that the order belongs to the user in `runtime.context`, and add human approval (`human-in-the-loop.md`).

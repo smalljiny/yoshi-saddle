@@ -1,5 +1,5 @@
 ---
-version: 10
+version: 11
 name: stack-langchain
 description: LangChain, LangGraph, and Deep Agents implementation guide for TypeScript and Python. Use when building or changing AI agents, workflows, or multi-agent applications with these libraries, or when moving code from LangChain 0.x to v1. Covers agents, tools, structured output, middleware, human approval, memory, streaming, graphs, and persistence.
 origin: SCE
@@ -12,9 +12,9 @@ Find the project language, pick the right layer, then read only the topic files 
 
 ## 1. Find the Language
 
-1. Use the language of the file you are changing: `.ts`, `.tsx`, `.js`, `.mjs` → TypeScript; `.py`, `.ipynb` → Python.
+1. Use the language of the file you are changing: `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs` → TypeScript; `.py`, `.ipynb` → Python.
 2. With no file yet, look at the project root: `package.json` → TypeScript; `pyproject.toml` or `requirements.txt` → Python.
-3. When both or neither exist, ask the user.
+3. When both or neither exist, call `AskUserQuestion` with the options TypeScript and Python. Put the likelier one first and add `(Recommended)` to its label.
 
 Read only the column of that language in the topic table. The two languages differ in names and behavior, so do not translate an example from one to the other.
 
