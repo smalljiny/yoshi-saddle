@@ -171,20 +171,21 @@
 - **Done**: 41708c8a3c70dd7d866069c0ad63c55180693cb9
 - **Commit**: `feat(script): 출처 표로 낡은 스킬을 알리는 점검 명령을 추가한다`
 
-### [ ] Story 8: stack-fastify 다시 쓰기
+### [x] Story 8: stack-fastify 다시 쓰기
 - **Type**: config
 - **Goal**: Fastify 예제가 현재 버전에서 타입 검사와 실행을 통과하게 한다.
 - **Tasks**:
-  - [ ] T8.1 — Rewrite the examples in SKILL.md and both reference files
+  - [x] T8.1 — Rewrite the examples in SKILL.md and both reference files
     - `setErrorHandler`의 `error`는 `unknown`으로 다루고, `decorate` 예제에 타입 선언을 넣고, `typebox`를 쓴다
     - `quick-reference.md`의 서버 옵션은 `logController`와 `routerOptions`로 바꾼다
-  - [ ] T8.2 — Type-check and run the examples, add the Sources table, and self-sync
+  - [x] T8.2 — Type-check and run the examples, add the Sources table, and self-sync
 - **Completion Criteria**:
-  - [ ] `grep -rn -e 'requestIdLogLabel' -e 'disableRequestLogging' -e '@sinclair/typebox' src/.claude/skills/stack-fastify`가 출력 없이 1로 끝난다
-  - [ ] 세 파일의 TypeScript 예제가 타입 검사를 통과하고, 검증과 오류 처리 예제가 `inject()` 실행을 폐기 경고 없이 통과한다
-  - [ ] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-fastify`가 없다
-  - [ ] `grep -n '^version: 3' src/.claude/skills/stack-fastify/SKILL.md`가 1줄을 출력한다
-  - [ ] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+  - [x] `grep -rn -e 'requestIdLogLabel' -e 'disableRequestLogging' -e '@sinclair/typebox' src/.claude/skills/stack-fastify`가 출력 없이 1로 끝난다
+  - [x] 세 파일의 TypeScript 예제가 타입 검사를 통과하고, 검증과 오류 처리 예제가 `inject()` 실행을 폐기 경고 없이 통과한다
+  - [x] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-fastify`가 없다
+  - [x] `grep -n '^version: 3' src/.claude/skills/stack-fastify/SKILL.md`가 1줄을 출력한다
+  - [x] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+- **Done**: 62eec0bcab67c14c1a4432710b5ae306982d214e
 - **Commit**: `fix(skill): stack-fastify를 현재 Fastify와 TypeBox에 맞춘다`
 
 ### [ ] Story 9: stack-backend 고치기
