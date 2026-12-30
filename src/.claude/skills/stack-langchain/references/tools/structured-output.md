@@ -4,7 +4,7 @@ Receive LLM output in structured schema format.
 
 ## Basic Usage
 
-With `ChatAnthropic`, pass `method: "jsonSchema"`. The default method, `functionCalling`, does not suit Claude Opus 5.6 and Claude Sonnet 5.6, which return a 400 on forced `tool_choice`: a release that knows these models sends the tool without forcing it and throws when the model does not call it, and an older release can still force the call. With `ChatBedrockConverse`, see `../integrations/bedrock.md`.
+With `ChatAnthropic`, pass `method: "jsonSchema"`. The default method, `functionCalling`, does not suit Claude Opus 5.6 and Claude Sonnet 5.6, which return a 400 on forced `tool_choice`: a release that knows these models sends the tool without forcing it and throws when the model does not call it, and an older release can still force the call. With `ChatBedrockConverse`, see `../typescript/models.md`.
 
 ```typescript
 import { z } from "zod";

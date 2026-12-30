@@ -352,13 +352,13 @@ This functionality has been ported to the middleware interface in v1.
     name: "DynamicModel",
     wrapModelCall: (request, handler) => {
       const messageCount = request.state.messages.length;
-      const model = messageCount > 10 ? "openai:gpt-5" : "openai:gpt-5-nano";
+      const model = messageCount > 10 ? "openai:gpt-6.2-sol" : "openai:gpt-6-luna";
       return handler({ ...request, model });
     },
   });
 
   const agent = createAgent({
-    model: "gpt-5-nano",
+    model: "openai:gpt-6-luna",
     tools,
     middleware: [dynamicModel],
   });
@@ -384,11 +384,11 @@ To better support structured output, `createAgent` should receive a plain model 
 
 ```typescript  theme={null}
 // No longer supported
-// const modelWithTools = new ChatOpenAI({ model: "gpt-4o-mini" }).bindTools([someTool]);
+// const modelWithTools = new ChatOpenAI({ model: "gpt-6-luna" }).bindTools([someTool]);
 // const agent = createAgent({ model: modelWithTools, tools: [] });
 
 // Use instead
-const agent = createAgent({ model: "gpt-4o-mini", tools: [someTool] });
+const agent = createAgent({ model: "openai:gpt-6-luna", tools: [someTool] });
 ```
 
 ### Tools
@@ -473,7 +473,7 @@ In v1, there are two strategies:
   });
 
   const agent = createAgent({
-    model: "gpt-4o-mini",
+    model: "openai:gpt-6-luna",
     tools,
     // explicitly using tool strategy
     responseFormat: toolStrategy(OutputSchema), // [!code highlight]
@@ -516,7 +516,7 @@ When invoking an agent, pass static, read-only configuration via the `context` c
   import * as z from "zod";
 
   const agent = createAgent({
-    model: "gpt-4o",
+    model: "openai:gpt-6.2-sol",
     tools,
     contextSchema: z.object({ userId: z.string(), sessionId: z.string() }),
   });
@@ -563,7 +563,7 @@ In v1, messages gain provider-agnostic standard content blocks. Access them via 
   ```typescript v1 (new) theme={null}
   import { initChatModel } from "langchain";
 
-  const model = await initChatModel("gpt-5-nano");
+  const model = await initChatModel("openai:gpt-6-luna");
   const response = await model.invoke("Explain AI");
 
   for (const block of response.contentBlocks) {
@@ -650,7 +650,7 @@ Standard content blocks are **not serialized** into the `content` attribute by d
   ```typescript  theme={null}
   import { initChatModel } from "langchain";
 
-  const model = await initChatModel("gpt-5-nano", {
+  const model = await initChatModel("openai:gpt-6-luna", {
     outputVersion: "v1",
   });
   ```

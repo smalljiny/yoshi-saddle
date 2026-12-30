@@ -153,7 +153,7 @@ for await (const event of stream) {
 
 ```typescript
 const model = new ChatOpenAI({
-  model: "o1-preview",
+  model: "gpt-6-luna",
   streaming: false,  // Disable for this model
 });
 ```
