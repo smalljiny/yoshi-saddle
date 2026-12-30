@@ -223,21 +223,22 @@
 - **Done**: ea8964387cdc037e0d7f50eef0a3dd84635bad4b
 - **Commit**: `fix(skill): stack-nextjs와 stack-frontend를 현재 버전에 맞춘다`
 
-### [ ] Story 11: stack-e2e-testing 다시 쓰기
+### [x] Story 11: stack-e2e-testing 다시 쓰기
 - **Type**: config
 - **Goal**: 없는 옵션과 권장하지 않는 대기 방식을 없애고 예제가 타입 검사를 통과하게 한다.
 - **Tasks**:
-  - [ ] T11.1 — Rewrite waits, trace, video, skip, and wallet examples
+  - [x] T11.1 — Rewrite waits, trace, video, skip, and wallet examples
     - `networkidle` 대신 화면 상태를 기다리는 단언을 쓴다. `test.skip`의 조건은 boolean으로 만든다
-  - [ ] T11.2 — Update the CI workflow example to a supported Node and action majors
-  - [ ] T11.3 — Type-check the examples, add the Sources table, and self-sync
+  - [x] T11.2 — Update the CI workflow example to a supported Node and action majors
+  - [x] T11.3 — Type-check the examples, add the Sources table, and self-sync
 - **Completion Criteria**:
-  - [ ] `grep -n -e 'videosPath' -e 'networkidle' -e 'node-version: 20' src/.claude/skills/stack-e2e-testing/SKILL.md`가 출력 없이 1로 끝난다
-  - [ ] 모든 TypeScript 예제가 현재 `@playwright/test`에서 타입 검사를 통과한다
-  - [ ] `Not verified:`에 GitHub Actions 실행이 있다
-  - [ ] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-e2e-testing`이 없다
-  - [ ] `grep -n '^version: 3' src/.claude/skills/stack-e2e-testing/SKILL.md`가 1줄을 출력한다
-  - [ ] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+  - [x] `grep -n -e 'videosPath' -e 'networkidle' -e 'node-version: 20' src/.claude/skills/stack-e2e-testing/SKILL.md`가 출력 없이 1로 끝난다
+  - [x] 모든 TypeScript 예제가 현재 `@playwright/test`에서 타입 검사를 통과한다
+  - [x] `Not verified:`에 GitHub Actions 실행이 있다
+  - [x] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-e2e-testing`이 없다
+  - [x] `grep -n '^version: 3' src/.claude/skills/stack-e2e-testing/SKILL.md`가 1줄을 출력한다
+  - [x] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+- **Done**: a80b4b5c6bb695e971cde5ef8519447c9f687fb6
 - **Commit**: `fix(skill): stack-e2e-testing의 없는 옵션과 대기 방식을 바로잡는다`
 
 ### [ ] Story 12: stack-db-migrations의 Prisma와 Kysely
