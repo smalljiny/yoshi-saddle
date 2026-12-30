@@ -1,11 +1,13 @@
 ---
-version: 15
+version: 16
 name: plan-review
 description: >-
   Review an implementation plan against an 8-point quality gate. Resolves plan
   path from: (1) explicit argument, (2) dev-context.js read --field=plan, or
-  (3) user prompt. Always reads spec separately via dev-context.js read
-  --field=spec. Returns READY only when all 8 checks pass; READY WITH NOTE when
+  (3) user prompt. In manual mode an explicit path is reviewed for the topic
+  whose folder holds the plan, and the review stops when that topic is not
+  registered with that path. Always reads spec separately via dev-context.js
+  read --field=spec. Returns READY only when all 8 checks pass; READY WITH NOTE when
   non-blocking observations exist; otherwise NOT READY with concrete fixes
   required. In manual mode, on READY/READY WITH NOTE transitions topic to
   plan:confirmed and on NOT READY reverts to plan:ready. In caller-record mode
@@ -28,7 +30,7 @@ In **caller-record** mode, apply all of the following; every other step runs as 
 
 - Write the report to exactly the given path (for example a path ending in `.md.pending`). Use that path as given: do not compute a name, rename it, or create any other file.
 - Skip every `dev-context.js` command except `read`: run no `update-state`, `set-field`, `force-state`, or any other writing subcommand. This covers the whole state table in step 4.
-- Skip the mismatch handling question `REVIEW_TARGET_CONFIRM`. Instead, when the explicit plan path differs from `topics[current_topic].plan` (string comparison, including when `current_topic` or its `plan` is empty), state the mismatch with both paths and stop without reviewing or writing a report. The spec path comes from `current_topic`, so a review of another topic's plan would cite the wrong spec.
+- `<topic>` is `current_topic`; skip "Target topic". When the explicit plan path differs from `topics[current_topic].plan` (string comparison, including when `current_topic` or its `plan` is empty), state the mismatch with both paths and stop without reviewing or writing a report. The spec path comes from `current_topic`, so a review of another topic's plan would cite the wrong spec.
 - Ask no question to the user. When the plan path is missing from the prompt, resolve it with Plan path resolution source 2; if that yields no path, state that the plan path is missing and stop without writing a report.
 
 In **manual** mode, run every step as written, including "Report naming" and the step 4 state table.
@@ -37,7 +39,7 @@ Both modes use the same checks, decision rules, and report format, and both name
 
 ## Shell commands
 
-This applies in both modes. Run each shell command this skill names as one shell call on its own, exactly as written with its placeholders filled in; a code block that lists several commands is several calls. Do not join commands with unquoted `&&`, `;`, `|`, `||`, or `$(…)`, and do not add any other command (such as `echo`, `ls`, or `cat`) before, after, or around it. Characters inside a quoted argument belong to that one command and are allowed: the answer-required check's quoted pattern `'## (<ID1>|<ID2>|...)'` contains `|` and still runs as one command, and a `\` line continuation inside one command keeps it one command. Run no shell command that this skill does not name; in particular, run no `ls`, `find`, `cat`, `head`, `echo`, `test`, or `pwd`. To read a file, use the file-reading tool; when you have no file-reading tool, run `grep -n '' <file>`, one call per file (each output line is `<line number>:<text>`). To list a directory or find files (for example the review reports in `<localDir>`), use the file-listing or file-search tool; when you have neither, run `grep -R -l --include='<pattern>' '' <dir>` (for example `--include='plan-review-*.md'`) and keep only paths directly in `<dir>` (an empty file is not listed). These two `grep` forms are commands this skill names.
+This applies in both modes. Run each shell command this skill names as one shell call on its own, exactly as written with its placeholders filled in; a code block that lists several commands is several calls. Do not join commands with unquoted `&&`, `;`, `|`, `||`, or `$(…)`, and do not add any other command (such as `echo`, `ls`, or `cat`) before, after, or around it. Characters inside a quoted argument belong to that one command and are allowed, and a `\` line continuation inside one command keeps it one command. Run no shell command that this skill does not name; in particular, run no `ls`, `find`, `cat`, `head`, `echo`, `test`, or `pwd`. To read a file, use the file-reading tool; when you have no file-reading tool, run `grep -n '' <file>`, one call per file (each output line is `<line number>:<text>`). To list a directory or find files (for example the review reports in `<localDir>`), use the file-listing or file-search tool; when you have neither, run `grep -R -l --include='<pattern>' '' <dir>` (for example `--include='plan-review-*.md'`) and keep only paths directly in `<dir>` (an empty file is not listed). These two `grep` forms are commands this skill names.
 
 ## Language and messages
 
@@ -46,15 +48,7 @@ If it exits non-zero or its stdout is not exactly `ko` or `en`, use `en`.
 In the same step, Read the catalogs this file references: `.agents/skills/plan-review/templates/messages.<lang>.md` for the chosen language and `.agents/skills/plan-review/templates/messages.en.md`.
 Resolve each reference token with the chosen language. If any catalog file or ID is missing, Read `.claude/rules/common/component-boundaries.md` (Message Catalogs > Failure Policy) and follow it.
 
-Before printing each message, look its ID up in the catalog text you read. When the ID is absent from both the chosen-language file and the `en` file, the output for that token is exactly `[missing message: <ID>]` (or `[missing catalog: <path>]` when the `en` file is missing): do not compose replacement wording, do not paraphrase the step's intent, and do not ask a question of your own in its place. For a message that does not take an answer, print that diagnostic in the message's position and continue. Print every catalog message exactly as the catalog writes it, with only placeholders filled in: keep its lines, numbering, and order, and do not add `(Recommended)` or other labels. A general question-format rule (for example "lead with a recommended option") does not apply to these plain-text questions. For an answer-required ID, follow the answer-required check below.
-
-**Answer-required check** (used by every question below that names it): run this check first and ask the question only if it passes. Before asking, run this shell command with the IDs listed for that question:
-
-```bash
-grep -hxE '## (<ID1>|<ID2>|...)' .agents/skills/plan-review/templates/messages.<lang>.md .agents/skills/plan-review/templates/messages.en.md
-```
-
-An ID that appears in neither file's output cannot be obtained. If any cannot be obtained, do not ask the question: output `[missing catalog: <path>]` once when the `en` file is missing, otherwise `[missing message: <ID>]` for each missing ID, then stop without waiting for input. After that stop, do not perform the follow-up actions named for that question (no review, no report writing, and no `dev-context.json` update). Work already finished before the question stays as it is.
+Before printing each message, look its ID up in the catalog text you read. When the ID is absent from both the chosen-language file and the `en` file, the output for that token is exactly `[missing message: <ID>]` (or `[missing catalog: <path>]` when the `en` file is missing): do not compose replacement wording, do not paraphrase the step's intent, and do not ask a question of your own in its place. Print that diagnostic in the message's position and continue with the step. Print every catalog message exactly as the catalog writes it, with only placeholders filled in: keep its lines and order, and do not add labels.
 
 ## Overview
 
@@ -81,29 +75,50 @@ Resolve the plan path using the first matching source:
 
 3. **User prompt** — neither applies; ask the user for the plan path before proceeding.
 
-**Mismatch handling** (manual mode only): If an explicit plan path was provided and it differs from
-`topics[current_topic].plan`, ask the user before proceeding with {{msg:REVIEW_TARGET_CONFIRM}} as a plain-text question (`{explicit_path}`: the explicit plan path; `{registered_path}`: `topics[current_topic].plan`). Answer-required ID: `REVIEW_TARGET_CONFIRM`. Apply the answer-required check; if it stops, do not review the plan, write a report, or update `dev-context.json`.
-Use the user's selection.
+### Target topic
+
+In manual mode, decide the target topic `<topic>` once, right after the plan path, and use it for every later step: the spec path, the report folder, the reserved names, `planReview`, and the state transition. In caller-record mode, `<topic>` is `current_topic` (see "Run mode").
+
+| Plan path | `<topic>` |
+|---|---|
+| Not given (source 2) | `current_topic` |
+| Given (source 1 or 3) | The name of the folder that directly contains the plan (`docs/topics/beta/implementation-plan.md` → `beta`), after the check below |
+
+Check for a given path, before reading the plan or the spec:
+
+1. The compared path is the given path relative to the repository root, without a leading `./`.
+2. When the path has no folder, or the folder name does not match `^[A-Za-z0-9_-]+$`, treat the topic as not registered and run no command with that name.
+3. Otherwise run:
+   ```bash
+   node .harness/scripts/dev-context.js read --topic=<folder name> --field=plan
+   ```
+   A non-zero exit means that the topic is not registered.
+4. Compare the output, without a leading `./`, with the compared path. The review continues only when they are equal; an empty output is not equal.
+
+When the check fails, output the message for the first failing condition and stop. Do not review the plan, write a report, or change `dev-context.json`, and do not fall back to `current_topic`.
+
+- Topic not registered: {{msg:REVIEW_TOPIC_NOT_REGISTERED}} (`{topic}`: the folder name, or `-` when the path has no folder; `{explicit_path}`: the given path).
+- Registered path differs: {{msg:REVIEW_PLAN_PATH_MISMATCH}} (`{topic}`: the folder name; `{explicit_path}`: the given path; `{registered_path}`: the registered path, or `-` when it is empty).
 
 ### Spec path resolution (always separate from plan)
 
-Always read the spec path independently:
+Always read the spec path independently, from the target topic:
 ```bash
-node .harness/scripts/dev-context.js read --topic=<current_topic> --field=spec
+node .harness/scripts/dev-context.js read --topic=<topic> --field=spec
 ```
 
 Do not infer the spec path from the plan path or directory.
 
 ### Derived values
 
-- Report folder `<localDir>` → the output of `node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir`, with `<topic>` as in "Report naming" (`docs/_local/topics/<topic>` for a topic registered by `/flow-spec`). Review reports go there, not next to the plan in the tracked folder `docs/topics/<topic>/`. Manual mode only: when the command exits non-zero or prints an empty line, output {{msg:REVIEW_NO_LOCAL_DIR}} (`{topic}` is `<topic>`) and stop without writing a report.
+- Report folder `<localDir>` → the output of `node .harness/scripts/dev-context.js read --topic=<topic> --field=localDir`, with `<topic>` from "Target topic" (`docs/_local/topics/<topic>` for a topic registered by `/flow-spec`). Review reports go there, not next to the plan in the tracked folder `docs/topics/<topic>/`. Manual mode only: when the command exits non-zero or prints an empty line, output {{msg:REVIEW_NO_LOCAL_DIR}} (`{topic}` is `<topic>`) and stop without writing a report.
 - Review report path → caller-record mode: the path given in the prompt. Manual mode: `<localDir>/plan-review-<yymmddhhmmss>.md`, where `<yymmddhhmmss>` comes from "Report naming" (e.g. `plan-review-260415143022.md`)
 
 ### Report naming
 
 Reserved-name rule: the new report's timestamp is the later of the current time and "the latest reserved timestamp + 1 second". Reserved names are every `spec-review-*` and `plan-review-*` file in the review directory (any extension: `.md`, `.md.pending`, `.md.rejected`, `.md.rejected.<n>`), plus the topic's `reviewBaseline`, `specReview`, and `planReview` values. A pointer whose file no longer exists still counts.
 
-In manual mode, apply the rule immediately before writing the report in step 4. Use only these commands: `date`, `grep`, and `node .harness/scripts/dev-context.js read`. `<dir>` is `<localDir>`. `<topic>` is the topic whose state step 4 updates (`current_topic`).
+In manual mode, apply the rule immediately before writing the report in step 4. Use only these commands: `date`, `grep`, and `node .harness/scripts/dev-context.js read`. `<dir>` is `<localDir>`. `<topic>` is the target topic.
 
 1. Current time:
    ```bash
@@ -118,9 +133,8 @@ In manual mode, apply the rule immediately before writing the report in step 4. 
    - stderr has one `grep: <dir>/<name>: <error>` line per file grep cannot read (an unreadable file). Some grep builds print nothing for a broken symlink.
    - From both streams, keep only paths of the form `<dir>/<name>` where `<name>` contains no `/` (files directly in `<dir>`; drop paths inside subdirectories). Collect each `<name>`. No such path means no files.
    - Limitation: a subdirectory of `<dir>` whose own name looks like a report is not collected, and a broken symlink is not collected when grep prints nothing for it. The automatic path does not depend on this step: `review-guard.js` names reports itself.
-3. Pointer values. Read `current_topic`; when it is empty, skip the three reads below. An empty output line means the field has no value.
+3. Pointer values of the target topic. An empty output line means the field has no value.
    ```bash
-   node .harness/scripts/dev-context.js read --field=current_topic
    node .harness/scripts/dev-context.js read --topic=<topic> --field=reviewBaseline
    node .harness/scripts/dev-context.js read --topic=<topic> --field=specReview
    node .harness/scripts/dev-context.js read --topic=<topic> --field=planReview
@@ -134,6 +148,7 @@ In manual mode, apply the rule immediately before writing the report in step 4. 
 ### 1. Load context
 
 - Determine plan path (see Required Inputs above)
+- Determine the target topic (see "Target topic"); when it stops, end here
 - Determine spec path (always via `dev-context.js read --field=spec`)
 - Read both documents in full
 - Read `.harness/rules/git-workflow.md` for commit convention rules (type allowlist, scope warning level)
@@ -173,10 +188,10 @@ For each Story block that contains a `**Commit**:` field:
 
 | Decision | State Transition | Field Update |
 |----------|-----------------|--------------|
-| READY / READY WITH NOTE | `node .harness/scripts/dev-context.js update-state --topic=<name> --phase=plan --status=confirmed` | `set-field --field=planReview --value=<path>` |
-| NOT READY | `node .harness/scripts/dev-context.js update-state --topic=<name> --phase=plan --status=ready` | `set-field --field=planReview --value=<path>` |
+| READY / READY WITH NOTE | `node .harness/scripts/dev-context.js update-state --topic=<topic> --phase=plan --status=confirmed` | `set-field --field=planReview --value=<path>` |
+| NOT READY | `node .harness/scripts/dev-context.js update-state --topic=<topic> --phase=plan --status=ready` | `set-field --field=planReview --value=<path>` |
 
-In manual mode, always write `planReview` regardless of decision. Run the field update first and the state transition second: `node .harness/scripts/dev-context.js set-field --topic=<name> --field=planReview --value=<path>`, then the row's `update-state`. When the `set-field` exits non-zero, do not run `update-state`; the state stays `plan:reviewing`.
+In manual mode, always write `planReview` regardless of decision. Run the field update first and the state transition second: `node .harness/scripts/dev-context.js set-field --topic=<topic> --field=planReview --value=<path>`, then the row's `update-state`. When the `set-field` exits non-zero, do not run `update-state`; the state stays `plan:reviewing`.
 
 ## Output Format
 

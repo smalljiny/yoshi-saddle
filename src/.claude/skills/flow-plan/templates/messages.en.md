@@ -83,8 +83,8 @@ Keep {current_topic} and stop.
 ## SWITCH_DECLINED
 
 ```text
-plan-review resolves the spec from current_topic.
-To run plan-review for {topic}, switch current_topic first:
+The topic was not switched, so no plan was made for {topic}.
+To plan it, switch to the topic first:
   /flow-topic switch {topic}
 Then run /flow-plan again.
 ```

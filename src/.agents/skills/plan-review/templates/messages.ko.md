@@ -1,7 +1,15 @@
-## REVIEW_TARGET_CONFIRM
+## REVIEW_TOPIC_NOT_REGISTERED
 
 ```text
-이 계획 파일을 리뷰할까요? 현재 등록된 토픽과 다릅니다. (명시 경로: `{explicit_path}`, 등록 경로: `{registered_path}`)
+토픽 {topic}이(가) dev-context.json에 등록되어 있지 않아 계획을 리뷰하지 않았습니다. (준 경로: `{explicit_path}`)
+보고서와 상태는 쓰지 않았습니다. 경로를 확인하거나, 토픽이 등록된 체크아웃에서 리뷰를 실행하세요.
+```
+
+## REVIEW_PLAN_PATH_MISMATCH
+
+```text
+준 계획 경로가 토픽 {topic}에 등록된 경로와 달라 계획을 리뷰하지 않았습니다. (준 경로: `{explicit_path}`, 등록된 경로: `{registered_path}`)
+보고서와 상태는 쓰지 않았습니다. 준 경로와 토픽에 등록된 계획을 확인한 뒤 리뷰를 다시 실행하세요.
 ```
 
 ## REVIEW_NO_LOCAL_DIR

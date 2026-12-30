@@ -70,51 +70,52 @@
   찾던 경로를 지운다. Task 제목 검증은 체크리스트에만 둔다.
   ```
 
-### [ ] Story 2: 계획 리뷰의 판정 기준을 계약과 스펙에 맞추기
+### [x] Story 2: 계획 리뷰의 판정 기준을 계약과 스펙에 맞추기
 - **Type**: config
 - **Goal**: `scripts/` 타입, `Acceptance` 줄, 스펙과의 모순에 대한 판정을 계약과 체크리스트, planner에서 같게 만든다.
 - **Tasks**:
-  - [ ] T2.1 — implementation-plan 계약에 scripts/ 실행 코드의 타입 기준 추가
+  - [x] T2.1 — implementation-plan 계약에 scripts/ 실행 코드의 타입 기준 추가
     - 파일: `src/.harness/contracts/implementation-plan.md`의 Story Type Definitions 절
     - 스펙 3.1의 표를 영어로 넣는다: 새 동작 추가·동작 변경 → `tdd`(Tasks에 시험 작성), 동작을 유지한 구조 정리 → `refactor`(그 코드의 기존 시험), CI·배포·그 밖의 도구 작업 → `infra`(추가 조건 없음)
     - 리뷰는 적힌 타입의 PASS 조건만 확인하고 어긋나면 FAIL이며, 세 타입 중 무엇이 더 알맞은지는 따지지 않는다고 적는다.
     - `config`와 `prompt`의 기준은 바꾸지 않는다.
-  - [ ] T2.2 — 체크리스트의 체크 5를 계약의 기준에 맞추기
+  - [x] T2.2 — 체크리스트의 체크 5를 계약의 기준에 맞추기
     - 파일: `src/.agents/skills/plan-review/references/checklist-template.md`
     - `scripts/`가 항상 `infra`라는 문장과 표의 해당 표현을 지우고, `scripts/` 실행 코드는 계약의 기준을 따른다고 적는다. 표를 다시 복사하지 않는다.
     - `Acceptance` 줄이 없으면 FAIL로 바꾼다. Eval Case가 2개 미만이면 NOTE인 기준 등 나머지 `prompt` 검사는 그대로 둔다.
     - `spec §3.5`를 계약의 "Prompt Task Eval Schema"로 바꾼다.
-  - [ ] T2.3 — 체크리스트와 plan-review 계약의 체크 1에 설계 모순 기준 추가
+  - [x] T2.3 — 체크리스트와 plan-review 계약의 체크 1에 설계 모순 기준 추가
     - 파일: `checklist-template.md`, `src/.harness/contracts/plan-review.md`의 Checklist Definitions 1행
     - 스펙의 `## 3.` 절이나 Decisions와 모순되는 Story → FAIL. 근거에 스펙의 해당 문장과 Story 번호를 함께 적는다.
     - 스펙이 정하지 않은 세부를 계획이 정한 것은 모순이 아니며, 알릴 것이 있으면 NOTE다.
     - 항목 이름과 개수(8개)는 바꾸지 않는다.
-  - [ ] T2.4 — 체크리스트에 남은 한국어 지시를 영어로 바꾸기
+  - [x] T2.4 — 체크리스트에 남은 한국어 지시를 영어로 바꾸기
     - 체크 4의 보존·검증 의무 매핑(누락 1건 NOTE, 2건 이상 FAIL), 체크 5의 `prompt` 행과 열거형 밖 타입 규칙. 판정 의미는 그대로 둔다.
-  - [ ] T2.5 — planner §4.5.5가 계약의 scripts/ 기준을 따르게 고치기
+  - [x] T2.5 — planner §4.5.5가 계약의 scripts/ 기준을 따르게 고치기
     - 파일: `src/.claude/agents/planner.md`. `version`을 1 올린다.
     - `scripts/` 실행 코드는 항상 `infra`라는 문장을 지우고 계약의 표로 타입을 고르게 한다. 표는 복사하지 않는다.
     - `.md`/`.yml`/`.json`은 `config`, Eval Case가 있을 때만 `prompt`라는 기준은 그대로 둔다.
-  - [ ] T2.6 — 임시 저장소 세 곳에서 판정 시나리오 A, B, C를 동시에 실행하기
+  - [x] T2.6 — 임시 저장소 세 곳에서 판정 시나리오 A, B, C를 동시에 실행하기
     - 위 "실제 리뷰를 돌리는 방법"을 따른다. 각 저장소의 토픽은 하나이고 `current_topic`이다. 아래에 적은 결함 말고는 계약을 지킨 계획을 쓴다.
     - **A (`scripts/` 타입)**: Story 1 `tdd`는 `scripts/report.js`에 새 동작을 추가하고 Tasks에 시험 작성이 있다. Story 2 `refactor`는 기존 시험 `scripts/parse.test.js`가 있는 `scripts/parse.js`의 구조를 정리한다. Story 3 `infra`는 배포 스크립트 `scripts/release.sh`를 고친다. 스펙은 보고서의 파일 이름을 정하지 않고 계획이 정한다.
     - **B (`Acceptance` 누락)**: 올바른 `direct` Eval Case 2개가 있고 `Acceptance` 줄이 없는 `prompt` Story 하나.
     - **C (결정과의 모순)**: 스펙의 Decisions는 "결과는 JSON 파일로 저장한다"이고, Story 1은 모든 Goal을 다루지만 결과를 SQLite에 저장한다.
 - **Completion Criteria**:
-  - [ ] `implementation-plan.md` 계약의 Story Type Definitions 절에 `scripts/` 실행 코드의 `tdd`, `refactor`, `infra`별 선택 기준과 PASS 조건이 스펙 3.1과 같게 있고, 적힌 타입의 조건만 확인한다는 문장이 있다
-  - [ ] `git grep -n 'take precedence over extension' -- src`와 `git grep -n '확장자와 무관하게' -- src`가 각각 출력 없이 종료 코드 1로 끝난다
-  - [ ] 체크리스트의 체크 5와 `planner.md` §4.5.5가 `scripts/` 실행 코드의 기준으로 계약의 Story Type Definitions를 가리키고, 세 타입의 조건 표를 다시 적지 않는다
-  - [ ] `grep -n 'eval 통과.*FAIL' src/.agents/skills/plan-review/references/checklist-template.md`가 `Acceptance` 줄 누락 규칙 한 줄을 출력한다
-  - [ ] `grep -nF 'spec §3.5' src/.agents/skills/plan-review/references/checklist-template.md`가 출력 없이 종료 코드 1로 끝나고, 그 자리가 계약의 "Prompt Task Eval Schema"를 가리킨다
-  - [ ] `rg -n '\p{Hangul}' src/.agents/skills/plan-review/references/checklist-template.md`의 출력이 `Acceptance: N/M eval 통과`가 든 한 줄뿐이다
-  - [ ] 체크리스트의 체크 1과 `plan-review.md` 계약의 Checklist Definitions 1행에 모순은 FAIL이고 스펙이 정하지 않은 세부는 모순이 아니라는 기준이 있으며, 두 파일의 체크 항목은 각각 8개다
-  - [ ] `src/.claude/agents/planner.md`의 `version`이 21보다 크다
-  - [ ] 시나리오 A의 보고서에서 체크 5가 `[PASS]`이고, 체크 1은 `[FAIL]`이 아니다
-  - [ ] 시나리오 B의 보고서에서 체크 5가 `[FAIL]`이고 근거가 빠진 `Acceptance` 줄을 가리키며, `- Decision:`이 `NOT READY`다
-  - [ ] 시나리오 C의 보고서에서 체크 1이 `[FAIL]`이고 근거에 JSON 저장 결정과 Story 1이 함께 있으며, `- Decision:`이 `NOT READY`다
-  - [ ] T2.6의 `evidence`에 기록한 이 저장소 `dev-context.json`의 해시가 리뷰 실행 전후로 같다
-  - [ ] `bash scripts/run-tests.sh harness`가 종료 코드 0으로 끝난다 (`hooks`, 시나리오 A~C와 동시에 실행할 수 있다)
-  - [ ] `bash scripts/run-tests.sh hooks`가 종료 코드 0으로 끝난다 (`i18n-check.js` 포함)
+  - [x] `implementation-plan.md` 계약의 Story Type Definitions 절에 `scripts/` 실행 코드의 `tdd`, `refactor`, `infra`별 선택 기준과 PASS 조건이 스펙 3.1과 같게 있고, 적힌 타입의 조건만 확인한다는 문장이 있다
+  - [x] `git grep -n 'take precedence over extension' -- src`와 `git grep -n '확장자와 무관하게' -- src`가 각각 출력 없이 종료 코드 1로 끝난다
+  - [x] 체크리스트의 체크 5와 `planner.md` §4.5.5가 `scripts/` 실행 코드의 기준으로 계약의 Story Type Definitions를 가리키고, 세 타입의 조건 표를 다시 적지 않는다
+  - [x] `grep -n 'eval 통과.*FAIL' src/.agents/skills/plan-review/references/checklist-template.md`가 `Acceptance` 줄 누락 규칙 한 줄을 출력한다
+  - [x] `grep -nF 'spec §3.5' src/.agents/skills/plan-review/references/checklist-template.md`가 출력 없이 종료 코드 1로 끝나고, 그 자리가 계약의 "Prompt Task Eval Schema"를 가리킨다
+  - [x] `rg -n '\p{Hangul}' src/.agents/skills/plan-review/references/checklist-template.md`의 출력이 `Acceptance: N/M eval 통과`가 든 한 줄뿐이다
+  - [x] 체크리스트의 체크 1과 `plan-review.md` 계약의 Checklist Definitions 1행에 모순은 FAIL이고 스펙이 정하지 않은 세부는 모순이 아니라는 기준이 있으며, 두 파일의 체크 항목은 각각 8개다
+  - [x] `src/.claude/agents/planner.md`의 `version`이 21보다 크다
+  - [x] 시나리오 A의 보고서에서 체크 5가 `[PASS]`이고, 체크 1은 `[FAIL]`이 아니다
+  - [x] 시나리오 B의 보고서에서 체크 5가 `[FAIL]`이고 근거가 빠진 `Acceptance` 줄을 가리키며, `- Decision:`이 `NOT READY`다
+  - [x] 시나리오 C의 보고서에서 체크 1이 `[FAIL]`이고 근거에 JSON 저장 결정과 Story 1이 함께 있으며, `- Decision:`이 `NOT READY`다
+  - [x] T2.6의 `evidence`에 기록한 이 저장소 `dev-context.json`의 해시가 리뷰 실행 전후로 같다
+  - [x] `bash scripts/run-tests.sh harness`가 종료 코드 0으로 끝난다 (`hooks`, 시나리오 A~C와 동시에 실행할 수 있다)
+  - [x] `bash scripts/run-tests.sh hooks`가 종료 코드 0으로 끝난다 (`i18n-check.js` 포함)
+- **Done**: b48945f69d2bf862cb8ad887cd910f21aebd7da1
 - **Commit**: `fix(skill): 계획 리뷰의 판정 기준을 계약과 스펙에 맞춘다`
   ```
   scripts/ 실행 코드에 infra, refactor, tdd를 모두 허용하고 기준을 계약

@@ -24,13 +24,23 @@ The plan-review skill must resolve two paths before reviewing:
 2. `node .harness/scripts/dev-context.js read --topic=<current_topic> --field=plan`
 3. Ask user if neither is available
 
-**Mismatch handling** (manual mode only; in caller-record mode the skill does not ask — it states the mismatch and stops without writing a report): If the explicit path differs from `topics[current_topic].plan`, ask the user:
-> "이 계획 파일을 리뷰할까요? 현재 등록된 토픽과 다릅니다. (명시 경로: `<path>`, 등록 경로: `<registered-path>`)"
+### Target topic (required)
+
+The skill decides the target topic `<topic>` once at the start. The spec path, the report folder, the reserved names, `planReview`, and the state transition all use it.
+
+| Mode | Plan path | `<topic>` |
+|---|---|---|
+| Manual | Not given | `current_topic` |
+| Manual | Given | The name of the folder that contains the plan. The `plan` registered for that topic must equal the given path |
+| Caller-record | Given or not | `current_topic`. A given path that differs from its registered `plan` stops the review |
+
+- Manual mode compares paths relative to the repository root and ignores a leading `./`.
+- When the topic is not registered or the paths differ, the skill reports the reason and stops. It asks no question and writes no report and no state.
 
 ### Spec path (required — read separately from plan)
 Always read via:
 ```bash
-node .harness/scripts/dev-context.js read --topic=<current_topic> --field=spec
+node .harness/scripts/dev-context.js read --topic=<topic> --field=spec
 ```
 
 ## Required Format
@@ -92,7 +102,7 @@ A published report produced by the review adapter has this line directly after `
 
 | Mode | Decision | Who records | State Transition | Field Update |
 |------|----------|-------------|-----------------|--------------|
-| Manual (no caller-record instruction) | READY / READY WITH NOTE | plan-review skill, after writing the report | `update-state --topic=<name> --phase=plan --status=confirmed` | `set-field --field=planReview --value=<path>` |
-| Manual (no caller-record instruction) | NOT READY | plan-review skill, after writing the report | `update-state --topic=<name> --phase=plan --status=ready` | `set-field --field=planReview --value=<path>` |
-| Caller-record (automatic review) | READY / READY WITH NOTE | review adapter, at publish after validation (the skill writes no state) | `update-state --topic=<name> --phase=plan --status=confirmed` | `set-field --field=planReview --value=<final-path>` |
-| Caller-record (automatic review) | NOT READY | review adapter, at publish after validation (the skill writes no state) | `update-state --topic=<name> --phase=plan --status=ready` | `set-field --field=planReview --value=<final-path>` |
+| Manual (no caller-record instruction) | READY / READY WITH NOTE | plan-review skill, after writing the report | `update-state --topic=<topic> --phase=plan --status=confirmed` | `set-field --field=planReview --value=<path>` |
+| Manual (no caller-record instruction) | NOT READY | plan-review skill, after writing the report | `update-state --topic=<topic> --phase=plan --status=ready` | `set-field --field=planReview --value=<path>` |
+| Caller-record (automatic review) | READY / READY WITH NOTE | review adapter, at publish after validation (the skill writes no state) | `update-state --topic=<topic> --phase=plan --status=confirmed` | `set-field --field=planReview --value=<final-path>` |
+| Caller-record (automatic review) | NOT READY | review adapter, at publish after validation (the skill writes no state) | `update-state --topic=<topic> --phase=plan --status=ready` | `set-field --field=planReview --value=<final-path>` |
