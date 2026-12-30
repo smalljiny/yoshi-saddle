@@ -87,21 +87,22 @@
 - **Done**: 4462fdf63e84a1d23f3fd9f3249a01978c73e954
 - **Commit**: `feat(skill): LangChain 미들웨어·사람 승인·컨텍스트를 두 언어로 쓴다`
 
-### [ ] Story 4: stack-langchain 그래프, 저장과 재개, 하위 그래프, 워크플로
+### [x] Story 4: stack-langchain 그래프, 저장과 재개, 하위 그래프, 워크플로
 - **Type**: config
 - **Goal**: LangGraph 주제를 두 언어로 쓴다.
 - **Tasks**:
-  - [ ] T4.1 — Write graph.md, persistence.md, subgraphs.md, and workflows.md in both languages
+  - [x] T4.1 — Write graph.md, persistence.md, subgraphs.md, and workflows.md in both languages
     - 공식 durable-execution 문서가 persistence로 합쳐졌으므로 재개 내용은 `persistence.md`에 둔다
-  - [ ] T4.2 — Delete the old graph, persistence, durable, subgraph, and workflow files
+  - [x] T4.2 — Delete the old graph, persistence, durable, subgraph, and workflow files
     - `agents/graph-basics.md`, `agents/graph-advanced.md`, `advanced/`, `patterns/`
-  - [ ] T4.3 — Update the topic table, test the examples, and self-sync
+  - [x] T4.3 — Update the topic table, test the examples, and self-sync
 - **Completion Criteria**:
-  - [ ] 두 언어 폴더에 네 파일이 있고, `references/agents/graph-basics.md`, `references/agents/graph-advanced.md`, `references/advanced/`, `references/patterns/`가 없다
-  - [ ] 두 언어에서 중단한 그래프를 같은 스레드로 재개하는 시험을 포함해 예제 시험이 통과한다
-  - [ ] `SKILL.md`가 가리키는 모든 `references/` 파일이 있다
-  - [ ] `grep -n '^version: 8' src/.claude/skills/stack-langchain/SKILL.md`가 1줄을 출력한다
-  - [ ] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+  - [x] 두 언어 폴더에 네 파일이 있고, `references/agents/graph-basics.md`, `references/agents/graph-advanced.md`, `references/advanced/`, `references/patterns/`가 없다
+  - [x] 두 언어에서 중단한 그래프를 같은 스레드로 재개하는 시험을 포함해 예제 시험이 통과한다
+  - [x] `SKILL.md`가 가리키는 모든 `references/` 파일이 있다
+  - [x] `grep -n '^version: 8' src/.claude/skills/stack-langchain/SKILL.md`가 1줄을 출력한다
+  - [x] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+- **Done**: 94e04ae548ea9a2f244106c2fda83222931e300f
 - **Commit**: `feat(skill): LangGraph 그래프·저장·하위 그래프·워크플로를 두 언어로 쓴다`
 
 ### [ ] Story 5: stack-langchain 메모리, 스트리밍, 다중 에이전트

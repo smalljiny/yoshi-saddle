@@ -1,5 +1,5 @@
 ---
-version: 8
+version: 9
 name: stack-langchain
 description: LangChain and LangGraph TypeScript 1.0 implementation guide. This skill should be used when building AI agents, workflows, RAG systems, or multi-agent applications using LangChain/LangGraph in TypeScript. Covers agent patterns, memory management, streaming, tools, integrations, and Deep Agents.
 origin: SCE
@@ -44,13 +44,13 @@ Paths are relative to `references/`.
 | Middleware | `typescript/middleware.md` | `python/middleware.md` |
 | Human approval | `typescript/human-in-the-loop.md` | `python/human-in-the-loop.md` |
 | Context | `typescript/context.md` | `python/context.md` |
-| Memory | `memory/short-term.md`, `memory/long-term.md` | not available yet |
-| Streaming | `streaming/modes.md` | not available yet |
+| Memory | `typescript/memory.md` | `python/memory.md` |
+| Streaming | `typescript/streaming.md` | `python/streaming.md` |
 | Graphs | `typescript/graph.md` | `python/graph.md` |
 | Persistence and resume | `typescript/persistence.md` | `python/persistence.md` |
 | Subgraphs | `typescript/subgraphs.md` | `python/subgraphs.md` |
 | Workflows | `typescript/workflows.md` | `python/workflows.md` |
-| Multi-agent | `agents/supervisor.md` | not available yet |
+| Multi-agent | `typescript/multi-agent.md` | `python/multi-agent.md` |
 | Deep Agents | `deepagents/overview.md`, `deepagents/quickstart.md`, `deepagents/customization.md` | not available yet |
 | Migrating to v1 | `migration/langchain-v1.md`, `migration/langgraph-v1.md` | not available yet |
 

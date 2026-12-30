@@ -46,13 +46,16 @@ let result = await agent.invoke(
 
 // The run can pause again after it resumes.
 while (result.__interrupt__?.length) {
-  const { actionRequests } = result.__interrupt__[0].value as HITLRequest;
-  const decisions: Decision[] = [];
-  for (const action of actionRequests) {
-    decisions.push(await askHuman(action.name, action.args));
+  const resume: Record<string, { decisions: Decision[] }> = {};
+  // Parallel subagents can pause together, so answer every interrupt by its ID.
+  for (const { id, value } of result.__interrupt__) {
+    const decisions: Decision[] = [];
+    for (const action of (value as HITLRequest).actionRequests) {
+      decisions.push(await askHuman(action.name, action.args));
+    }
+    resume[id!] = { decisions }; // one decision per action, in the same order
   }
-  // One decision per action, in the same order
-  result = await agent.invoke(new Command({ resume: { decisions } }), config);
+  result = await agent.invoke(new Command({ resume }), config);
 }
 console.log(result.messages.at(-1)?.text);
 ```
@@ -64,6 +67,7 @@ console.log(result.messages.at(-1)?.text);
 | `{ type: "reject", message }` | Skips the tool and tells the model why |
 | `{ type: "respond", message }` | Skips the tool and returns the message as a successful result. Use it for "ask the user" tools, never to deny |
 
+- Do not resume with a plain `{ decisions }` when several interrupts are pending. It answers all of them, so one approval also approves actions that nobody saw.
 - `interruptOn: { tool: true }` allows all four decisions.
 - Before you resume, check on the server that this person may approve the action and owns the thread. Validate `editedAction`, or leave `edit` out.
 - Add `when: (request) => boolean` to pause only for some arguments. It runs again on resume, so it must return the same result for the same call. If it returns `false` on resume, the tool runs even after a reject.

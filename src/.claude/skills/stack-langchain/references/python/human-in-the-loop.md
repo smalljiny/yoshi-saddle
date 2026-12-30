@@ -46,10 +46,18 @@ result = agent.invoke({"messages": [{"role": "user", "content": "Delete a.txt"}]
 
 # The run can pause again after it resumes.
 while result.get("__interrupt__"):
-    requests = result["__interrupt__"][0].value["action_requests"]
-    # One decision per action, in the same order
-    decisions = [ask_human(action["name"], action["args"]) for action in requests]
-    result = agent.invoke(Command(resume={"decisions": decisions}), config)
+    # Parallel subagents can pause together, so answer every interrupt by its ID.
+    # Give one decision per action, in the same order.
+    resume = {
+        item.id: {
+            "decisions": [
+                ask_human(action["name"], action["args"])
+                for action in item.value["action_requests"]
+            ]
+        }
+        for item in result["__interrupt__"]
+    }
+    result = agent.invoke(Command(resume=resume), config)
 print(result["messages"][-1].text)
 ```
 
@@ -60,6 +68,7 @@ print(result["messages"][-1].text)
 | `{"type": "reject", "message"}` | Skips the tool and tells the model why |
 | `{"type": "respond", "message"}` | Skips the tool and returns the message as a successful result. Use it for "ask the user" tools, never to deny |
 
+- A plain `{"decisions": [...]}` raises an error when several interrupts are pending.
 - `interrupt_on={"tool": True}` allows all four decisions.
 - Before you resume, check on the server that this person may approve the action and owns the thread. Validate `edited_action`, or leave `edit` out.
 - Add `"when": predicate` to pause only for some arguments. It runs again on resume, so it must return the same result for the same call. If it returns `False` on resume, the tool runs even after a reject.

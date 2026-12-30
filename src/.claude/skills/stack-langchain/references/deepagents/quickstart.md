@@ -106,5 +106,5 @@ const agent = createDeepAgent({
 ## Next Steps
 
 - Customization: `customization.md`
-- Long-term memory: `../memory/long-term.md`
+- Long-term memory: `../typescript/memory.md`
 - Human-in-the-loop: `../typescript/human-in-the-loop.md`
