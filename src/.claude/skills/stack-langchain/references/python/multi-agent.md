@@ -110,7 +110,7 @@ result = agent.invoke(
     {"messages": [{"role": "user", "content": "I want my money back"}]},
     {"configurable": {"thread_id": "chat-1"}},
 )
-print(result["step"])
+print(result.get("step", "triage"))  # unset until a tool changes it
 ```
 
 - This example uses an OpenAI model on purpose: current Claude models can reject a thread whose prompt or tools changed (`context.md`). With Claude, keep both fixed and return the instructions of the next step in the tool message.

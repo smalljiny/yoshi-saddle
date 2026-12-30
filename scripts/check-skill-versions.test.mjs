@@ -149,6 +149,8 @@ describe('표의 형식 (--offline)', () => {
   test('제목 행이나 행이 없으면 invalid 다', () => {
     putSkill('stack-a', `## Sources\n\n${HEADER.replace('Checked', 'Date')}\n${FASTIFY}`)
     assertInvalid(/header/)
+    putSkill('stack-a', `## Sources\n\n${HEADER.replace('Kind | Name', 'Kind,Name')}\n${FASTIFY}`)
+    assertInvalid(/header/)
     putSkill('stack-a', '## Sources')
     assertInvalid(/header/)
     putSkill('stack-a', `## Sources\n\n${HEADER.split('\n')[0]}\n${FASTIFY}`)

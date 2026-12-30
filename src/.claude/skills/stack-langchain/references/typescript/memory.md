@@ -90,3 +90,5 @@ import { PostgresStore } from "@langchain/langgraph-checkpoint-postgres/store";
 const store = PostgresStore.fromConnString(process.env.DATABASE_URL!);
 await store.setup(); // creates and migrates the tables; run it at deploy time
 ```
+
+In a script or a deploy job, call `await store.stop()` when done, or the open pool keeps the process running.

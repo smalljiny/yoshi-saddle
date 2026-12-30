@@ -95,3 +95,5 @@ with PostgresStore.from_conn_string(os.environ["DATABASE_URL"]) as store:
     store.setup()  # creates and migrates the tables; run it at deploy time
     # Create and run the agent inside this block: the connection closes when it ends.
 ```
+
+With `ainvoke` and `astream`, use `AsyncPostgresStore` from `langgraph.store.postgres.aio`, with `async with` and `await store.setup()`.

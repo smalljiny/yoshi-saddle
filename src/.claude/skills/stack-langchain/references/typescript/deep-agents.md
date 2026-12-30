@@ -104,7 +104,7 @@ const paused = await agent.invoke(
   { messages: [{ role: "user", content: "Execute ls in the shell" }] },
   config,
 );
-console.log(JSON.stringify(paused.__interrupt__?.[0].value));
+console.log(JSON.stringify(paused.__interrupt__?.[0]?.value));
 
 // One decision per action. Ask a person before you approve.
 const result = await agent.invoke(

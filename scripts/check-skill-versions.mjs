@@ -97,7 +97,7 @@ function parseSources(text) {
   const first = section.findIndex((line) => line.trim() !== '')
   const header = cells(section[first] ?? '')
   const divider = cells(section[first + 1] ?? '')
-  if (header?.join() !== COLUMNS.join() || divider?.length !== COLUMNS.length || !divider.every((cell) => /^:?-+:?$/.test(cell))) {
+  if (header?.join('|') !== COLUMNS.join('|') || divider?.length !== COLUMNS.length || !divider.every((cell) => /^:?-+:?$/.test(cell))) {
     return { rows: [], problems: [`the table header must be | ${COLUMNS.join(' | ')} |`] }
   }
   const body = section.slice(first + 2)

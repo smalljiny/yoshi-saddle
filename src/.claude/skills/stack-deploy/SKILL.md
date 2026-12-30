@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 name: stack-deploy
 description: Deployment workflows, CI/CD pipeline patterns, Docker containerization, health checks, rollback strategies, and production readiness checklists for web applications.
 origin: ECC
@@ -387,8 +387,8 @@ kubectl rollout undo deployment/app
 # Vercel: promote previous deployment
 vercel rollback
 
-# Railway: redeploy previous commit
-railway redeploy --commit <previous-sha>
+# Railway: the CLI cannot roll back (`railway redeploy` reruns the latest deployment).
+# In the dashboard, open the menu of the previous deployment and choose Rollback.
 
 # Database (Prisma 8): plan a migration back to the earlier contract and review it.
 # If the rollback drops a column or table, add --delete Model.field (or --delete Model). That data is lost

@@ -18,7 +18,7 @@ from langchain.chat_models import init_chat_model
 model = init_chat_model("openai:gpt-6-luna")
 
 reply = model.invoke("Say hello.")
-print(reply.text, reply.usage_metadata["total_tokens"])
+print(reply.text, reply.usage_metadata)  # None when the provider sends no usage
 
 for chunk in model.stream("Tell me a story."):
     print(chunk.text, end="", flush=True)

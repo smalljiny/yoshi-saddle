@@ -62,7 +62,7 @@ agent.invoke(
     {"messages": [{"role": "user", "content": "Save the dark theme"}]},
     context=UserContext(user_id="user-123"),
 )
-print(store.get(("preferences",), "user-123").value)
+print(store.get(("preferences",), "user-123"))  # None if the model did not call the tool
 ```
 
 ## Update State from a Tool

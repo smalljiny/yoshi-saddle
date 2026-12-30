@@ -134,5 +134,6 @@ console.log((await graph.invoke({})).status);
 ```
 
 - The default policy also retries programming errors such as `TypeError`, but not errors with an HTTP status of 400 to 407 or 409. Set `retryOn` to choose.
+- The `goto` of an `errorHandler` works without `ends`.
 - A timeout does not stop the node's code: the old attempt keeps running while the retry starts. Pass `runtime.signal` (`runtime` is the node's second argument) to `fetch` and SDK calls.
 - A retry runs the whole node again. Give payments, emails, and other external writes an idempotency key. Derive it from saved state, such as the order ID: a random key made inside the node changes on every attempt.

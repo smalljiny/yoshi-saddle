@@ -83,7 +83,8 @@ class Sentiment(BaseModel):
 model = ChatAnthropic(model="claude-haiku-5-5")
 classify = model.with_structured_output(Sentiment, method="json_schema", include_raw=True)
 result = classify.invoke("I love this!")
-print(result["parsed"].label, result["parsing_error"], result["raw"].usage_metadata)
+parsed = result["parsed"]  # None when parsing failed
+print(parsed.label if parsed else result["parsing_error"], result["raw"].usage_metadata)
 ```
 
 - With `ChatAnthropic` and `ChatBedrockConverse`, pass `method="json_schema"`.
