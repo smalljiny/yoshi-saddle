@@ -1,5 +1,5 @@
 ---
-version: 26
+version: 27
 name: flow-spec
 description: Write a spec for a new topic. Registers the topic in dev-context.json, writes a spec draft using the brainstorming skill, runs the review loop with the engine selected by config.review.engine, and confirms the spec before planning.
 origin: harness
@@ -203,7 +203,7 @@ Generate the query from what substep 2 found, not from the topic name alone:
 - None was found (`NO` was recommended and the user chose `YES`): build the query from the clarified topic, that is, the purpose and scope settled in Part 1.
 
 Use `AskUserQuestion` with {{ask:RESEARCH_QUERY|USE|CANCEL}}. `{query}` is the generated query. Answer-required IDs: `RESEARCH_QUERY_Q`, `RESEARCH_QUERY_HEADER`, `RESEARCH_QUERY_USE_LABEL`, `RESEARCH_QUERY_USE_DESC`, `RESEARCH_QUERY_CANCEL_LABEL`, `RESEARCH_QUERY_CANCEL_DESC`. Apply the answer-required check; if it stops, do not run research, do not write the spec draft, and do not register the topic.
-- `USE` (Recommended) — proceed with the generated query
+- `USE` (Recommended) — proceed with the query shown in the question (`{query}`)
 - `CANCEL` — set `RESEARCH_CONTEXT` empty and continue with "Exploring approaches" (Part 3)
 - (Other): user types a replacement query (`AskUserQuestion` provides a built-in free-text "Other" option). Replace each line break with a space, then check the text against the leave-out list in **Research Rules** > Search queries:
   - It contains nothing on the list → use the text as the query without rewording it; do not ask again
