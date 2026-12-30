@@ -147,27 +147,28 @@
 - **Done**: 42929c0dae2b009ec5980faeaf99f578cf2f795d
 - **Commit**: `feat(skill): stack-langchain의 Python 지원을 마치고 옛 문서를 없앤다`
 
-### [ ] Story 7: 스킬 버전 점검 명령
+### [x] Story 7: 스킬 버전 점검 명령
 - **Type**: infra
 - **Goal**: 출처 표를 읽어 `invalid`, `outdated`, `stale`, `unchecked`를 판정하는 명령을 만든다.
 - **Tasks**:
-  - [ ] T7.1 — Write failing tests in scripts/check-skill-versions.test.mjs
+  - [x] T7.1 — Write failing tests in scripts/check-skill-versions.test.mjs
     - 구현하기 전에 실행해 실패하는 것을 확인하고 완료 보고서에 적는다
     - `check-root-drift.test.mjs`처럼 임시 저장소에 스크립트를 복사해 실행한다. 네트워크는 `node --import`로 `fetch`를 바꿔 막고, 스크립트에 주소를 바꾸는 옵션을 두지 않는다
-  - [ ] T7.2 — Implement scripts/check-skill-versions.mjs per spec 3.3
+  - [x] T7.2 — Implement scripts/check-skill-versions.mjs per spec 3.3
     - 조회에 시간 제한을 둔다. 출력에 스킬 이름, 판정, 이유를 한 줄씩 적는다
     - 미래 날짜는 UTC+14의 오늘보다 뒤인 날짜로 본다. 한국에서 적은 오늘 날짜가 UTC인 CI에서 실패하지 않게 한다
     - `doc` 행의 `Version`은 `-`만 허용한다
-  - [ ] T7.3 — Register the test file in the hooks group of scripts/run-tests.sh
+  - [x] T7.3 — Register the test file in the hooks group of scripts/run-tests.sh
 - **Completion Criteria**:
-  - [ ] `node --test scripts/check-skill-versions.test.mjs`가 통과한다
-  - [ ] 시험이 `invalid`를 확인한다: 표 없음, 열이나 `Kind`나 버전이나 날짜 형식 오류, 미래 날짜, 표 없는 새 스킬. `stack-prompt`는 제외된다
-  - [ ] 시험이 버전 비교를 확인한다: 주 버전 차이는 `outdated`, 1.x의 부 버전 차이는 문제없음, 0.x의 부 버전 차이는 `outdated`
-  - [ ] 시험이 경계를 확인한다: 90일은 문제없음, 91일은 `stale`
-  - [ ] 시험이 종료 코드를 확인한다: 문제없음 0, `outdated`와 `unchecked`가 함께 있으면 1, `unchecked`만 있으면 2, 잘못된 인자는 2
-  - [ ] 시험이 조회를 확인한다: `--offline`은 `fetch`를 부르지 않고, 범위가 있는 npm 이름은 인코딩되며, 형식이 틀린 이름은 조회하지 않는다
-  - [ ] `node scripts/check-skill-versions.mjs --offline`이 `stack-langchain`과 `stack-prompt`를 알리지 않는다(다른 스킬에 표가 없어 1로 끝난다)
-  - [ ] `bash scripts/run-tests.sh --check`가 0으로 끝나고, `grep -c 'check-skill-versions.test.mjs' scripts/run-tests.sh`가 `1`을 출력한다
+  - [x] `node --test scripts/check-skill-versions.test.mjs`가 통과한다
+  - [x] 시험이 `invalid`를 확인한다: 표 없음, 열이나 `Kind`나 버전이나 날짜 형식 오류, 미래 날짜, 표 없는 새 스킬. `stack-prompt`는 제외된다
+  - [x] 시험이 버전 비교를 확인한다: 주 버전 차이는 `outdated`, 1.x의 부 버전 차이는 문제없음, 0.x의 부 버전 차이는 `outdated`
+  - [x] 시험이 경계를 확인한다: 90일은 문제없음, 91일은 `stale`
+  - [x] 시험이 종료 코드를 확인한다: 문제없음 0, `outdated`와 `unchecked`가 함께 있으면 1, `unchecked`만 있으면 2, 잘못된 인자는 2
+  - [x] 시험이 조회를 확인한다: `--offline`은 `fetch`를 부르지 않고, 범위가 있는 npm 이름은 인코딩되며, 형식이 틀린 이름은 조회하지 않는다
+  - [x] `node scripts/check-skill-versions.mjs --offline`이 `stack-langchain`과 `stack-prompt`를 알리지 않는다(다른 스킬에 표가 없어 1로 끝난다)
+  - [x] `bash scripts/run-tests.sh --check`가 0으로 끝나고, `grep -c 'check-skill-versions.test.mjs' scripts/run-tests.sh`가 `1`을 출력한다
+- **Done**: 41708c8a3c70dd7d866069c0ad63c55180693cb9
 - **Commit**: `feat(script): 출처 표로 낡은 스킬을 알리는 점검 명령을 추가한다`
 
 ### [ ] Story 8: stack-fastify 다시 쓰기

@@ -1,390 +1,190 @@
 # Fastify Quick Reference
 
-Quick reference for core APIs and options.
+## Request
 
-## Request Object
+| Member | Notes |
+|---|---|
+| `body`, `query`, `params`, `headers` | `body`, `query`, and `params` are `unknown` unless a schema type provider or a route generic types them |
+| `id`, `log` | Request ID, and a logger that adds it to every line |
+| `ip`, `ips`, `host`, `hostname`, `protocol` | Read `X-Forwarded-*` only when `trustProxy` is set |
+| `method`, `url`, `originalUrl` | `originalUrl` is the URL before `rewriteUrl` |
+| `routeOptions` | `url` (the pattern), `config`, `schema`, `bodyLimit` |
+| `raw`, `server` | The Node.js request, and the Fastify instance |
+| `validateInput(data, schema)` | Validates by hand. Returns a boolean |
 
-```typescript
-interface FastifyRequest {
-  // Data
-  body: unknown           // Parsed request body
-  query: unknown          // Parsed querystring
-  params: unknown         // URL parameters
-  headers: IncomingHttpHeaders
+## Reply
 
-  // Metadata
-  id: string              // Request ID
-  ip: string              // Client IP
-  ips: string[]           // X-Forwarded-For IP list
-  host: string            // Host header
-  hostname: string        // Hostname
-  port: number            // Port
-  protocol: 'http' | 'https'
-  method: string          // HTTP method
-  url: string             // Request URL
-  originalUrl: string     // Original URL (before rerouting)
-
-  // References
-  raw: IncomingMessage    // Node.js raw request
-  server: FastifyInstance // Fastify instance
-  log: FastifyBaseLogger  // Logger
-
-  // Route info
-  routeOptions: {
-    method: string
-    url: string
-    bodyLimit: number
-    config: RouteConfig
-    schema: RouteSchema
-    handler: RouteHandler
-  }
-
-  // Validation methods
-  getValidationFunction(schema | httpPart): ValidationFunction
-  compileValidationSchema(schema, httpPart?): ValidationFunction
-  validateInput(data, schema | httpPart): boolean
-}
-```
-
-## Reply Object
-
-```typescript
-interface FastifyReply {
-  // Status code
-  code(statusCode: number): this
-  status(statusCode: number): this  // Alias for code()
-  statusCode: number                // getter/setter
-
-  // Headers
-  header(key: string, value: string): this
-  headers(obj: Record<string, string>): this
-  getHeader(key: string): string
-  getHeaders(): Record<string, string>
-  hasHeader(key: string): boolean
-  removeHeader(key: string): this
-  type(contentType: string): this   // Set Content-Type
-
-  // Send response
-  send(payload?: unknown): this
-  redirect(url: string, code?: number): this
-
-  // Serialization
-  serialize(payload: unknown): string
-  serializer(fn: (payload: unknown) => string): this
-
-  // References
-  raw: ServerResponse      // Node.js raw response
-  server: FastifyInstance
-  request: FastifyRequest
-  log: FastifyBaseLogger
-
-  // State
-  sent: boolean            // Response sent flag
-  elapsedTime: number      // Request processing time (ms)
-
-  // Advanced
-  hijack(): this           // Interrupt lifecycle
-  callNotFound(): void     // Call 404 handler
-}
-```
+| Member | Notes |
+|---|---|
+| `code(n)` / `status(n)`, `statusCode` | Set or read the status |
+| `header(k, v)`, `headers(obj)`, `getHeader(k)`, `removeHeader(k)`, `type(mime)` | Headers |
+| `send(payload)` | In an async handler, `return reply.send(...)` or return the payload |
+| `redirect(url, code?)` | The URL comes first. Do not pass an unchecked user value |
+| `sent`, `elapsedTime` | Whether a reply was sent, and milliseconds so far |
+| `hijack()`, `raw` | You write to the Node.js response yourself |
+| `callNotFound()` | Runs the 404 handler |
 
 ## Route Options
 
 ```typescript
-fastify.route({
-  // Required
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'OPTIONS' | 'HEAD',
-  url: '/path/:param',
-  handler: (request, reply) => {},
+import Fastify from "fastify";
 
-  // Schema (validation & serialization)
+const app = Fastify();
+
+app.route({
+  method: "GET",
+  url: "/items/:id",
   schema: {
-    body: JSONSchema,
-    querystring: JSONSchema,  // or query
-    params: JSONSchema,
-    headers: JSONSchema,
-    response: {
-      200: JSONSchema,
-      '4xx': JSONSchema
-    }
+    params: { type: "object", properties: { id: { type: "integer" } }, required: ["id"] },
+    response: { "2xx": { type: "object", properties: { id: { type: "integer" } } } },
   },
-
-  // Route hooks (can be arrays)
-  onRequest: (request, reply, done) => {},
-  preParsing: (request, reply, payload, done) => {},
-  preValidation: (request, reply, done) => {},
-  preHandler: (request, reply, done) => {},
-  preSerialization: (request, reply, payload, done) => {},
-  onSend: (request, reply, payload, done) => {},
-  onResponse: (request, reply, done) => {},
-  onError: (request, reply, error, done) => {},
-  onTimeout: (request, reply, done) => {},
-
-  // Options
-  bodyLimit: 1048576,        // Body size limit (default 1MB)
-  logLevel: 'info',          // Route-specific log level
-  config: {},                // Custom config
-  errorHandler: (error, request, reply) => {},
-
-  // Constraints
-  constraints: {
-    version: '1.0.0',        // Accept-Version header matching
-    host: 'api.example.com'  // Host header matching (RegExp allowed)
+  config: { audit: true }, // your own data, read at request.routeOptions.config
+  bodyLimit: 1_048_576,
+  logLevel: "warn",
+  constraints: { version: "1.0.0" }, // answers 404 without a matching Accept-Version header
+  preHandler: async (request) => {
+    request.log.debug("before the handler");
   },
-
-  // Other
-  attachValidation: false,   // Attach validation error to request
-  exposeHeadRoute: true,     // Create HEAD route for GET
-  prefixTrailingSlash: 'both' // 'both' | 'slash' | 'no-slash'
-})
+  handler: async (request) => request.params,
+});
 ```
 
-## Hooks Lifecycle
+Other options: every hook below except the application hooks, `errorHandler`, `attachValidation` (puts the error on `request.validationError` and still runs the handler), `exposeHeadRoute`, `prefixTrailingSlash`.
 
-```text
-Incoming Request
-  │
-  └─▶ Routing
-        │
-        └─▶ onRequest        # Right after request received
-              │
-              └─▶ preParsing     # Before body parsing (stream transform)
-                    │
-                    └─▶ Parsing
-                          │
-                          └─▶ preValidation  # Before validation (body modifiable)
-                                │
-                                └─▶ Validation
-                                      │
-                                      └─▶ preHandler   # Before handler execution
-                                            │
-                                            └─▶ User Handler
-                                                  │
-                                                  └─▶ preSerialization  # Before serialization
-                                                        │
-                                                        └─▶ onSend      # Before response sent
-                                                              │
-                                                              └─▶ onResponse  # After response sent
-```
+## Hooks
 
-### Hook Signatures
+| Hook | Arguments after `request, reply` | Notes |
+|---|---|---|
+| `onRequest` | | No body yet |
+| `preParsing` | `payload` | Return a stream to replace the body |
+| `preValidation` | | Can change `request.body` before validation |
+| `preHandler` | | Body is validated |
+| `preSerialization` | `payload` | Return the new payload. Skipped for strings, buffers, and streams. In 5.12 it runs for `null`, although the docs say it does not |
+| `onSend` | `payload` | Payload is a string, buffer, stream, or `null` |
+| `onResponse` | | Response was sent. Use it for metrics |
+| `onError` | `error` | For logging. It can set headers but cannot send a reply |
+| `onTimeout`, `onRequestAbort` | | `onTimeout` runs only for `connectionTimeout`. `onRequestAbort` gets only `request` |
+
+Application hooks: `onReady`, `onListen`, `preClose`, `onClose`, `onRoute`, `onRegister`.
 
 ```typescript
-// Basic hooks
-fastify.addHook('onRequest', async (request, reply) => {})
-fastify.addHook('preValidation', async (request, reply) => {})
-fastify.addHook('preHandler', async (request, reply) => {})
-fastify.addHook('onResponse', async (request, reply) => {})
-fastify.addHook('onTimeout', async (request, reply) => {})
-fastify.addHook('onRequestAbort', async (request) => {})
+import Fastify from "fastify";
 
-// Payload hooks
-fastify.addHook('preParsing', async (request, reply, payload) => {
-  return newPayload  // Return stream
-})
-fastify.addHook('preSerialization', async (request, reply, payload) => {
-  return newPayload  // Return modified payload
-})
-fastify.addHook('onSend', async (request, reply, payload) => {
-  return newPayload  // string | Buffer | stream | null
-})
+const app = Fastify();
 
-// Error hook
-fastify.addHook('onError', async (request, reply, error) => {
-  // Logging only, cannot call reply.send
-})
-
-// Application hooks
-fastify.addHook('onReady', async () => {})     // Server ready to start
-fastify.addHook('onListen', async () => {})   // After listen() called
-fastify.addHook('onClose', async () => {})    // On close() call
-fastify.addHook('onRoute', (routeOptions) => {})  // On route registration
-fastify.addHook('onRegister', (instance, opts) => {})  // On plugin registration
-```
-
-## Schema Validation
-
-### JSON Schema Basics
-
-```typescript
-const schema = {
-  body: {
-    type: 'object',
-    required: ['name', 'email'],
-    properties: {
-      name: { type: 'string', minLength: 1 },
-      email: { type: 'string', format: 'email' },
-      age: { type: 'integer', minimum: 0 },
-      tags: {
-        type: 'array',
-        items: { type: 'string' },
-        maxItems: 5
-      },
-      status: {
-        type: 'string',
-        enum: ['active', 'inactive']
-      }
-    },
-    additionalProperties: false
-  },
-  querystring: {
-    type: 'object',
-    properties: {
-      page: { type: 'integer', default: 1 },
-      limit: { type: 'integer', default: 10 }
-    }
-  },
-  params: {
-    type: 'object',
-    properties: {
-      id: { type: 'string', pattern: '^[0-9a-fA-F]{24}$' }
-    }
-  },
-  response: {
-    200: {
-      type: 'object',
-      properties: {
-        id: { type: 'string' },
-        name: { type: 'string' }
-      }
-    }
+app.addHook("onRequest", async (request, reply) => {
+  if (request.headers["x-client-version"] === undefined) {
+    return reply.code(400).send({ error: "X-Client-Version is required" }); // ends the request
   }
-}
+});
+app.get("/", async () => ({ ok: true }));
 ```
 
-### Shared Schema with $ref
+- Write a hook as `async`, or with the `done` callback, never both.
+- To answer from an async hook, `return reply.send(...)`. Without `return`, the later hooks and the handler can still run.
+- A hook applies to every route in its scope and child scopes, even routes registered before it. To leave a route out, put the hook and its routes in their own plugin.
+- A route takes one hook or an array: `onRequest: [first, second]`.
+
+## JSON Schema
 
 ```typescript
-// Register schema
-fastify.addSchema({
-  $id: 'User',
-  type: 'object',
+import Fastify from "fastify";
+
+const app = Fastify();
+
+app.addSchema({
+  $id: "User",
+  type: "object",
+  required: ["name", "email"],
   properties: {
-    id: { type: 'string' },
-    name: { type: 'string' },
-    email: { type: 'string', format: 'email' }
-  }
-})
+    name: { type: "string", minLength: 1 },
+    email: { type: "string", format: "email" },
+    role: { type: "string", enum: ["admin", "user"] },
+    tags: { type: "array", items: { type: "string", pattern: "^[a-z]+$" }, maxItems: 5 },
+  },
+  additionalProperties: false,
+});
 
-// Use reference
-fastify.post('/users', {
+app.post("/users", {
   schema: {
-    body: { $ref: 'User#' },
-    response: {
-      201: { $ref: 'User#' }
-    }
-  }
-}, handler)
-
-// Get schemas
-const schemas = fastify.getSchemas()
-const userSchema = fastify.getSchema('User')
+    body: { $ref: "User#" },
+    querystring: {
+      type: "object",
+      properties: { page: { type: "integer", minimum: 1, default: 1 } },
+    },
+    response: { 201: { $ref: "User#" } },
+  },
+  handler: async (request, reply) => reply.code(201).send(request.body),
+});
 ```
+
+Schemas are compiled as code. Never build one from user input.
 
 ## Server Options
 
 ```typescript
-const fastify = Fastify({
-  // Logging
-  logger: true,  // or pino options object
-  disableRequestLogging: false,
+import { randomUUID } from "node:crypto";
+import Fastify, { type FastifyRequest, LogController } from "fastify";
 
-  // Security
-  trustProxy: false,  // Trust X-Forwarded-* headers
+class QuietHealth extends LogController {
+  override isLogDisabled(request: FastifyRequest) {
+    return request.url === "/health"; // no request or default error logs for this URL
+  }
+}
 
-  // Parsing
-  bodyLimit: 1048576,  // 1MB
-  caseSensitive: true,
-  ignoreTrailingSlash: false,
-  ignoreDuplicateSlashes: false,
-
-  // Timeouts
-  connectionTimeout: 0,
-  keepAliveTimeout: 72000,
-
-  // HTTP/2
-  http2: false,
-  https: null,
-
-  // Advanced
-  maxParamLength: 100,
-  onProtoPoisoning: 'error',
-  onConstructorPoisoning: 'error',
-
-  // Custom
-  genReqId: (req) => uuid(),
-  requestIdHeader: 'request-id',
-  requestIdLogLabel: 'reqId'
-})
+const app = Fastify({
+  logger: { level: "info", redact: ["req.headers.authorization"] },
+  logController: new QuietHealth(),
+  genReqId: () => randomUUID(),
+  requestIdHeader: false, // a header name here lets the client choose the ID
+  trustProxy: ["10.0.0.0/8"], // the addresses of your proxies
+  bodyLimit: 1_048_576,
+  requestTimeout: 30_000, // time to receive the request; 0 (no limit) by default
+  handlerTimeout: 10_000, // a slower handler gets a 503
+  routerOptions: {
+    ignoreTrailingSlash: true,
+    caseSensitive: true,
+    maxParamLength: 100,
+  },
+});
 ```
 
-## Server Instance Methods
+- The default request log has no headers, so `redact` matters only when you log them. It does have the full URL: never put a token in the query string.
+- Router options at the top level (`ignoreTrailingSlash`, `caseSensitive`, `maxParamLength`, and others) and the old top-level logging options are deprecated and go away in Fastify 6.
+- `trustProxy: true` trusts every address, so a client can fake its `request.ip`. A number of proxies is no longer accepted: it trusts no proxy, so `request.ip` is the proxy's address.
 
-```typescript
-// Server control
-await fastify.listen({ port: 3000, host: '0.0.0.0' })
-await fastify.close()
-await fastify.ready()
+## Instance Methods
 
-// Route registration
-fastify.get(url, opts?, handler)
-fastify.post(url, opts?, handler)
-fastify.put(url, opts?, handler)
-fastify.delete(url, opts?, handler)
-fastify.patch(url, opts?, handler)
-fastify.options(url, opts?, handler)
-fastify.all(url, opts?, handler)
-fastify.route(routeOptions)
-
-// Plugins
-fastify.register(plugin, opts?)
-fastify.after(callback?)
-
-// Decorators
-fastify.decorate(name, value, deps?)
-fastify.decorateRequest(name, value, deps?)
-fastify.decorateReply(name, value, deps?)
-fastify.hasDecorator(name)
-fastify.hasRequestDecorator(name)
-fastify.hasReplyDecorator(name)
-
-// Hooks
-fastify.addHook(hookName, hookHandler)
-
-// Schema
-fastify.addSchema(schema)
-fastify.getSchemas()
-fastify.getSchema(id)
-
-// Error handling
-fastify.setErrorHandler((error, request, reply) => {})
-fastify.setNotFoundHandler(opts?, handler)
-
-// Content type
-fastify.addContentTypeParser(contentType, opts, parser)
-fastify.hasContentTypeParser(contentType)
-fastify.removeContentTypeParser(contentType | contentTypes[])
-fastify.removeAllContentTypeParsers()
-
-// Testing
-const response = await fastify.inject({ method, url, payload?, headers? })
-
-// Debug output
-fastify.printRoutes()
-fastify.printPlugins()
-```
+| Group | Methods |
+|---|---|
+| Start and stop | `listen({ port, host })`, `ready()`, `close()` |
+| Routes | `get`, `post`, `put`, `patch`, `delete`, `options`, `all`, `route`, `hasRoute` |
+| Hooks | `addHook(name, fn)`. Throws after the server is ready |
+| Plugins | `register(plugin, opts)`, `after()`, `hasPlugin(name)` |
+| Decorators | `decorate`, `decorateRequest`, `decorateReply`, `hasDecorator`, `hasRequestDecorator`, `hasReplyDecorator` |
+| Schemas | `addSchema`, `getSchema(id)`, `getSchemas()` |
+| Errors | `setErrorHandler`, `setNotFoundHandler` |
+| Body parsers | `addContentTypeParser`, `hasContentTypeParser`, `removeContentTypeParser` |
+| Debugging | `inject`, `printRoutes`, `printPlugins` |
 
 ## Error Codes
 
 ```typescript
-import { errorCodes } from 'fastify'
+import Fastify, { errorCodes } from "fastify";
 
-// Common error codes
-errorCodes.FST_ERR_BAD_URL           // Invalid URL
-errorCodes.FST_ERR_MISSING_MIDDLEWARE  // Missing middleware
-errorCodes.FST_ERR_DUPLICATED_ROUTE    // Duplicate route
-errorCodes.FST_ERR_REP_ALREADY_SENT    // Response already sent
-errorCodes.FST_ERR_HOOK_INVALID_TYPE   // Invalid hook type
-errorCodes.FST_ERR_DEC_ALREADY_PRESENT // Duplicate decorator
-errorCodes.FST_ERR_VALIDATION          // Validation failed
+const app = Fastify();
+app.setErrorHandler((error, _request, reply) => {
+  if (error instanceof errorCodes.FST_ERR_CTP_BODY_TOO_LARGE) {
+    return reply.code(413).send({ error: "Body is too large" });
+  }
+  throw error; // the parent handler, or the default one, answers
+});
 ```
+
+| Code | Cause |
+|---|---|
+| `FST_ERR_VALIDATION` | The request does not match the schema. Check it as `error.code` |
+| `FST_ERR_CTP_INVALID_MEDIA_TYPE` | No parser for the `Content-Type` (415) |
+| `FST_ERR_DUPLICATED_ROUTE`, `FST_ERR_DEC_ALREADY_PRESENT` | Registered twice, often a plugin wrapped with `fp` and registered twice |
+| `FST_ERR_REP_ALREADY_SENT` | Two replies, often a missing `return` before `reply.send` |
+| `FST_ERR_PLUGIN_TIMEOUT` | A plugin never finished: a missing `done()` or a promise that does not settle |
