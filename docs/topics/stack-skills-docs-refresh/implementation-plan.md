@@ -301,22 +301,23 @@
 - **Done**: 61c404e852b3cc83ff0fe3dc803ebff9fdf97a50
 - **Commit**: `fix(skill): Python 도구 설정과 비동기 fixture 예제를 바로잡는다`
 
-### [ ] Story 15: stack-knip과 stack-dependency-cruiser 고치기
+### [x] Story 15: stack-knip과 stack-dependency-cruiser 고치기
 - **Type**: config
 - **Goal**: 효과가 없는 예외 표시와 같은 앱을 막는 규칙을 바로잡는다.
 - **Tasks**:
-  - [ ] T15.1 — Replace the knip-ignore advice with the @public tag
-  - [ ] T15.2 — Fix the no-app-to-app rule with a captured app name
+  - [x] T15.1 — Replace the knip-ignore advice with the @public tag
+  - [x] T15.2 — Fix the no-app-to-app rule with a captured app name
     - `from: '^apps/([^/]+)/'`, `pathNot: '^apps/$1/'`
-  - [ ] T15.3 — Run both tools on a small fixture, add Sources, and self-sync
+  - [x] T15.3 — Run both tools on a small fixture, add Sources, and self-sync
 - **Completion Criteria**:
-  - [ ] `grep -rn -F -e 'knip-ignore' -e '^$FROM' src/.claude/skills/stack-knip src/.claude/skills/stack-dependency-cruiser`가 출력 없이 1로 끝난다
-  - [ ] 시험에서 `@public`이 붙은 export는 보고되지 않고, 붙지 않은 미사용 export는 보고된다
-  - [ ] 시험에서 같은 앱 안의 import는 통과하고 다른 앱의 import는 `no-app-to-app` 오류가 된다
-  - [ ] `git diff HEAD -- src/.claude/skills/stack-knip src/.claude/skills/stack-dependency-cruiser`에 삭제된 `##`·`###` 제목이 없다
-  - [ ] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-knip`과 `stack-dependency-cruiser`가 없다
-  - [ ] 두 `SKILL.md`가 `version: 6`이다
-  - [ ] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+  - [x] `grep -rn -F -e 'knip-ignore' -e '^$FROM' src/.claude/skills/stack-knip src/.claude/skills/stack-dependency-cruiser`가 출력 없이 1로 끝난다
+  - [x] 시험에서 `@public`이 붙은 export는 보고되지 않고, 붙지 않은 미사용 export는 보고된다
+  - [x] 시험에서 같은 앱 안의 import는 통과하고 다른 앱의 import는 `no-app-to-app` 오류가 된다
+  - [x] `git diff HEAD -- src/.claude/skills/stack-knip src/.claude/skills/stack-dependency-cruiser`에 삭제된 `##`·`###` 제목이 없다
+  - [x] `node scripts/check-skill-versions.mjs --offline`의 출력에 `stack-knip`과 `stack-dependency-cruiser`가 없다
+  - [x] 두 `SKILL.md`가 `version: 6`이다
+  - [x] `node scripts/check-root-drift.mjs`가 0으로 끝난다
+- **Done**: e25e74459b629c2431ec8835459940d9fe4f054c
 - **Commit**: `fix(skill): knip 예외 표시와 앱 간 의존 규칙을 바로잡는다`
 
 ### [ ] Story 16: stack-claude-api와 stack-postgres의 출처 표

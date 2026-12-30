@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 name: stack-claude-api
 description: Anthropic Claude API patterns for Python and TypeScript. Covers Messages API, streaming, tool use, vision, adaptive thinking, batches, prompt caching, and a manual agent loop. Use when building applications with the Claude API or Anthropic SDKs. Trigger when code imports `anthropic` or `@anthropic-ai/sdk`.
 origin: ECC
@@ -361,3 +361,18 @@ export ANTHROPIC_API_KEY="your-api-key-here"
 ```
 
 Never hardcode API keys. Always use environment variables.
+
+## Sources
+
+| Kind | Name | Version | Checked | Source |
+|---|---|---|---|---|
+| pypi | anthropic | 2.25.0 | 2026-12-30 | https://github.com/anthropics/anthropic-sdk-python |
+| npm | @anthropic-ai/sdk | 1.25.0 | 2026-12-30 | https://github.com/anthropics/anthropic-sdk-typescript |
+| doc | Claude model list | - | 2026-12-30 | https://platform.claude.com/docs/en/models/overview |
+| doc | Claude model deprecations | - | 2026-12-30 | https://platform.claude.com/docs/en/about-claude/model-deprecations |
+| doc | Claude Sonnet 5.6 migration guide | - | 2026-12-30 | https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide |
+| doc | Claude effort | - | 2026-12-30 | https://platform.claude.com/docs/en/build-with-claude/effort |
+| doc | Claude stop reasons | - | 2026-12-30 | https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons |
+| doc | Claude pricing | - | 2026-12-30 | https://platform.claude.com/docs/en/about-claude/pricing |
+
+Not verified: calls to the real API (the examples ran against a local fake server). The Python examples under Tool Use and Manual Agent Loop run, but do not pass mypy: `tools`, `tool_results` (Tool Use), and `messages` (Manual Agent Loop) have no type annotations.
