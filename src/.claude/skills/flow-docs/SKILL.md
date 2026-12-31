@@ -1,5 +1,5 @@
 ---
-version: 13
+version: 14
 name: flow-docs
 description: Reconcile spec with implementation, update existing docs/specs/ files (or create new ones), carry still-valid decisions into them, and commit them together with the deletion of the topic's tracked documents. Run before /flow-pr.
 origin: harness
@@ -146,11 +146,11 @@ Read the spec from the first source that exists, and keep which source was used:
 
 Compare its contents against the collected changed files to identify discrepancies — things implemented but not described in the spec, or spec items that were not implemented.
 
-**If discrepancies found**: first classify each discrepancy — decide which items would alter implementation goals (goal-change items). Then present the list: output {{msg:DISCREPANCY_TITLE}}, then one line per discrepancy — two spaces, `- `, and a short description of the item in the conversation language; append two spaces and {{msg:GOAL_CHANGE_MARK}} to each goal-change item.
+**If discrepancies found**: first classify each discrepancy — decide which items would alter implementation goals (goal-change items). The discrepancy list is {{msg:DISCREPANCY_TITLE}}, then one line per discrepancy — two spaces, `- `, and a short description of the item in the conversation language; append two spaces and {{msg:GOAL_CHANGE_MARK}} to each goal-change item.
 
-If any item is a goal-change item, output {{msg:GOAL_CHANGE_STOP}} and stop immediately without showing the approval prompt.
+If any item is a goal-change item, output the list, then {{msg:GOAL_CHANGE_STOP}}, and stop immediately without showing the approval prompt.
 
-If no goal-level changes exist, call `AskUserQuestion` with {{ask:SPEC_APPLY|APPLY|SKIP}}. Answer-required IDs: `SPEC_APPLY_Q`, `SPEC_APPLY_HEADER`, `SPEC_APPLY_APPLY_LABEL`, `SPEC_APPLY_APPLY_DESC`, `SPEC_APPLY_SKIP_LABEL`, `SPEC_APPLY_SKIP_DESC`. Apply the answer-required check; if it stops, do not write `spec.md` and do not continue to Step 5.
+If no goal-level changes exist, the list is the content and the question is `AskUserQuestion` with {{ask:SPEC_APPLY|APPLY|SKIP}}. Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process. Answer-required IDs: `SPEC_APPLY_Q`, `SPEC_APPLY_HEADER`, `SPEC_APPLY_APPLY_LABEL`, `SPEC_APPLY_APPLY_DESC`, `SPEC_APPLY_SKIP_LABEL`, `SPEC_APPLY_SKIP_DESC`. Apply the answer-required check before printing the list; if it stops, print none of the list, do not write `spec.md` and do not continue to Step 5.
 - `APPLY`: apply all listed discrepancies to `spec.md` and save. Note: corrections only (typos, missing details, wording) do not require re-running `specReview`, `planReview`, or `implementation-plan.md`. When the spec came from `HEAD` or the pre-deletion commit (source 2 or 3), the tracked spec no longer exists in the working tree: apply the discrepancies to the `docs/specs/` documents written in Step 6 instead, as part of their update. With source 1, the edited `spec.md` is deleted in Step 8 without being committed: its corrections reach the repository only through the `docs/specs/` update in Step 6, so carry them there.
 - `SKIP`: skip spec update and proceed to Step 5
 
@@ -158,7 +158,7 @@ If no goal-level changes exist, call `AskUserQuestion` with {{ask:SPEC_APPLY|APP
 
 ### 5. Identify docs/specs/ files to update
 
-Analyze the collected changed files and the (updated) spec to infer which existing `docs/specs/` files need updating. Present candidates with brief reasoning as one block, in this order:
+Analyze the collected changed files and the (updated) spec to infer which existing `docs/specs/` files need updating. Present candidates with brief reasoning as one block, in the order below. Items 1–2 are the content and item 3 is the question. Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process.
 
 1. {{msg:CANDIDATES_TITLE}} (decoration part).
 2. One line per candidate (target part), numbered from 1: {{msg:CANDIDATE_ITEM}} for an existing file, or {{msg:CANDIDATE_NEW_ITEM}} for a file that must be newly created. `{number}` is the candidate number, `{path}` is the existing `docs/specs/` path, `{name}` is the proposed new file name, and `{reason}` is a brief reason in the conversation language.
@@ -170,7 +170,7 @@ Apply the answer:
 
 - `PROCEED`: proceed with the proposed list
 - `STOP`: stop without running Step 6
-- Other input, by its first token: `- <number>` removes that candidate, `+ <path>` adds a file, and anything else is a new list that replaces the whole list. Then re-confirm by showing the block and the question again.
+- Other input, by its first token: `- <number>` removes that candidate, `+ <path>` adds a file, and anything else is a new list that replaces the whole list. Then re-confirm by showing the block and the question again the same way.
 
 **If zero existing-file candidates** (all content is new): use the same new-file flow as below.
 

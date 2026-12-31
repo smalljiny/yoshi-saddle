@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: flow-checkpoint
 description: Create or verify a named checkpoint during implementation. Records git state and test results for safe rollback reference.
 origin: harness
@@ -45,7 +45,7 @@ pnpm tsc --noEmit 2>&1 | head -5
 pnpm test --run 2>&1 | tail -5
 ```
 
-If checks fail, report the failure and ask whether to checkpoint anyway (free wording in the conversation language).
+If checks fail, the content is the failure report, and the question is an `AskUserQuestion` that names the checkpoint `<name>` and asks whether to checkpoint anyway (free wording in the conversation language). Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process.
 
 3. Record the checkpoint. `<name>` was validated in Step 1, so substitution is safe:
 

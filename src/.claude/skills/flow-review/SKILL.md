@@ -1,5 +1,5 @@
 ---
-version: 12
+version: 13
 name: flow-review
 description: Perform a final full code review. Runs code-reviewer and security-reviewer in parallel, then adversarial-review sequentially (opt-in). Records the review start commit and saves reviewer outputs per round, so an interrupted review resumes from the saved records.
 origin: harness
@@ -40,7 +40,7 @@ Run this when a fix stage starts from saved outputs: when Resume enters Step 6 (
    ```bash
    git status --short -- . ':(exclude)docs/topics/<topic>'
    ```
-   The tracked topic folder `docs/topics/<topic>/` is left out because the plan's last progress marks in `implementation-plan.md` stay uncommitted during the review by design (they are removed with the folder by `/flow-docs`); they are never a review fix. When the command exits non-zero, stop with {{msg:common:COMMAND_FAILED}}. When it prints anything, output {{msg:UNCOMMITTED_CHANGES}} (`{changes}` is that output), then ask with AskUserQuestion (the first option FIX is the recommended one):
+   The tracked topic folder `docs/topics/<topic>/` is left out because the plan's last progress marks in `implementation-plan.md` stay uncommitted during the review by design (they are removed with the folder by `/flow-docs`); they are never a review fix. When the command exits non-zero, stop with {{msg:common:COMMAND_FAILED}}. When it prints anything, the content is {{msg:UNCOMMITTED_CHANGES}} (`{changes}` is that output), and the question is this AskUserQuestion (the first option FIX is the recommended one). Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process.
 
    {{ask:UNCOMMITTED_FIX|FIX|UNRELATED}}
 
@@ -117,18 +117,20 @@ Apply the first matching row:
 | `review:in-progress` | set, format or file check fails | **Invalid record** (below), then **Resume** |
 | (other) | — | Covered above: {{msg:GATE_FAILED}} and stop |
 
-**Completed round**: output {{msg:REPORT_RECORDED}} (`{report_path}` is the `reviewReport` value). Then check whether a commit was made after the report. `<report time>` is the 12 digits in the recorded file name (`review-report-<YYMMDDHHmmss>.md`, local time, set in Step 9). Read the committer date of HEAD in the same form and local time:
+**Completed round**: before printing anything, check whether a commit was made after the report. `<report time>` is the 12 digits in the recorded file name (`review-report-<YYMMDDHHmmss>.md`, local time, set in Step 9). Read the committer date of HEAD in the same form and local time:
 
 ```bash
 git log -1 --format=%cd --date=format-local:%y%m%d%H%M%S HEAD
 ```
 
-When it exits non-zero, output {{msg:common:COMMAND_FAILED}} (`{command}` is that command, `{error}` is its stderr) and stop. Compare its output (trailing newline removed) with `<report time>` as 12-character strings. A commit made locally after the report gives HEAD a later committer date, so this check catches it. A commit created elsewhere before the report and brought in later (pull, merge, another worktree) keeps its earlier committer date and is not detected; the check only sets the recommended option, and the user still chooses.
+When it exits non-zero, output {{msg:REPORT_RECORDED}} (`{report_path}` is the `reviewReport` value), then {{msg:common:COMMAND_FAILED}} (`{command}` is that command, `{error}` is its stderr), and stop. Compare its output (trailing newline removed) with `<report time>` as 12-character strings. A commit made locally after the report gives HEAD a later committer date, so this check catches it. A commit created elsewhere before the report and brought in later (pull, merge, another worktree) keeps its earlier committer date and is not detected; the check only sets the recommended option, and the user still chooses.
 
-- Output greater than `<report time>` (commits after the report): output {{msg:REPORT_STALE}} (`{report_path}` is the `reviewReport` value). RUN is the recommended option: list RUN first with ` (Recommended)` after its label, then KEEP.
-- Otherwise: KEEP is the recommended option: list KEEP first with ` (Recommended)` after its label, then RUN.
+In both cases below, `{report_path}` is the `reviewReport` value.
 
-Then ask with AskUserQuestion, in the option order chosen above:
+- Output greater than `<report time>` (commits after the report): the content is {{msg:REPORT_RECORDED}}, then {{msg:REPORT_STALE}}. RUN is the recommended option: list RUN first with ` (Recommended)` after its label, then KEEP.
+- Otherwise: the content is {{msg:REPORT_RECORDED}}. KEEP is the recommended option: list KEEP first with ` (Recommended)` after its label, then RUN.
+
+The question is this AskUserQuestion, in the option order chosen above. Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process.
 
 {{ask:RE_REVIEW|KEEP|RUN}}
 

@@ -119,41 +119,42 @@
   대기 명령에 권한 확인 창이 뜨지 않도록 sleep 0.5만 허용한다.
   ```
 
-### [ ] Story 2: 스펙·계획·구현 단계의 질문에 절차 적용
+### [x] Story 2: 스펙·계획·구현 단계의 질문에 절차 적용
 - **Type**: config
 - **Goal**: 스펙 작성, 계획 승인, Story 구현에서 사용자가 본문을 모두 읽은 뒤 답하게 한다.
 - **Tasks**:
-  - [ ] T2.1 — Apply the skill to approach comparison and section approval in wf-brainstorming
+  - [x] T2.1 — Apply the skill to approach comparison and section approval in wf-brainstorming
     - "Exploring approaches": 비교 내용이 본문이고, 어느 방식을 택할지가 질문이다
     - "Presenting the spec": 섹션 하나의 전체 글이 본문이고, 섹션 이름을 넣은 승인 질문이 이어진다. 섹션마다 반복한다
     - "Asking Questions": 바로 묻는 질문은 배경을 질문과 선택지에 넣는다. 질문 밖의 내용을 읽어야 하면 스킬을 따른다. `Always use AskUserQuestion`에 스킬이 정한 글 질문 예외를 덧붙인다
     - `version` 9 → 10
-  - [ ] T2.2 — Apply the skill to the split question and the early warning in flow-spec
+  - [x] T2.2 — Apply the skill to the split question and the early warning in flow-spec
     - `SKILL.md` Step 4의 0a: 블록 1~3번 항목이 본문, 4번이 질문이다. "other input"으로 블록을 다시 보여 줄 때도 같다. `version` 28 → 29
     - `references/review-reflection.md` 3단계: `EARLY_WARNING_TITLE`과 해당하는 횟수·줄 수 메시지가 본문이다. 이 파일에는 `version`이 없으므로 `SKILL.md`의 버전만 올린다
-  - [ ] T2.3 — Apply the skill to the topic list and plan approval in flow-plan
+  - [x] T2.3 — Apply the skill to the topic list and plan approval in flow-plan
     - Step 1: 목록 제목과 항목이 본문, `TOPIC_SELECT`가 질문이다
     - Step 5: planner 결과(Story 목록, 가정, 남은 문제)와 계획 파일 경로가 본문이다. 질문에는 계획 파일 이름을 넣고 승인과 수정 요청을 선택지로 둔다. 수정해 다시 승인받을 때도 같다
     - `version` 11 → 12
-  - [ ] T2.4 — Apply the skill to the start briefing and commit confirmation in flow-impl
+  - [x] T2.4 — Apply the skill to the start briefing and commit confirmation in flow-impl
     - Step 3: 지금은 브리핑을 출력한 뒤 `auto_start`를 읽는다. 브리핑 뒤에 도구를 부르지 않도록 `auto_start`를 먼저 읽는 순서로 바꾼다
     - `auto_start`가 `"true"`이면 지금처럼 브리핑, `AUTO_START_NOTICE`, Step 4 순서로 진행하고 턴을 나누지 않는다. 그 밖에는 브리핑이 본문, `START`가 질문이다. "Other input"으로 다시 물을 때도 같다
     - 배치 모드에서 두 번째 Story부터 한 줄만 출력하고 진행하는 동작은 그대로 둔다
     - Step 8: 블록 1~3번 항목이 본문, `COMMIT_CONFIRM`이 질문이다. `auto_commit = "true"`이면 묻지 않으므로 바꾸지 않는다
     - `version` 10 → 11
-  - [ ] T2.5 — Check the edited steps against the answer-required and stop rules
+  - [x] T2.5 — Check the edited steps against the answer-required and stop rules
     - 답 필수 확인이 본문보다 먼저 실행되고, 장식 메시지만 없을 때의 기존 처리가 남아 있는지 본다
     - 답에 따른 분기와 "do not …" 멈춤 문장을 바꾸지 않았는지 `git diff`로 본다
-  - [ ] T2.6 — Run the static checks
+  - [x] T2.6 — Run the static checks
 - **Completion Criteria**:
-  - [ ] `grep -c 'wf-show-then-ask/SKILL.md' src/.claude/skills/wf-brainstorming/SKILL.md src/.claude/skills/flow-spec/SKILL.md src/.claude/skills/flow-spec/references/review-reflection.md src/.claude/skills/flow-plan/SKILL.md src/.claude/skills/flow-impl/SKILL.md`가 다섯 파일 모두 1 이상을 출력한다
-  - [ ] Question Step Review에서 Story 2인 모든 단계가 본문과 질문을 구분해 적고 스킬을 따른다
-  - [ ] `flow-impl` Step 3에서 `auto_start`를 읽는 명령이 브리핑 출력 지시보다 앞에 있고, `"true"`일 때는 승인을 기다리지 않는다
-  - [ ] 바꾼 단계의 답 필수 확인이 본문 출력보다 앞에 있고, 답에 따른 분기와 멈춤 문장이 그대로다 (`git diff`로 확인)
-  - [ ] `git diff --name-only -- '*messages.*.md' src/.harness/i18n`이 아무것도 출력하지 않는다
-  - [ ] `grep -rl --include='*.md' 'sleep 0.5' src`가 `src/.claude/skills/wf-show-then-ask/SKILL.md`와 기존 셸 대기 루프가 있는 `src/.claude/skills/flow-worktree/SKILL.md` 두 줄만 출력한다
-  - [ ] `grep -m1 '^version:' src/.claude/skills/wf-brainstorming/SKILL.md src/.claude/skills/flow-spec/SKILL.md src/.claude/skills/flow-plan/SKILL.md src/.claude/skills/flow-impl/SKILL.md`가 차례로 10, 29, 12, 11을 출력한다
-  - [ ] `bash scripts/run-tests.sh hooks`가 exit 0으로 끝난다
+  - [x] `grep -c 'wf-show-then-ask/SKILL.md' src/.claude/skills/wf-brainstorming/SKILL.md src/.claude/skills/flow-spec/SKILL.md src/.claude/skills/flow-spec/references/review-reflection.md src/.claude/skills/flow-plan/SKILL.md src/.claude/skills/flow-impl/SKILL.md`가 다섯 파일 모두 1 이상을 출력한다
+  - [x] Question Step Review에서 Story 2인 모든 단계가 본문과 질문을 구분해 적고 스킬을 따른다
+  - [x] `flow-impl` Step 3에서 `auto_start`를 읽는 명령이 브리핑 출력 지시보다 앞에 있고, `"true"`일 때는 승인을 기다리지 않는다
+  - [x] 바꾼 단계의 답 필수 확인이 본문 출력보다 앞에 있고, 답에 따른 분기와 멈춤 문장이 그대로다 (`git diff`로 확인)
+  - [x] `git diff --name-only -- '*messages.*.md' src/.harness/i18n`이 아무것도 출력하지 않는다
+  - [x] `grep -rl --include='*.md' 'sleep 0.5' src`가 `src/.claude/skills/wf-show-then-ask/SKILL.md`와 기존 셸 대기 루프가 있는 `src/.claude/skills/flow-worktree/SKILL.md` 두 줄만 출력한다
+  - [x] `grep -m1 '^version:' src/.claude/skills/wf-brainstorming/SKILL.md src/.claude/skills/flow-spec/SKILL.md src/.claude/skills/flow-plan/SKILL.md src/.claude/skills/flow-impl/SKILL.md`가 차례로 10, 29, 12, 11을 출력한다
+  - [x] `bash scripts/run-tests.sh hooks`가 exit 0으로 끝난다
+- **Done**: 0b3d0f6d6679a5f736dc8c5b9a5d1ac2cb3e8f60
 - **Commit**: `fix(skill): 스펙·계획·구현 단계에서 본문을 모두 보여 준 뒤 질문한다`
   ```
   섹션 확인, 분할 추천, 조기 경보, 토픽 목록, 계획 승인, 작업 브리핑,

@@ -1,5 +1,5 @@
 ---
-version: 9
+version: 10
 name: flow-pr
 description: Push the current branch and create a GitHub Pull Request. Publish-only — run after /flow-docs so the reference document is included.
 origin: harness
@@ -144,7 +144,7 @@ To confirm the draft, call `AskUserQuestion` with {{ask:TITLE|USE|STOP}} (`{draf
 
 Validate the confirmed title against Conventional Commits format:
 `^(feat|fix|docs|refactor|test|chore|perf|ci)(\([a-z0-9_,.-]+\))?: .{1,72}$`
-If invalid, warn and ask the same question again.
+If invalid, ask the same question again: the content is a warning that names the entered title and the format it does not match, and the question is the same `TITLE` question. Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process.
 
 ### 5. Draft PR body
 
@@ -159,7 +159,7 @@ Load `.harness/templates/pr-body.md` and substitute placeholders. Section titles
 
 **Related Issues.** Read the spec (`node .harness/scripts/dev-context.js read --topic=<topic> --field=spec`) with the topic document source of Step 4. When it has a line matching `^\*\*Issue\*\*: #([0-9]+)( \(partial\))?`, replace the comment line under `## Related Issues` with `Closes #<number>`, or with `Refs #<number>` when the second group matched (` (partial)`) (a sub-topic split from the issue: closing the issue is left to the user once every sub-topic is merged). Otherwise leave the section as the template defines it.
 
-Show the body with {{msg:BODY_DRAFT}} (target part; `{body}`: the drafted body), then call `AskUserQuestion` with {{ask:BODY|USE|EDIT|STOP}} (question part). Answer-required IDs: `BODY_DRAFT`, `BODY_Q`, `BODY_HEADER`, `BODY_USE_LABEL`, `BODY_USE_DESC`, `BODY_EDIT_LABEL`, `BODY_EDIT_DESC`, `BODY_STOP_LABEL`, `BODY_STOP_DESC`. Apply the answer-required check; if it stops, do not push the branch, run `gh pr create`/`gh pr edit`, or change state.
+The content is {{msg:BODY_DRAFT}} (target part; `{body}`: the drafted body), and the question is `AskUserQuestion` with {{ask:BODY|USE|EDIT|STOP}} (question part). Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process. Answer-required IDs: `BODY_DRAFT`, `BODY_Q`, `BODY_HEADER`, `BODY_USE_LABEL`, `BODY_USE_DESC`, `BODY_EDIT_LABEL`, `BODY_EDIT_DESC`, `BODY_STOP_LABEL`, `BODY_STOP_DESC`. Apply the answer-required check before printing the body; if it stops, do not print the body, push the branch, run `gh pr create`/`gh pr edit`, or change state.
 - `USE`: use draft
 - `STOP`: stop without pushing or creating a PR
 - `EDIT`: open the draft in the user's editor or present a structured edit prompt
