@@ -34,8 +34,8 @@ The skill decides the target topic `<topic>` once at the start. The spec path, t
 | Manual | Given | The name of the folder that contains the plan. The `plan` registered for that topic must equal the given path |
 | Caller-record | Given or not | `current_topic`. A given path that differs from its registered `plan` stops the review |
 
-- Manual mode compares paths relative to the repository root and ignores a leading `./`.
-- When the topic is not registered or the paths differ, the skill reports the reason and stops. It asks no question and writes no report and no state.
+- Manual mode compares paths relative to the repository root and ignores a leading `./`. The `- Plan:` line of the report uses that relative path.
+- When the topic is not registered or the paths differ, the skill reports the reason and stops. It asks no question and writes no report and no state. When the state file cannot be read, it shows that error and stops the same way.
 
 ### Spec path (required — read separately from plan)
 Always read via:
@@ -102,7 +102,7 @@ A published report produced by the review adapter has this line directly after `
 
 | Mode | Decision | Who records | State Transition | Field Update |
 |------|----------|-------------|-----------------|--------------|
-| Manual (no caller-record instruction) | READY / READY WITH NOTE | plan-review skill, after writing the report | `update-state --topic=<topic> --phase=plan --status=confirmed` | `set-field --field=planReview --value=<path>` |
-| Manual (no caller-record instruction) | NOT READY | plan-review skill, after writing the report | `update-state --topic=<topic> --phase=plan --status=ready` | `set-field --field=planReview --value=<path>` |
-| Caller-record (automatic review) | READY / READY WITH NOTE | review adapter, at publish after validation (the skill writes no state) | `update-state --topic=<topic> --phase=plan --status=confirmed` | `set-field --field=planReview --value=<final-path>` |
-| Caller-record (automatic review) | NOT READY | review adapter, at publish after validation (the skill writes no state) | `update-state --topic=<topic> --phase=plan --status=ready` | `set-field --field=planReview --value=<final-path>` |
+| Manual (no caller-record instruction) | READY / READY WITH NOTE | plan-review skill, after writing the report | `update-state --topic=<topic> --phase=plan --status=confirmed` | `set-field --topic=<topic> --field=planReview --value=<path>` |
+| Manual (no caller-record instruction) | NOT READY | plan-review skill, after writing the report | `update-state --topic=<topic> --phase=plan --status=ready` | `set-field --topic=<topic> --field=planReview --value=<path>` |
+| Caller-record (automatic review) | READY / READY WITH NOTE | review adapter, at publish after validation (the skill writes no state) | `update-state --topic=<topic> --phase=plan --status=confirmed` | `set-field --topic=<topic> --field=planReview --value=<final-path>` |
+| Caller-record (automatic review) | NOT READY | review adapter, at publish after validation (the skill writes no state) | `update-state --topic=<topic> --phase=plan --status=ready` | `set-field --topic=<topic> --field=planReview --value=<final-path>` |

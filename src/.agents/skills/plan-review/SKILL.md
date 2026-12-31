@@ -1,5 +1,5 @@
 ---
-version: 16
+version: 17
 name: plan-review
 description: >-
   Review an implementation plan against an 8-point quality gate. Resolves plan
@@ -92,10 +92,10 @@ Check for a given path, before reading the plan or the spec:
    ```bash
    node .harness/scripts/dev-context.js read --topic=<folder name> --field=plan
    ```
-   A non-zero exit means that the topic is not registered.
-4. Compare the output, without a leading `./`, with the compared path. The review continues only when they are equal; an empty output is not equal.
+   Exit 3 (topic not found) or exit 2 (topic name refused) means that the topic is not registered. Any other non-zero exit means that the state file could not be read: show the command's stderr as it is and stop, without the messages below.
+4. Compare the output, without a leading `./`, with the compared path. The review continues only when they are equal; an empty output is not equal. From here on, use the compared path as the plan path, including the `- Plan:` line of the report.
 
-When the check fails, output the message for the first failing condition and stop. Do not review the plan, write a report, or change `dev-context.json`, and do not fall back to `current_topic`.
+When the check fails, output the message for the first failing condition and stop. In every stop of this check, do not review the plan, write a report, or change `dev-context.json`, and do not fall back to `current_topic`.
 
 - Topic not registered: {{msg:REVIEW_TOPIC_NOT_REGISTERED}} (`{topic}`: the folder name, or `-` when the path has no folder; `{explicit_path}`: the given path).
 - Registered path differs: {{msg:REVIEW_PLAN_PATH_MISMATCH}} (`{topic}`: the folder name; `{explicit_path}`: the given path; `{registered_path}`: the registered path, or `-` when it is empty).
@@ -188,8 +188,8 @@ For each Story block that contains a `**Commit**:` field:
 
 | Decision | State Transition | Field Update |
 |----------|-----------------|--------------|
-| READY / READY WITH NOTE | `node .harness/scripts/dev-context.js update-state --topic=<topic> --phase=plan --status=confirmed` | `set-field --field=planReview --value=<path>` |
-| NOT READY | `node .harness/scripts/dev-context.js update-state --topic=<topic> --phase=plan --status=ready` | `set-field --field=planReview --value=<path>` |
+| READY / READY WITH NOTE | `node .harness/scripts/dev-context.js update-state --topic=<topic> --phase=plan --status=confirmed` | `set-field --topic=<topic> --field=planReview --value=<path>` |
+| NOT READY | `node .harness/scripts/dev-context.js update-state --topic=<topic> --phase=plan --status=ready` | `set-field --topic=<topic> --field=planReview --value=<path>` |
 
 In manual mode, always write `planReview` regardless of decision. Run the field update first and the state transition second: `node .harness/scripts/dev-context.js set-field --topic=<topic> --field=planReview --value=<path>`, then the row's `update-state`. When the `set-field` exits non-zero, do not run `update-state`; the state stays `plan:reviewing`.
 
