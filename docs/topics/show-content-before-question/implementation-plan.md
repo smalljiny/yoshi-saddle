@@ -104,7 +104,7 @@
 - **Completion Criteria**:
   - [ ] `grep -c 'run_in_background' src/.claude/skills/wf-show-then-ask/SKILL.md`가 1 이상을 출력한다
   - [ ] 새 스킬을 읽으면 적용 기준, 준비, 1~4단계, 답을 받은 뒤의 처리, 두 예외, "완료 알림은 답이 아니다", 메인 세션 한정이 모두 있다
-  - [ ] `grep -rl --include='*.md' 'sleep 0.5' src`가 `src/.claude/skills/wf-show-then-ask/SKILL.md` 한 줄만 출력한다
+  - [ ] `grep -rl --include='*.md' 'sleep 0.5' src`가 `src/.claude/skills/wf-show-then-ask/SKILL.md`와 기존 셸 대기 루프가 있는 `src/.claude/skills/flow-worktree/SKILL.md` 두 줄만 출력한다
   - [ ] `grep -c '"Bash(sleep 0.5)"' src/.claude/settings.json`이 `1`을 출력한다
   - [ ] `grep -c 'wf-show-then-ask' src/.harness/harness-guide.md`가 2 이상을 출력하고, "질문 처리 규칙"에 기준, 스킬 경로, 글로 묻는 예외가 있다
   - [ ] `grep -c 'wf-show-then-ask' src/.claude/rules/common/component-boundaries.md`가 `1`을 출력한다
@@ -150,7 +150,7 @@
   - [ ] `flow-impl` Step 3에서 `auto_start`를 읽는 명령이 브리핑 출력 지시보다 앞에 있고, `"true"`일 때는 승인을 기다리지 않는다
   - [ ] 바꾼 단계의 답 필수 확인이 본문 출력보다 앞에 있고, 답에 따른 분기와 멈춤 문장이 그대로다 (`git diff`로 확인)
   - [ ] `git diff --name-only -- '*messages.*.md' src/.harness/i18n`이 아무것도 출력하지 않는다
-  - [ ] `grep -rl --include='*.md' 'sleep 0.5' src`가 `src/.claude/skills/wf-show-then-ask/SKILL.md` 한 줄만 출력한다
+  - [ ] `grep -rl --include='*.md' 'sleep 0.5' src`가 `src/.claude/skills/wf-show-then-ask/SKILL.md`와 기존 셸 대기 루프가 있는 `src/.claude/skills/flow-worktree/SKILL.md` 두 줄만 출력한다
   - [ ] `grep -m1 '^version:' src/.claude/skills/wf-brainstorming/SKILL.md src/.claude/skills/flow-spec/SKILL.md src/.claude/skills/flow-plan/SKILL.md src/.claude/skills/flow-impl/SKILL.md`가 차례로 10, 29, 12, 11을 출력한다
   - [ ] `bash scripts/run-tests.sh hooks`가 exit 0으로 끝난다
 - **Commit**: `fix(skill): 스펙·계획·구현 단계에서 본문을 모두 보여 준 뒤 질문한다`
@@ -203,7 +203,7 @@
   - [ ] `adapter-review-cli` R10에서 질문하지 않는 경로와 문구 확인 실패 경로도 실패 보고를 출력한다
   - [ ] 바꾼 단계의 답에 따른 분기와 멈춤 문장이 그대로다 (`git diff`로 확인)
   - [ ] `git diff --name-only -- '*messages.*.md' src/.harness/i18n`이 아무것도 출력하지 않는다
-  - [ ] `grep -rl --include='*.md' 'sleep 0.5' src`가 `src/.claude/skills/wf-show-then-ask/SKILL.md` 한 줄만 출력한다
+  - [ ] `grep -rl --include='*.md' 'sleep 0.5' src`가 `src/.claude/skills/wf-show-then-ask/SKILL.md`와 기존 셸 대기 루프가 있는 `src/.claude/skills/flow-worktree/SKILL.md` 두 줄만 출력한다
   - [ ] `grep -m1 '^version:' src/.claude/skills/flow-review/SKILL.md src/.claude/skills/flow-docs/SKILL.md src/.claude/skills/flow-pr/SKILL.md src/.claude/skills/flow-setup/SKILL.md src/.claude/skills/flow-checkpoint/SKILL.md src/.claude/skills/adapter-review-cli/SKILL.md src/.claude/commands/harness/audit.md`가 차례로 13, 14, 10, 7, 4, 30, 7을 출력한다
   - [ ] `bash scripts/run-tests.sh hooks`가 exit 0으로 끝난다
   - [ ] `node scripts/check-root-drift.mjs`가 exit 0으로 끝나고 `Root copies match src/.`를 출력한다

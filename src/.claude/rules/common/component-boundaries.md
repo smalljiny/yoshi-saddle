@@ -1,5 +1,5 @@
 ---
-version: 10
+version: 11
 ---
 # Component Boundaries: 5-tier Skill System
 
@@ -170,7 +170,7 @@ Invalid topic name. Only letters, digits, hyphens, and underscores are allowed.
 - **옵션 순서**: 권장 옵션이 실행 중 결정되는 질문은 본문이 토큰 밖 문장으로 "어느 조건에서 어느 옵션이 권장인지"를 적는다. 이 결정이 기본 순서보다 우선한다 — 권장 옵션을 첫 위치로 옮기고 나머지는 기본 순서의 상대 순서를 유지하며, 첫 label에만 ` (Recommended)`를 붙인다. 예: `{{ask:LANG_DOCS|KO|EN}}`에서 권장이 `en`이면 최종 순서는 `EN (Recommended)`, `KO`.
 - **플레이스홀더 값**: 플레이스홀더가 있는 메시지를 쓰는 단계는 같은 단계 안에서 각 `{name}`의 값을 문장으로 적는다(예: "`{dirname}` is the current directory name."). 값이 고정 문구이면 그 값도 메시지로 두고 값을 정하는 문장이 토큰으로 가리킨다(예: "set `{reason}` to {{msg:BATCH_REASON_TEST_FAILURE}}").
 - **반복·조건부 보고 틀**: 고정 부분마다 메시지를 두고 본문이 반복·조건·연결 방식(구분자 포함)을 서술한다. 한 메시지 안에 반복 구문이나 조건 문법을 넣지 않는다.
-- **보고 + 질문 혼합 블록**: 세 부분을 서로 다른 메시지로 나눈다 — 질문 부분(질문 문장과 응답 형식 안내), 응답 대상 부분(응답이 가리키거나 승인하는 값 줄), 장식 부분(블록 제목 등). 질문 부분과 응답 대상 부분의 ID가 답 필수 ID다.
+- **보고 + 질문 혼합 블록**: 세 부분을 서로 다른 메시지로 나눈다 — 질문 부분(질문 문장과 응답 형식 안내), 응답 대상 부분(응답이 가리키거나 승인하는 값 줄), 장식 부분(블록 제목 등). 질문 부분과 응답 대상 부분의 ID가 답 필수 ID다. `AskUserQuestion`으로 묻는 블록은 질문 부분을 뺀 나머지를 `.claude/skills/wf-show-then-ask/SKILL.md`의 본문으로 출력하고, 질문은 그 스킬에 따라 묻는다(`.agents/skills/` 제외).
 
 ### 로드
 
