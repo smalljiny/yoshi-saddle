@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 7
 name: flow-setup
 description: Configure project-level settings in dev-context.json. Subcommand `git` auto-detects git remotes and saves config.git.* fields used by /flow-pr, /flow-docs, and /flow-review.
 origin: harness
@@ -119,7 +119,7 @@ node .harness/scripts/dev-context.js read --field=config.git.branchPattern
 
 When reading each field, an empty line from `dev-context.js read` (trimmed to `""`) means the field is unset — render it as {{msg:UNSET_VALUE}}. "All four are empty" means all four reads returned empty strings.
 
-If any of the four values is non-empty, show the current block: {{msg:CURRENT_TITLE}} (decoration part), then {{msg:CURRENT_VALUES}} (target part; `{push_remote}`, `{pull_remote}`, `{base_branch}`, `{branch_pattern}` are the saved values, each unset one shown as the `UNSET_VALUE` message), and call `AskUserQuestion` with {{ask:OVERWRITE|CONTINUE|STOP}} (question part). Answer-required IDs: `CURRENT_VALUES`, `OVERWRITE_Q`, `OVERWRITE_HEADER`, `OVERWRITE_CONTINUE_LABEL`, `OVERWRITE_CONTINUE_DESC`, `OVERWRITE_STOP_LABEL`, `OVERWRITE_STOP_DESC`, and `UNSET_VALUE` when at least one field is unset. Apply the answer-required check before printing the block: if any is absent from both catalog files, print only the diagnostics — none of the block, not even the title or a question of your own — and do not change `config.git` or continue to Step 8. `CURRENT_TITLE` is decoration: if it alone is absent, print `[missing message: CURRENT_TITLE]` as the first line and print the rest normally.
+If any of the four values is non-empty, the current block is {{msg:CURRENT_TITLE}} (decoration part), then {{msg:CURRENT_VALUES}} (target part; `{push_remote}`, `{pull_remote}`, `{base_branch}`, `{branch_pattern}` are the saved values, each unset one shown as the `UNSET_VALUE` message). This block is the content, and the question is `AskUserQuestion` with {{ask:OVERWRITE|CONTINUE|STOP}} (question part). Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process. Answer-required IDs: `CURRENT_VALUES`, `OVERWRITE_Q`, `OVERWRITE_HEADER`, `OVERWRITE_CONTINUE_LABEL`, `OVERWRITE_CONTINUE_DESC`, `OVERWRITE_STOP_LABEL`, `OVERWRITE_STOP_DESC`, and `UNSET_VALUE` when at least one field is unset. Apply the answer-required check before printing the block: if any is absent from both catalog files, print only the diagnostics — none of the block, not even the title or a question of your own — and do not change `config.git` or continue to Step 8. `CURRENT_TITLE` is decoration: if it alone is absent, print `[missing message: CURRENT_TITLE]` as the first line and print the rest normally.
 - `STOP`: stop without changes
 - `CONTINUE`: continue to Step 8
 
@@ -127,19 +127,21 @@ If all four are empty, skip this step and go directly to Step 8.
 
 ### 8. Present and confirm
 
-Show the proposed values with {{msg:DETECTED_VALUES}} (target part), then call `AskUserQuestion` with {{ask:DETECTED|SAVE|STOP}} (question part) (`{push_remote}`, `{pull_remote}`, `{base_branch}`, `{branch_pattern}`: the proposed values; when the proposed `baseBranch` is unset, `{base_branch}` is the `UNSET_VALUE` message and `STOP` is the recommended option). Answer-required IDs: `DETECTED_VALUES`, `DETECTED_Q`, `DETECTED_HEADER`, `DETECTED_SAVE_LABEL`, `DETECTED_SAVE_DESC`, `DETECTED_STOP_LABEL`, `DETECTED_STOP_DESC`, and `UNSET_VALUE` when the proposed `baseBranch` is unset. Apply the answer-required check; if it stops, do not save any `config.git` value.
+The first time, the content is every detection notice and warning message that Steps 2–6 output in this run, repeated in the same order, then the proposed values, {{msg:DETECTED_VALUES}} (target part), and the question is `AskUserQuestion` with {{ask:DETECTED|SAVE|STOP}} (question part). Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process. `{push_remote}`, `{pull_remote}`, `{base_branch}`, `{branch_pattern}` are the proposed values. When the proposed `baseBranch` is unset, `{base_branch}` is the `UNSET_VALUE` message and `STOP` is the recommended option. Answer-required IDs: `DETECTED_VALUES`, `DETECTED_Q`, `DETECTED_HEADER`, `DETECTED_SAVE_LABEL`, `DETECTED_SAVE_DESC`, `DETECTED_STOP_LABEL`, `DETECTED_STOP_DESC`, and `UNSET_VALUE` when the proposed `baseBranch` is unset. Apply the answer-required check before printing the values; if it stops, print none of them and do not save any `config.git` value.
 
-- `SAVE` while the proposed `baseBranch` is unset: do not save. Output {{msg:BASE_REQUIRED}}, then ask the same question again.
+Every time this question is asked again, the content is the reason, when there is one ({{msg:BASE_REQUIRED}}, {{msg:UNKNOWN_FIELD}}, or why the entered value failed validation), then {{msg:DETECTED_VALUES}} with the current proposed values.
+
+- `SAVE` while the proposed `baseBranch` is unset: do not save. Ask the same question again with the reason {{msg:BASE_REQUIRED}}.
 - `SAVE` while the proposed `baseBranch` is set: save all four values (proceed to Step 9)
 - `STOP`: stop without changes
-- `<field>=<value>` as other input: update that field in the proposed set, re-validate, re-display. Repeat until `SAVE` or `STOP`.
+- `<field>=<value>` as other input: update that field in the proposed set, re-validate, and ask the same question again with the updated values. Repeat until `SAVE` or `STOP`.
 
 **Field edit parsing rules**:
 - Allowed field names (whitelist): `pushRemote`, `pullRemote`, `baseBranch`, `branchPattern`
 - Parse on the **first `=`** only — everything after the first `=` is the value. This handles `branchPattern=^(feature|fix)/` correctly (value contains `=` and `(`)
 - Example: `branchPattern=^(feature|fix|chore)/` → field=`branchPattern`, value=`^(feature|fix|chore)/`
-- Unknown field name (not in whitelist): output {{msg:UNKNOWN_FIELD}} and re-prompt with the same question
-- Re-validate the updated value using the same rules from Step 6 before accepting. If validation fails, keep the previous proposed value unchanged and re-prompt
+- Unknown field name (not in whitelist): ask the same question again with the reason {{msg:UNKNOWN_FIELD}}
+- Re-validate the updated value using the same rules from Step 6 before accepting. If validation fails, keep the previous proposed value unchanged and ask the same question again with the validation failure as the reason
 
 ### 9. Save to dev-context.json
 

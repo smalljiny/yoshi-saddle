@@ -111,7 +111,9 @@ Path Check는 필드마다(spec은 `spec`, plan은 `plan` 다음 `spec`) 다음 
 | `switchable` | R3 게이트 실패, verify `class:"switchable"` | 예 (이번 회차 엔진이 codex·antigravity일 때) |
 | `other` | verify `class:"other"`, verify·R5 명령 오류, publish 0–3단계 `class:"other"`, `doc-reviewer` 무응답 | 아니오 |
 
-실패 보고(R10)는 분류 머리말, 사유, 이름이 바뀐 파일, 복구·미복구 필드, 대상 토픽 밖 변경 경로, 복구 안내(`recover` 명령)나 "상태 유지" 안내, 수동 명령 순서로 출력한다. 전환 질문은 분류가 `switchable`이고 이번 회차 엔진이 codex·antigravity이며 복구 안내가 없을 때만 한다. 선택지는 STOP(권장)과 CLAUDE이며, STOP이면 토픽은 `*:reviewing`으로 남아 수동 명령으로 이어간다. CLAUDE면 새 snapshot 후 C1–C4와 publish를 이번 회차에 한해 실행하고 `config.review.engine`은 바꾸지 않는다. 답 필수 메시지 ID를 얻지 못하면 질문하지 않고 정지한다.
+전환 질문을 할지는 실패 보고를 출력하기 전에 정한다. 질문할 때는 보고 전체를 보여 준 뒤 다음 턴에서 묻고([show-then-ask.md](show-then-ask.md)), 그동안 어댑터는 `stopped`를 돌려주지 않는다.
+
+실패 보고(R10)는 분류 머리말, 사유, 이름이 바뀐 파일, 복구·미복구 필드, 대상 토픽 밖 변경 경로, 복구 안내(`recover` 명령)나 "상태 유지" 안내, 수동 명령 순서로 출력한다. 전환 질문은 분류가 `switchable`이고 이번 회차 엔진이 codex·antigravity이며 복구 안내가 없을 때만 한다. 선택지는 STOP(권장)과 CLAUDE이며, STOP이면 토픽은 `*:reviewing`으로 남아 수동 명령으로 이어간다. CLAUDE면 새 snapshot 후 C1–C4와 publish를 이번 회차에 한해 실행하고 `config.review.engine`은 바꾸지 않는다. 답 필수 메시지 ID를 얻지 못하면 실패 보고와 진단을 출력하고 질문하지 않고 정지한다.
 
 ### claude 엔진 (C1–C4)
 

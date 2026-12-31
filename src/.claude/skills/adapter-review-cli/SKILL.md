@@ -1,5 +1,5 @@
 ---
-version: 29
+version: 30
 name: adapter-review-cli
 description: Run one spec-review or plan-review round with the engine selected by `config.review.engine` (codex, antigravity, or claude), verify the result with `review-guard.js`, and publish only a verified report ("Run Review"); or build the engine's manual review command ("Manual Command"). Callers name one of these two sections with a topic and a kind. Loop control is owned by the calling command, not this skill.
 origin: harness
@@ -312,7 +312,17 @@ C4. When the Agent call returns an empty response or a tool error, run the rejec
 
 ### R10 Failure report and switch question
 
-Output the failure report lines in this order, each on its own line; skip a line whose list is empty:
+Before printing anything, decide whether to ask the switch question. Ask it only when all of these hold: the class is `switchable`, the engine of this round is `codex` or `antigravity`, and item 9 below has no recovery line to print (the result JSON shows this before the report is printed; an R3 gate failure has no result JSON and no recovery line).
+
+When all hold, confirm that the IDs `ENGINE_SWITCH_Q`, `ENGINE_SWITCH_HEADER`, `ENGINE_SWITCH_STOP_LABEL`, `ENGINE_SWITCH_STOP_DESC`, `ENGINE_SWITCH_CLAUDE_LABEL`, and `ENGINE_SWITCH_CLAUDE_DESC` resolve in the chosen language or `en`. Then apply the matching row:
+
+| Case | Action |
+|---|---|
+| A condition does not hold | Output the failure report and stop |
+| All conditions hold, an ID does not resolve | Output the failure report, then the diagnostics of the Failure Policy (answer-required), and stop without asking |
+| All conditions hold, every ID resolves | The whole failure report is the content and the switch question below is the question. Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process. |
+
+The failure report is these lines in this order, each on its own line; skip a line whose list is empty:
 
 1. Header by class (Failure classes table). `{engine}` is the engine of this round. For a publish failure use {{msg:PUBLISH_FAILED}} (`{stage}`: the JSON `stage`); for a publish collision use {{msg:PUBLISH_COLLISION}} (`{collision}`: the JSON `collision`).
 2. {{msg:REVIEW_FAILED_REASON}} once per reason (`{reason}`: one reason string).
@@ -328,9 +338,7 @@ Output the failure report lines in this order, each on its own line; skip a line
 10. When item 9 printed no line: {{msg:REVIEW_FAILED_STATE_KEPT}}.
 11. When the configured engine (Engine Selection) is `codex` or `antigravity`: {{msg:REVIEW_MANUAL_COMMAND}} (`{manual_command}`: the Manual Command step 3 string for that engine).
 
-Then ask the switch question only when all of these hold: the class is `switchable`, the engine of this round is `codex` or `antigravity`, and no recovery line was printed. In every other case stop after the report.
-
-Switch question: {{ask:ENGINE_SWITCH|STOP|CLAUDE}} (`{engine}`: the engine of this round). STOP is the recommended option; put it first and append ` (Recommended)` to its label. Before calling AskUserQuestion, confirm that the IDs `ENGINE_SWITCH_Q`, `ENGINE_SWITCH_HEADER`, `ENGINE_SWITCH_STOP_LABEL`, `ENGINE_SWITCH_STOP_DESC`, `ENGINE_SWITCH_CLAUDE_LABEL`, and `ENGINE_SWITCH_CLAUDE_DESC` resolve in the chosen language or `en`. When one does not, output the diagnostics of the Failure Policy (answer-required) and stop without asking.
+Switch question: {{ask:ENGINE_SWITCH|STOP|CLAUDE}} (`{engine}`: the engine of this round). STOP is the recommended option; put it first and append ` (Recommended)` to its label. Ending the turn to show the report is not a "stop" of this skill: do not return `stopped` while the question is open. Keep this round's values (topic, kind, registered strings), and use them in the CLAUDE row.
 
 | Answer | Next |
 |---|---|

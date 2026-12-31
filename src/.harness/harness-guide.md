@@ -1,5 +1,5 @@
 ---
-version: 41
+version: 42
 ---
 
 # 하네스 가이드
@@ -33,6 +33,7 @@ Claude Code 기반 개발 하네스의 구조·워크플로우·에이전트·�
 │   ├── flow-init/          /flow-init 진입점
 │   ├── flow-worktree/      /flow-worktree 진입점 (토픽 격리 worktree 생애주기)
 │   ├── wf-brainstorming/   flow-spec이 스펙 초안 작성 시 로드
+│   ├── wf-show-then-ask/   본문을 모두 보여 준 뒤 다음 턴에서 질문하는 절차
 │   ├── wf-worktree-context/  worktree 프로비저닝·teardown (flow-worktree가 위임)
 │   ├── wf-tdd/             TDD 사이클 단위 로직
 │   ├── wf-verification/    검증 게이트 체크리스트
@@ -162,7 +163,8 @@ version: 1          # 정수, 1에서 시작, 각 편집마다 1씩 증가
 사용자에게 질문할 때 — 명확화, 승인, 탐색 목적에 관계없이 — 항상 `AskUserQuestion` 도구를 사용한다. 첫 번째 옵션에 반드시 권장 항목을 `(Recommended)` 레이블로 포함한다.
 
 - 확인, 접근 방식 선택, 명확화 등 모든 질문 유형에 적용
-- 선택이 포함된 경우 일반 텍스트로 질문하지 않음
+- 질문 창 밖의 내용을 읽어야 답할 수 있으면 길이와 관계없이 `.claude/skills/wf-show-then-ask/SKILL.md`를 로드해 그 절차를 따르고, 질문과 선택지만으로 답할 수 있으면 바로 묻는다
+- 선택이 포함된 경우 일반 텍스트로 질문하지 않음. 예외: 백그라운드 명령을 실행하지 못할 때만 `wf-show-then-ask`에 따라 글로 묻는다
 - 자연스러운 답변이 하나뿐인 경우에도 권장 옵션으로 제시하고 간략한 대안을 함께 제공
 
 ## 리뷰 엔진 스킬

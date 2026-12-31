@@ -1,5 +1,5 @@
 ---
-version: 11
+version: 13
 name: flow-plan
 description: Create an implementation plan from a confirmed spec. Writes implementation-plan.md to the tracked topic folder docs/topics/<topic>/, runs the plan review, and commits the confirmed plan to the base branch.
 origin: harness
@@ -61,7 +61,12 @@ If no argument:
 - List the candidate topics: list the folder names directly under `docs/topics/` with the file-listing tool, and keep each name `<t>` whose `docs/topics/<t>/spec.md` exists and whose `phase` and `status` (read as in the re-entry check; both commands exit 0) are `spec` and `confirmed`
 - If none, output {{msg:NO_BACKLOG_TOPIC}} and stop.
 - If one topic found: use it automatically
-- If multiple topics found: show list and ask user to select, as one block: {{msg:BACKLOG_LIST_TITLE}} (decoration part), then {{msg:BACKLOG_LIST_ITEM}} once per candidate topic (target part; `{number}` from 1, `{topic}` the topic name), then call `AskUserQuestion` with {{ask:TOPIC_SELECT|*}} (question part), one option per candidate topic in list order, at most 4. Each option's label is the topic name and its description is its spec path `docs/topics/<topic>/spec.md`; the first option carries ` (Recommended)`. Answer-required IDs: `BACKLOG_LIST_ITEM`, `TOPIC_SELECT_Q`, `TOPIC_SELECT_HEADER`. Apply the answer-required check before printing the block: if any is absent from both catalog files, print only the diagnostics — none of the block, not even the title or a question of your own — and do not create folders, update `dev-context.json`, or delegate to the planner. `BACKLOG_LIST_TITLE` is decoration: if it alone is absent, print `[missing message: BACKLOG_LIST_TITLE]` as the first line and print the rest normally. Plan the chosen topic. Other input is the number or name of a listed topic; when it matches none, ask the same question again.
+- If multiple topics found, ask the user to select one:
+  - **Content**: {{msg:BACKLOG_LIST_TITLE}} (decoration part), then {{msg:BACKLOG_LIST_ITEM}} once per candidate topic (target part; `{number}` from 1, `{topic}` the topic name).
+  - **Question**: `AskUserQuestion` with {{ask:TOPIC_SELECT|*}} (question part), one option per candidate topic in list order, at most 4. Each option's label is the topic name and its description is its spec path `docs/topics/<topic>/spec.md`; the first option carries ` (Recommended)`.
+  - Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process.
+  - Answer-required IDs: `BACKLOG_LIST_ITEM`, `TOPIC_SELECT_Q`, `TOPIC_SELECT_HEADER`. Apply the answer-required check before printing the list: if any is absent from both catalog files, print only the diagnostics — none of the list, not even the title or a question of your own — and do not create folders, update `dev-context.json`, or delegate to the planner. `BACKLOG_LIST_TITLE` is decoration: if it alone is absent, print `[missing message: BACKLOG_LIST_TITLE]` as the first line and print the rest normally.
+  - Plan the chosen topic. Other input is the number or name of a listed topic; when it matches none, show the list and ask the same question again the same way.
 
 ### 2. Gate: verify spec is confirmed
 
@@ -153,8 +158,14 @@ The spec document is already confirmed and must not be modified.
 
 ### 5. Review and approve plan
 
-Present the planner results to the user and request approval.
-If revisions are requested, re-invoke the planner agent.
+Present the planner results to the user and request approval:
+
+- **Content**: the planner results (the Story list, assumptions, and remaining issues) and the plan file path.
+- **Question**: call `AskUserQuestion` to ask whether to approve the plan. Name the plan file in the question, and offer approving it (first, with ` (Recommended)`) and requesting revisions as the options.
+
+Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process.
+
+If revisions are requested, re-invoke the planner agent, then present the new results and request approval again the same way.
 
 ### 6. Update dev-context.json
 

@@ -198,8 +198,9 @@ Story가 완료되면 같은 Edit에서 헤더를 `### [x] Story N`으로 바꾸
 **Step 3 — 작업 전 브리핑과 승인**
 
 - 배치 모드에서 두 번째 Story부터는 한 줄 시작 안내만 출력하고 바로 진행한다.
-- 그 밖에는 전체 브리핑(개요·작업 계획·변경 파일·주의 사항)을 출력하고 시작·중단을 질문 도구로 묻는다. 기타 답변은 계획 수정 요청으로 받아 브리핑을 다시 보여 주고 묻는다.
-  - `config.dev_impl.auto_start == "true"`이면 승인 없이 진행한다.
+- 그 밖에는 `config.dev_impl.auto_start`를 먼저 읽고 전체 브리핑(개요·작업 계획·변경 파일·주의 사항)을 출력한다.
+  - `"true"`이면 자동 시작 안내를 덧붙이고 승인 없이 진행한다.
+  - 그 밖의 값이면 브리핑을 모두 보여 준 뒤 다음 턴에서 시작·중단을 질문 도구로 묻는다([show-then-ask.md](../show-then-ask.md)). Step 1에서 `currentStory` 불일치 안내(`CURRENT_STORY_DRIFT`)를 냈으면 브리핑 앞에 반복한다. 기타 답변은 계획 수정 요청으로 받아 같은 방식으로 다시 보여 주고 묻는다.
 
 **Step 4 — Task 진행 표시와 기준선 기록**
 
@@ -268,13 +269,13 @@ Step 7은 계획 문서를 고치지 않는다.
 `config.dev_impl.auto_commit`에 따라 커밋을 진행한다.
 
 - `auto_commit`이 `true`면 묻지 않고 커밋한다.
-- 그 밖(기본)이면 커밋 메시지와 `finalFiles`를 보여 주고 커밋·건너뛰기·중단을 질문 도구로 묻는다.
+- 그 밖(기본)이면 커밋 메시지, `finalFiles`, 추적 폴더 경로를 모두 보여 주고 다음 턴에서 커밋·건너뛰기·중단을 질문 도구로 묻는다([show-then-ask.md](../show-then-ask.md)).
   - 건너뛰면 커밋하지 않고 Step 9에서 `- **Done**: skipped`를 기록한다.
   - `**Commit**` 필드가 없는 Story는 생략 여부를 묻는다.
 
 커밋은 한 번의 Bash 호출 안에서 `precommit` → `git --literal-pathspecs commit -F - -- <finalFiles>` → `postcommit` 순서로 실행한다. 각 단계는 `STORY_COMMIT_STEP=` 마커로 결과를 알린다. `postcommit`이 실패해도 이미 만든 커밋은 되돌리지 않고 정지한다.
 
-`precommit`이 `finalFiles`를 스테이징한 뒤 `git status`로 추적 폴더 `<tracked_dir>`의 변경 경로를 조사해 있으면 함께 스테이징한다. 이전 Story의 진행 표시(Step 9의 계획 수정)가 이 경로로 이번 Story 커밋에 실린다. 스테이징이 실패하면(`tracked-add-failed`) 커밋하지 않고 정지한다. 커밋 확인 질문에는 `finalFiles`와 함께 추적 폴더 경로가 표시된다.
+`precommit`이 `finalFiles`를 스테이징한 뒤 `git status`로 추적 폴더 `<tracked_dir>`의 변경 경로를 조사해 있으면 함께 스테이징한다. 이전 Story의 진행 표시(Step 9의 계획 수정)가 이 경로로 이번 Story 커밋에 실린다. 스테이징이 실패하면(`tracked-add-failed`) 커밋하지 않고 정지한다. 커밋 확인 질문 전에 `finalFiles`와 함께 추적 폴더 경로가 표시된다.
 
 **Step 9 — 계획 문서에 완료 기록 (한 번의 Edit)**
 

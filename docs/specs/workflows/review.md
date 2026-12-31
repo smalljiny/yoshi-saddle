@@ -102,18 +102,18 @@ Step 1은 `phase:status`가 `impl:in-progress`나 `review:in-progress`가 아니
 
 ### 완료된 회차
 
-보고서 경로를 알리고, 그 보고서 뒤에 만든 커밋이 있는지 확인해 권장 옵션을 정한다. 보고서 시각은 파일 이름의 12자리다. HEAD의 committer date를 같은 형식·로컬 시간으로 읽는다.
+아무것도 출력하기 전에 보고서 뒤에 만든 커밋이 있는지 확인해 권장 옵션을 정한다. 보고서 시각은 파일 이름의 12자리다. HEAD의 committer date를 같은 형식·로컬 시간으로 읽는다.
 
 ```bash
 git log -1 --format=%cd --date=format-local:%y%m%d%H%M%S HEAD
 ```
 
-두 값을 12자 문자열로 비교한다.
+명령이 실패하면 보고서 경로와 오류를 출력하고 멈춘다. 성공하면 두 값을 12자 문자열로 비교하고, 아래 본문을 모두 보여 준 뒤 다음 턴에서 재리뷰 여부를 묻는다([show-then-ask.md](../show-then-ask.md)).
 
-| 비교 | 출력 | 선택지 순서 |
+| 비교 | 본문 | 선택지 순서 |
 |---|---|---|
-| HEAD가 더 큼 (보고서 뒤 커밋 있음) | `REPORT_STALE` 안내 | RUN (Recommended), KEEP |
-| 그 밖 | — | KEEP (Recommended), RUN |
+| HEAD가 더 큼 (보고서 뒤 커밋 있음) | 보고서 경로(`REPORT_RECORDED`), `REPORT_STALE` 안내 | RUN (Recommended), KEEP |
+| 그 밖 | 보고서 경로(`REPORT_RECORDED`) | KEEP (Recommended), RUN |
 
 - KEEP: 기존 보고서를 유지하고 `/flow-verify`를 안내한 뒤 멈춘다.
 - RUN: Step 3 동작 1~3을 실행(상태 전환 없음, Step 2와 동작 0·4는 건너뜀)하고 Step 4로 간다.
@@ -172,7 +172,7 @@ git log -1 --format=%cd --date=format-local:%y%m%d%H%M%S HEAD
    ```bash
    git status --short -- . ':(exclude)docs/topics/<topic>'
    ```
-   추적 폴더 `docs/topics/<topic>/`를 뺀 이유는 계획의 마지막 진행 표시가 리뷰 동안 의도적으로 미커밋으로 남기 때문이다(`/flow-docs`가 폴더와 함께 지운다). 출력이 있으면 변경 목록을 보이고 `UNCOMMITTED_FIX` 질문을 한다.
+   추적 폴더 `docs/topics/<topic>/`를 뺀 이유는 계획의 마지막 진행 표시가 리뷰 동안 의도적으로 미커밋으로 남기 때문이다(`/flow-docs`가 폴더와 함께 지운다). 출력이 있으면 변경 목록을 모두 보여 주고 다음 턴에서 `UNCOMMITTED_FIX` 질문을 한다.
    - FIX(Recommended): 남은 이슈의 수정 작업이므로 마무리해 review-fix 커밋에 넣는다.
    - UNRELATED: 그 경로를 스테이징하지 않아 모든 review-fix 커밋에서 뺀다.
 2. 대상 출력의 이슈를 키와 함께 나열하고, `git log <reviewStartSha>..HEAD --format='%h%n%B'`의 커밋 본문에 `- <key>`로 시작하는 줄이 있는 이슈와 `decisions.md`에 `- <key> wontfix:` 줄이 있는 이슈를 뺀다.

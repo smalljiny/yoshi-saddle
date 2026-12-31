@@ -1,5 +1,5 @@
 ---
-version: 9
+version: 10
 name: wf-brainstorming
 description: Format-agnostic conversational skill for refining ideas through collaborative dialogue. Use when writing a spec draft or exploring problems in depth. Loaded by /flow-spec during spec draft writing.
 origin: sample-claude-env
@@ -26,17 +26,21 @@ Start by understanding the current project context, then ask questions one at a 
 - If the user has already indicated a direction, validate it rather than forcing alternatives
 - Present options conversationally with your recommendation and reasoning
 - Lead with your recommended option and explain why
+- The full comparison is the content, and which approach to take is the question. Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process.
 
 **Presenting the spec:**
 - Once you understand what you're building, write the spec
 - Break it into sections of 200-300 words
 - Ask after each section whether it looks right so far — use `AskUserQuestion` for section approval too
+- For every section, the full text of that one section is the content, and its approval is the question, which names the section title. Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process.
 - If a caller has injected a format (e.g., via `.harness/contracts/spec.md`), follow that format; otherwise use whatever structure fits the output
 - Be ready to go back and clarify if something doesn't make sense
 
 ## Asking Questions
 
-Always use the `AskUserQuestion` tool when asking the user anything — whether for clarification, confirmation, approach selection, or section approval.
+Always use the `AskUserQuestion` tool when asking the user anything — whether for clarification, confirmation, approach selection, or section approval. The only exception is the plain-text question that `wf-show-then-ask` defines for when the background command cannot run.
+
+Put the background the user needs into the question and its options, and ask right away. When the user must read anything outside the question window to answer, that text is the content: load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process.
 
 Every question must include a recommended option:
 - Mark the recommended choice as the **first option** in the list
