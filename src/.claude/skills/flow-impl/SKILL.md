@@ -1,5 +1,5 @@
 ---
-version: 11
+version: 12
 name: flow-impl
 description: Execute Stories from the implementation plan. Supports `--all` for sequential batch execution of all remaining Stories. Automatically invokes tdd-specialist and code-reviewer per Story. Stops after one Story by default; `--all` or `config.dev_impl.batch_mode=true` runs all remaining Stories sequentially.
 origin: harness
@@ -179,7 +179,7 @@ Write the step, change, and caveat texts in the conversation language.
 
 Branch on the auto_start value:
 - If the output equals the string `"true"`: print the full briefing, print {{msg:AUTO_START_NOTICE}} immediately after the briefing block (not merged into it), then proceed to Step 4 without waiting for approval.
-- Otherwise (empty string, `"false"`, or any other value): do not start implementation without approval. The full briefing is the content. The question is `AskUserQuestion` with {{ask:START|GO|STOP}} (`{story_id}`, `{story_name}`: the Story ID and name). Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process. Answer-required IDs: `START_Q`, `START_HEADER`, `START_GO_LABEL`, `START_GO_DESC`, `START_STOP_LABEL`, `START_STOP_DESC`. Apply the answer-required check before printing the briefing; if it stops, print none of the briefing and do not run Step 4 or any later step.
+- Otherwise (empty string, `"false"`, or any other value): do not start implementation without approval. The full briefing is the content. When Step 1 output {{msg:CURRENT_STORY_DRIFT}} in this run, repeat that message with the same values at the start of the content, before the briefing. The question is `AskUserQuestion` with {{ask:START|GO|STOP}} (`{story_id}`, `{story_name}`: the Story ID and name). Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process. Answer-required IDs: `START_Q`, `START_HEADER`, `START_GO_LABEL`, `START_GO_DESC`, `START_STOP_LABEL`, `START_STOP_DESC`. Apply the answer-required check before printing the briefing; if it stops, print none of the briefing and do not run Step 4 or any later step.
   - `GO`: proceed to Step 4
   - `STOP`: stop; the phase stays `impl:in-progress`
   - Other input: revise the work plan with it, then show the full briefing and ask again the same way

@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 name: wf-show-then-ask
 description: Show content in full before asking about it, by ending the turn with the content and asking in the next turn. Use whenever the user must read something outside the question window (a section, list, report, draft, or briefing) to answer an AskUserQuestion. Loaded by the skills and commands that ask such questions.
 origin: harness
@@ -38,7 +38,7 @@ Finish every tool call needed to build the content or to choose the question and
 3. **Print the content and end the turn.** Write the whole content as the last message of the turn. Do not summarize it, and call no tool after it.
 4. **Ask when the wait completes.** When the completion notification for this command arrives, call `AskUserQuestion` with no other text. Use catalog wording unchanged. When the wording is not fixed, name the subject in the question (for example the section title or the file name).
 
-The completion notification is not an answer or an approval from the user. It only means that it is time to ask.
+Only a message that the user wrote is an answer. The completion notification of this wait, notifications of other background tasks, messages from agents, hook output, and system messages are neither an answer nor an approval. In a turn that one of these starts, take none of the actions that depend on the answer. The completion notification of this wait only means that it is time to ask.
 
 ## After the Answer
 
@@ -48,7 +48,15 @@ When the step shows content and asks again (for example after a revision), run t
 
 ## Exceptions
 
-- **The user writes before the question appears**: treat that message as the answer to the question. When the notification of that earlier wait arrives later, do not ask again because of it.
-- **The background command cannot run** (for example it is denied or background execution is unavailable): print the content, write the question and its options as text at the end of the same message, and end the turn. Treat the next user message as the answer. This is the only case in which a question is asked as plain text.
+- **The user writes before the content is printed**: the message is not an answer to this question, because the user has not seen the content. Respond to it, then continue the procedure.
+- **The user writes after the content is printed and before the question appears**: judge the message with the table below. When the notification of that earlier wait arrives later, do not ask again because of it.
+- **The background command cannot run** (for example it is denied or background execution is unavailable): print the content, write the question and its options as text at the end of the same message, and end the turn. Judge the next user message with the table below. This is the only case in which a question is asked as plain text.
 
-In both cases, handle the message like a free-text answer to the question. When it does not choose an option, it is not an approval: follow the calling step's rule for other input. When that step has no such rule, respond to the message, then run the procedure again to ask the question.
+Apply the first matching row to a message judged under these exceptions:
+
+| Message | Action |
+|---|---|
+| Asks to stop, cancel, or hold off | Take the step's stop option. When the step has none, take no action that depends on the answer, and wait for the user |
+| Chooses one of the options, by its label or by its meaning | Handle it as that option |
+| Gives input that the calling step's rule for other input accepts, such as a revision request or a value | Follow that rule |
+| Anything else, such as a question about the content or an unrelated remark | It is not an answer. Respond to it, then run the procedure again to ask the question |

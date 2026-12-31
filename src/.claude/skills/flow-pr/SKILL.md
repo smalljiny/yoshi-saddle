@@ -1,5 +1,5 @@
 ---
-version: 10
+version: 11
 name: flow-pr
 description: Push the current branch and create a GitHub Pull Request. Publish-only — run after /flow-docs so the reference document is included.
 origin: harness
@@ -162,8 +162,10 @@ Load `.harness/templates/pr-body.md` and substitute placeholders. Section titles
 The content is {{msg:BODY_DRAFT}} (target part; `{body}`: the drafted body), and the question is `AskUserQuestion` with {{ask:BODY|USE|EDIT|STOP}} (question part). Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process. Answer-required IDs: `BODY_DRAFT`, `BODY_Q`, `BODY_HEADER`, `BODY_USE_LABEL`, `BODY_USE_DESC`, `BODY_EDIT_LABEL`, `BODY_EDIT_DESC`, `BODY_STOP_LABEL`, `BODY_STOP_DESC`. Apply the answer-required check before printing the body; if it stops, do not print the body, push the branch, run `gh pr create`/`gh pr edit`, or change state.
 - `USE`: use draft
 - `STOP`: stop without pushing or creating a PR
-- `EDIT`: open the draft in the user's editor or present a structured edit prompt
-- Other input: append the input as additional context to the body
+- `EDIT`: open the draft in the user's editor or present a structured edit prompt, then show the edited body and ask the same question again the same way
+- Other input: when it asks to stop or hold off, handle it as `STOP`. Otherwise append the input as additional context to the body, then show the updated body and ask the same question again the same way
+
+Run Step 6 and Step 7 only after the user chooses `USE` for the body shown last.
 
 ### 6. Push branch (first-run only)
 
