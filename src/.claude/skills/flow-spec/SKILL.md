@@ -1,5 +1,5 @@
 ---
-version: 28
+version: 29
 name: flow-spec
 description: Write a spec for a new topic. Registers the topic in dev-context.json, writes a spec draft using the brainstorming skill, runs the review loop with the engine selected by config.review.engine, and confirms the spec before planning.
 origin: harness
@@ -342,7 +342,7 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=status
 
    Each proposed sub-topic name follows the name rules of **Topic name from an issue** in Step 1 (English kebab-case, 2 to 5 words, matches `^[a-z0-9]+(-[a-z0-9]+)+$`, not digits and hyphens only) and is not an existing folder name under `docs/topics/` or `docs/_local/topics/`, nor a registered topic, nor a name whose `docs/topics/<name>/spec.md` is in the git history (`git log -1 --format=%H HEAD -- 'docs/topics/<name>/spec.md'` prints a commit). Split resume treats a name with that history as a finished sub-topic, so a reused name would be skipped.
 
-   Present the recommendation with reasoning as one block, in this order:
+   Present the recommendation with reasoning as one block, in the order below. Items 1–3 are the content and item 4 is the question. Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process.
 
    1. {{msg:SPLIT_TITLE}} (decoration part).
    2. {{msg:SPLIT_RECOMMENDATION_LINE}} (target part). `{recommendation}` is {{msg:SPLIT_SINGLE}} or {{msg:SPLIT_RECOMMENDED}}; `{reason}` is the reason (goal count, independence, coupling, etc.) in the conversation language. Then a blank line.
@@ -358,7 +358,7 @@ node .harness/scripts/dev-context.js read --topic=<topic> --field=status
    | single topic recommended, `APPROVE` or `DECLINE` | Write nothing for a split. Continue with action 1 (Reset check) as for any new round |
    | split recommended, `DECLINE` | Write nothing for a split. Continue with action 1 (Reset check) as for any new round |
    | split recommended, `APPROVE` | Run **Record the approved split** below. Do not continue with action 1 |
-   | any recommendation, other input | Apply the input to the recommendation and the sub-topics, check the names again, then show the block and the question again. Write nothing yet |
+   | any recommendation, other input | Apply the input to the recommendation and the sub-topics, check the names again, then show the block and the question again the same way (items 1–3 as the content, item 4 as the question). Write nothing yet |
 
    **Record the approved split.** Run these in order; each stop leaves nothing written by this procedure:
 

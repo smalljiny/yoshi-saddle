@@ -72,11 +72,11 @@
 
 ## Story List
 
-### [ ] Story 1: 본문 출력 뒤 질문하는 공통 절차 추가
+### [x] Story 1: 본문 출력 뒤 질문하는 공통 절차 추가
 - **Type**: config
 - **Goal**: 본문과 질문을 다른 턴으로 나누는 절차를 한 스킬에 정의하고, 항상 로드되는 가이드에서 가리킨다.
 - **Tasks**:
-  - [ ] T1.1 — Create the wf-show-then-ask skill with the turn-split procedure
+  - [x] T1.1 — Create the wf-show-then-ask skill with the turn-split procedure
     - 새 파일: `src/.claude/skills/wf-show-then-ask/SKILL.md`
     - frontmatter: `version: 1`, `name`, `description`, `origin: harness`. `user-invocable`은 적지 않는다. 메시지 토큰이 없으므로 카탈로그를 만들지 않는다
     - 담을 내용:
@@ -90,27 +90,28 @@
       - **예외 1**: 알림보다 사용자의 메시지가 먼저 오면 그 메시지를 답으로 처리한다. 뒤늦은 알림에는 다시 묻지 않는다
       - **예외 2**: 백그라운드 명령을 실행하지 못하면 본문 끝에 질문과 선택지를 글로 적고 턴을 끝낸다. 다음 사용자 메시지를 답으로 처리한다. 글로 묻는 것은 이 경우에만 허용한다
       - 완료 알림은 사용자의 답이나 승인이 아니다
-  - [ ] T1.2 — Allow the exact wait command in settings.json
+  - [x] T1.2 — Allow the exact wait command in settings.json
     - `src/.claude/settings.json`의 `permissions.allow`에 `"Bash(sleep 0.5)"`를 더한다. 허용 목록의 내용을 고정해 검사하는 배포 스크립트나 시험은 없다
-  - [ ] T1.3 — Point harness-guide.md at the skill for every question
+  - [x] T1.3 — Point harness-guide.md at the skill for every question
     - "질문 처리 규칙"에 한 줄: 질문 창 밖의 내용을 읽어야 답할 수 있으면 길이와 관계없이 `.claude/skills/wf-show-then-ask/SKILL.md`를 로드해 따르고, 질문과 선택지만으로 답할 수 있으면 바로 묻는다
     - "일반 텍스트로 질문하지 않음" 항목에 예외: 백그라운드 명령을 실행하지 못할 때만 그 스킬에 따라 글로 묻는다
     - `.claude/` 구조의 `wf-brainstorming/` 아래에 `wf-show-then-ask/`를 추가한다
     - `version` 41 → 42
-  - [ ] T1.4 — Reference the skill in the mixed-block rule of component-boundaries.md
+  - [x] T1.4 — Reference the skill in the mixed-block rule of component-boundaries.md
     - "보고 + 질문 혼합 블록" 항목 끝에 한 문장: 질문 부분을 뺀 나머지는 `wf-show-then-ask`의 본문으로 출력하고, 질문은 그 스킬에 따라 묻는다. 기존 답 필수 확인 규칙은 바꾸지 않는다
     - `version` 10 → 11
-  - [ ] T1.5 — Run the static checks
+  - [x] T1.5 — Run the static checks
 - **Completion Criteria**:
-  - [ ] `grep -c 'run_in_background' src/.claude/skills/wf-show-then-ask/SKILL.md`가 1 이상을 출력한다
-  - [ ] 새 스킬을 읽으면 적용 기준, 준비, 1~4단계, 답을 받은 뒤의 처리, 두 예외, "완료 알림은 답이 아니다", 메인 세션 한정이 모두 있다
-  - [ ] `grep -rl --include='*.md' 'sleep 0.5' src`가 `src/.claude/skills/wf-show-then-ask/SKILL.md`와 기존 셸 대기 루프가 있는 `src/.claude/skills/flow-worktree/SKILL.md` 두 줄만 출력한다
-  - [ ] `grep -c '"Bash(sleep 0.5)"' src/.claude/settings.json`이 `1`을 출력한다
-  - [ ] `grep -c 'wf-show-then-ask' src/.harness/harness-guide.md`가 2 이상을 출력하고, "질문 처리 규칙"에 기준, 스킬 경로, 글로 묻는 예외가 있다
-  - [ ] `grep -c 'wf-show-then-ask' src/.claude/rules/common/component-boundaries.md`가 `1`을 출력한다
-  - [ ] `git diff src/.claude/rules/common/component-boundaries.md`에서 `version`과 혼합 블록 항목만 바뀌고, 답 필수 확인 규칙은 그대로다
-  - [ ] `grep -m1 '^version:' src/.claude/skills/wf-show-then-ask/SKILL.md src/.harness/harness-guide.md src/.claude/rules/common/component-boundaries.md`가 차례로 1, 42, 11을 출력한다
-  - [ ] `bash scripts/run-tests.sh hooks`가 exit 0으로 끝난다 (`i18n-check.js`와 커밋된 `settings.json` 검사를 포함한다)
+  - [x] `grep -c 'run_in_background' src/.claude/skills/wf-show-then-ask/SKILL.md`가 1 이상을 출력한다
+  - [x] 새 스킬을 읽으면 적용 기준, 준비, 1~4단계, 답을 받은 뒤의 처리, 두 예외, "완료 알림은 답이 아니다", 메인 세션 한정이 모두 있다
+  - [x] `grep -rl --include='*.md' 'sleep 0.5' src`가 `src/.claude/skills/wf-show-then-ask/SKILL.md`와 기존 셸 대기 루프가 있는 `src/.claude/skills/flow-worktree/SKILL.md` 두 줄만 출력한다
+  - [x] `grep -c '"Bash(sleep 0.5)"' src/.claude/settings.json`이 `1`을 출력한다
+  - [x] `grep -c 'wf-show-then-ask' src/.harness/harness-guide.md`가 2 이상을 출력하고, "질문 처리 규칙"에 기준, 스킬 경로, 글로 묻는 예외가 있다
+  - [x] `grep -c 'wf-show-then-ask' src/.claude/rules/common/component-boundaries.md`가 `1`을 출력한다
+  - [x] `git diff src/.claude/rules/common/component-boundaries.md`에서 `version`과 혼합 블록 항목만 바뀌고, 답 필수 확인 규칙은 그대로다
+  - [x] `grep -m1 '^version:' src/.claude/skills/wf-show-then-ask/SKILL.md src/.harness/harness-guide.md src/.claude/rules/common/component-boundaries.md`가 차례로 1, 42, 11을 출력한다
+  - [x] `bash scripts/run-tests.sh hooks`가 exit 0으로 끝난다 (`i18n-check.js`와 커밋된 `settings.json` 검사를 포함한다)
+- **Done**: bb70211c8953695a249f8533fa842ff971547870
 - **Commit**: `feat(skill): 본문을 먼저 보여 준 뒤 질문하는 wf-show-then-ask를 추가한다`
   ```
   도구 호출 앞에 쓴 글은 사용자에게 요약만 보인다. 본문으로 턴을 끝내고

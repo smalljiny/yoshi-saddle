@@ -1,5 +1,5 @@
 ---
-version: 10
+version: 11
 name: flow-impl
 description: Execute Stories from the implementation plan. Supports `--all` for sequential batch execution of all remaining Stories. Automatically invokes tdd-specialist and code-reviewer per Story. Stops after one Story by default; `--all` or `config.dev_impl.batch_mode=true` runs all remaining Stories sequentially.
 origin: harness
@@ -159,7 +159,13 @@ Extract from the plan document:
 **Batch mode (Story 2 onward)**: If `batch == true` AND this is not the first Story in the current invocation, skip the full briefing. Print a single line instead: {{msg:STORY_START}} (`{story_id}` is the Story ID, `{story_name}` is the Story name).
 Then proceed to Step 4 immediately without waiting for approval.
 
-**All other cases (first Story, or non-batch)**: Present the full briefing, in this order:
+**All other cases (first Story, or non-batch)**: before printing anything of the briefing, read the auto_start config:
+
+```bash
+node .harness/scripts/dev-context.js read --field=config.dev_impl.auto_start
+```
+
+The full briefing is this block, in this order:
 
 1. A `---` line.
 2. {{msg:BRIEFING_TITLE}} (`{story_id}`, `{story_name}`: the Story ID and name), then a blank line.
@@ -171,18 +177,12 @@ Then proceed to Step 4 immediately without waiting for approval.
 
 Write the step, change, and caveat texts in the conversation language.
 
-After the briefing block is printed (closing `---`), read the auto_start config:
-
-```bash
-node .harness/scripts/dev-context.js read --field=config.dev_impl.auto_start
-```
-
-Branch on the result:
-- If the output equals the string `"true"`: print {{msg:AUTO_START_NOTICE}} immediately after the briefing block (not merged into it), then proceed to Step 4 without waiting for approval.
-- Otherwise (empty string, `"false"`, or any other value): do not start implementation without approval. Call `AskUserQuestion` with {{ask:START|GO|STOP}} (`{story_id}`, `{story_name}`: the Story ID and name). Answer-required IDs: `START_Q`, `START_HEADER`, `START_GO_LABEL`, `START_GO_DESC`, `START_STOP_LABEL`, `START_STOP_DESC`. Apply the answer-required check; if it stops, do not run Step 4 or any later step.
+Branch on the auto_start value:
+- If the output equals the string `"true"`: print the full briefing, print {{msg:AUTO_START_NOTICE}} immediately after the briefing block (not merged into it), then proceed to Step 4 without waiting for approval.
+- Otherwise (empty string, `"false"`, or any other value): do not start implementation without approval. The full briefing is the content. The question is `AskUserQuestion` with {{ask:START|GO|STOP}} (`{story_id}`, `{story_name}`: the Story ID and name). Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process. Answer-required IDs: `START_Q`, `START_HEADER`, `START_GO_LABEL`, `START_GO_DESC`, `START_STOP_LABEL`, `START_STOP_DESC`. Apply the answer-required check before printing the briefing; if it stops, print none of the briefing and do not run Step 4 or any later step.
   - `GO`: proceed to Step 4
   - `STOP`: stop; the phase stays `impl:in-progress`
-  - Other input: revise the work plan with it, show the full briefing again, and ask again
+  - Other input: revise the work plan with it, then show the full briefing and ask again the same way
 
 ### 4. Start Task progress and record the baseline
 
@@ -406,7 +406,7 @@ node .harness/scripts/dev-context.js read --field=config.dev_impl.auto_commit
 
 **Commit targets**: the files to stage and commit are exactly `finalFiles` from `<topic_dir>/story-reports/<story_id>.final.json`. Changed sensitive files (`.env*`, `*.pem`, `*.key`, `credentials.json`) already stopped the Story as `sensitive-path` in Step 5.5 (`verify`) or Step 6.5 (`finalize`), whatever `auto_commit` is; there is no branch that drops paths from `finalFiles`.
 
-**If `auto_commit` is false/empty (default)**: show the planned message and prompt as one block, in this order:
+**If `auto_commit` is false/empty (default)**: show the planned message and prompt as one block, in the order below. Items 1–3 are the content and item 4 is the question. Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process.
 
 1. {{msg:COMMIT_CONFIRM_TITLE}} (decoration part).
 2. {{msg:COMMIT_CONFIRM_SUBJECT}} (`{commit_subject}`: the commit subject), then {{msg:COMMIT_CONFIRM_BODY}} once per body line when the **Commit** field has a body (`{commit_body}`: that body line). Then a blank line.
