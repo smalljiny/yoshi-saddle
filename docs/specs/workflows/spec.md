@@ -80,7 +80,8 @@ docs/_local/topics/<topic>/         # 로컬 폴더 (localDir, git-ignored)
 **대화 프로세스**:
 - 한 번에 하나씩 질문하며 항상 `AskUserQuestion` 도구를 사용한다. 각 질문에 추천안(`(Recommended)`)을 포함한다
 - 방향이 불명확할 때만 2~3가지 접근 방식을 제안한다. 사용자가 이미 방향을 제시한 경우 대안을 강요하지 않고 검증한다
-- 200~300단어 섹션 단위로 스펙을 작성하며 각 섹션마다 검증한다 (섹션 승인도 `AskUserQuestion` 사용)
+- 질문 창 밖의 내용을 읽어야 하는 질문(접근 방식 비교, 섹션 승인)은 그 내용을 모두 보여 준 뒤 다음 턴에서 묻는다([show-then-ask.md](../show-then-ask.md))
+- 200~300단어 섹션 단위로 스펙을 작성하며 각 섹션마다 검증한다 (섹션마다 `AskUserQuestion`으로 승인받고, 질문에 섹션 제목을 넣는다)
 
 **출력 계약**:
 - 완성된 스펙을 대화 안에서 인라인으로 제시한다
@@ -139,7 +140,7 @@ Step 4 자동 루프와 Step 5 수동 반영은 `.claude/skills/flow-spec/refere
 
 1. **결정 기록 확보 (W1)** — `spec-decisions.md`가 없으면(이 변경 전에 시작한 토픽) 그 시점의 스펙 줄 수로 헤더를 만든다.
 2. **처리 대상 판정** — 상태 명령이 최신 보고서·마지막 Round·Early warning 값을 읽는다. 이미 기록이 끝난 보고서는 다시 분류하지 않고, 불완전한 기록은 이어서 처리한다.
-3. **조기 경보** — 아래 두 조건 중 하나라도 참이면 반영 전에 `AskUserQuestion`으로 `rework`(작성 방식 점검 후 재작성) / `continue`(반영 계속) / `stop`(중단)을 묻는다.
+3. **조기 경보** — 아래 두 조건 중 하나라도 참이면 반영 전에 경고와 횟수·줄 수를 보여 주고 다음 턴에서 `AskUserQuestion`으로 `rework`(작성 방식 점검 후 재작성) / `continue`(반영 계속) / `stop`(중단)을 묻는다.
    - `count`: `- Decision: NOT READY`인 보고서가 3개 초과 (마지막 `Reset` 이후 보고서만)
    - `lines`: 현재 `spec.md` 줄 수가 기준 줄 수(마지막 `Reset`의 `Spec lines`, 없으면 `Initial spec lines`)의 1.5배 초과
 4. **분류** — 각 Required Fix를 수용 또는 기각 후보로 나눈다. 겨냥한 스펙 원문이 없는 지적(필수 섹션 누락 등)은 수용만 가능하다.
@@ -243,7 +244,7 @@ Step 5에서 "참조 파일이 없다"는 지적의 파일이 미병합 PR에 �
 2. `splitFrom`이 비어 있다. 분할로 만든 서브 토픽은 다시 분할하지 않는다.
 3. 부모 추적 폴더가 커밋된 적이 없다. 커밋 이력 확인은 네 명령을 순서대로 실행한다: `resolve-base`, 기준 브랜치 커밋 확인(`git rev-parse --verify --quiet`), 기준 브랜치와 `HEAD`에서 `git log -1 --format=%H -- docs/topics/<topic>/`. 모두 exit 0이고 두 로그가 비어야 "이력 없음"이다. 이력이 있으면 검사를 건너뛰고, 명령이 실패하면 상태를 바꾸지 않고 정지해 다음 실행이 검사를 다시 한다.
 
-서브 토픽 이름은 영어 kebab-case 2~5단어(`^[a-z0-9]+(-[a-z0-9]+)+$`, 숫자와 하이픈만으로 된 이름 제외)이고 `docs/topics/`·`docs/_local/topics/`에 같은 이름의 폴더나 같은 이름의 등록 토픽이 없고, git 이력에 `docs/topics/<이름>/spec.md`가 남은 이전 토픽의 이름도 아니어야 한다(Split resume은 그런 이름을 끝난 하위 토픽으로 보고 건너뛴다). 추천과 근거, 서브 토픽 목록을 한 블록으로 보여 주고 `AskUserQuestion`으로 승인을 받는다.
+서브 토픽 이름은 영어 kebab-case 2~5단어(`^[a-z0-9]+(-[a-z0-9]+)+$`, 숫자와 하이픈만으로 된 이름 제외)이고 `docs/topics/`·`docs/_local/topics/`에 같은 이름의 폴더나 같은 이름의 등록 토픽이 없고, git 이력에 `docs/topics/<이름>/spec.md`가 남은 이전 토픽의 이름도 아니어야 한다(Split resume은 그런 이름을 끝난 하위 토픽으로 보고 건너뛴다). 추천과 근거, 서브 토픽 목록을 한 블록으로 모두 보여 주고 다음 턴에서 `AskUserQuestion`으로 승인을 받는다([show-then-ask.md](../show-then-ask.md)).
 
 | 추천과 답 | 동작 |
 |---|---|

@@ -49,8 +49,9 @@
 
 1. **게이트 확인**: `docs:generated` 상태 필요
 2. **브랜치 확인**: `config.git.branchPattern`으로 현재 브랜치명 검증
-3. **PR 제목 파생**: plan Task의 최빈 type·scope에서 제안, 사용자 확인
+3. **PR 제목 파생**: plan Task의 최빈 type·scope에서 제안, 사용자 확인. 입력한 제목이 Conventional Commits 형식이 아니면 이유를 보여 준 뒤 다시 묻는다
 4. **PR body 생성**: `.harness/templates/pr-body.md` 템플릿 기반, `refDoc` 경로 삽입(Spec 링크는 `docs/specs/` 참조 문서를 가리킨다). `/flow-docs`가 `docs/topics/<topic>/`를 삭제했으므로 계획·스펙은 `plan`·`spec` 필드 경로 `<p>`를 다음 출처 중 처음 존재하는 곳에서 읽는다: 작업 트리 파일, 삭제 커밋 `D`(`git log -1 --format=%H --diff-filter=D -- '<p>'`)의 부모에서 `git show 'D^:<p>'`. 어느 출처도 없으면 제목은 이전 규칙으로 파생하고 Related Issues는 템플릿 기본값으로 둔다. 스펙에 `**Issue**: #<n>` 줄이 있으면 Related Issues에 `Closes #<n>`을, 분할된 하위 토픽의 `**Issue**: #<n> (partial)`이면 `Refs #<n>`을 넣는다
+   본문 초안을 모두 보여 준 뒤 다음 턴에서 사용·편집·중단을 묻는다([show-then-ask.md](../show-then-ask.md)). 편집하거나 기타 답변으로 내용을 더하면 고친 본문을 다시 보여 주고 다시 묻는다. 중단이나 보류를 요청하는 기타 답변은 중단으로 처리한다. 마지막으로 보여 준 본문에 사용자가 `USE`를 골라야만 push와 PR 생성·수정으로 넘어간다
 5. **push**: `git push -u <pushRemote> <branch>`
 6. **PR 생성**: `gh pr create --title "..." --body "$(cat <<'EOF' ... EOF)"` (HEREDOC)
 7. **상태 전환**: `docs:generated` → `pr:created`

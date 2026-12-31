@@ -28,6 +28,7 @@ harness 구성 요소의 설계 계약과 동작 명세. 각 파일은 단일 �
 | [language-resolution.md](language-resolution.md) | `lang.js`로 대화·문서·커밋 언어를 `ko`/`en`으로 결정 (`resolve`·`explain`·`recommend`·`check`). CLAUDE.md·AGENTS.md `## Language` 마커 블록 문법과 Claude Code `language` 설정 우선순위, 오류·경고 계약 |
 | [flow-init-language-block.md](flow-init-language-block.md) | `/flow-init`의 `## Language` 블록 생성과 쓰기 안전장치 — recommend 권장값 질문, 시작 시 스냅숏, `lang.js check` 쓰기 전 검사, 재확인·백업 순서, 쓰기 중단 상태, explain 적용값 안내 |
 | [message-catalogs.md](message-catalogs.md) | 사용자 대면 메시지의 ko·en 카탈로그 — 카탈로그 위치·형식, `{{msg:…}}`·`{{ask:…}}` 참조 토큰, 로드와 누락 처리(답을 받는 질문은 멈춤), 에이전트 `Language:` 줄 전달, `i18n-check.js` 검사와 `residual-allow.json`, 배포 시 언어 블록 부재 안내 |
+| [show-then-ask.md](show-then-ask.md) | 본문을 모두 보여 준 뒤 다음 턴에서 질문하는 절차(`wf-show-then-ask`) — 적용 기준, 답으로 인정하는 메시지, 절차를 따르는 단계와 바로 묻는 단계의 이유 |
 | [doc-format-unification.md](doc-format-unification.md) | 산출물 형식 단일 원본(`.harness/contracts/`·`pr-body.md`), 영어 고정 제목·체크 항목 이름, 형식 복제본 대신 contract 필수 읽기, Codex spec-review 구 한국어 제목 별칭과 섹션 중복 판정 |
 | [wf-task-tracking.md](wf-task-tracking.md) | implementation 에이전트(tdd-specialist·refactor-cleaner·prompt-engineer)의 Task 도구 진행 표시 패턴. Task 완료는 완료 보고서로 판정 |
 | [agent-command-safety.md](agent-command-safety.md) | Bash를 쓰는 에이전트의 명령 안전 기준 — 리뷰·그 밖의 에이전트별 허용 명령, 공용 캐시 예외, 임시 폴더 격리 방법, 격리할 수 없을 때의 보고, 누락 검사 시험 |
