@@ -1,5 +1,5 @@
 ---
-version: 13
+version: 14
 name: flow-review
 description: Perform a final full code review. Runs code-reviewer and security-reviewer in parallel, then adversarial-review sequentially (opt-in). Records the review start commit and saves reviewer outputs per round, so an interrupted review resumes from the saved records.
 origin: harness
@@ -30,7 +30,7 @@ These rules apply to every step below.
 - **wontfix record**: when the user states in this review that an issue will not be fixed and gives a reason, append `- <key> wontfix: <reason>` to `decisions.md` in the round folder right away (save rule). `<key>` is the issue key from `.harness/contracts/review-report.md` > Resolution Algorithm. Record only the user's words; do not ask for the reason and do not infer it.
 - **Staging review fixes**: stage every review-fix commit by explicit path (`git add -- <path>` for each file changed for an issue), never with `git add -A`, `git add .`, or `git commit -a`. Never stage anything under the tracked topic folder `docs/topics/<topic>/`: the plan's progress marks there are not review fixes.
 - **Command failures**: when a step says to stop with {{msg:common:COMMAND_FAILED}}, `{command}` is the command that failed and `{error}` is its stderr, or the stated condition when the command succeeded but the check failed (for example `review-run still exists`).
-- **Answer-required check**: before each AskUserQuestion in this file, confirm that its `_Q`, `_HEADER`, and every listed option's `_LABEL` and `_DESC` are available in the chosen language or `en`. When any is missing, do not call the question; print `[missing catalog: <path>]` or one `[missing message: <ID>]` per missing ID, and stop without any further write, state change, commit, or delegation.
+- **Answer-required check**: before each AskUserQuestion in this file, and before printing its content when it has one, confirm that its `_Q`, `_HEADER`, and every listed option's `_LABEL` and `_DESC` are available in the chosen language or `en`. When any is missing, print none of the content and do not call the question; print `[missing catalog: <path>]` or one `[missing message: <ID>]` per missing ID, and stop without any further write, state change, commit, or delegation.
 
 ### Decision reconciliation
 

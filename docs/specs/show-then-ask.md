@@ -42,8 +42,8 @@
 
 | 상황 | 처리 |
 |---|---|
-| 본문이 출력되기 전에 사용자가 말함 | 답이 아니다. 중단 요청이면 판정 표의 첫 행을 따르고, 아니면 응답한 뒤 절차를 계속한다 |
-| 출력이 시작된 뒤부터 질문이 뜨기 전까지 사용자가 말함 | 판정 표로 정한다. 늦게 온 완료 알림 때문에 다시 묻지 않는다 |
+| 본문이 출력되기 전에 사용자가 말하거나, 본문 출력이 중간에 끊김 | 그 말은 답이 아니다. 중단 요청이면 판정 표의 첫 행을 따르고, 아니면 응답한 뒤 절차를 계속한다. 출력이 끊겼으면 절차를 처음부터 다시 실행해 본문 전체를 보여 주고, 끊긴 회차의 완료 알림에는 묻지 않는다 |
+| 출력이 시작된 뒤부터 질문이 뜨기 전까지 사용자가 말했고, 본문은 모두 출력됨 | 판정 표로 정한다. 늦게 온 완료 알림 때문에 다시 묻지 않는다 |
 | 백그라운드 명령을 실행하지 못함 | 본문 끝에 질문과 선택지를 글로 적고 턴을 끝낸다. 다음 사용자 메시지를 판정 표로 정한다. 글로 묻는 유일한 경우다 |
 
 판정 표는 위에서부터 처음 맞는 행을 쓴다.
@@ -62,6 +62,7 @@
 |---|---|---|
 | `wf-brainstorming` | 접근 방식 선택, 섹션 승인 | 비교 내용, 섹션 하나의 전체 글 |
 | `flow-spec` | `SPLIT_APPROVE` | 분할 추천과 서브 토픽 목록 |
+| `flow-spec` | `RESEARCH_QUERY` 재질문 | 검색어에서 일반적인 말로 바꾼 내용의 종류 |
 | `flow-spec` `references/review-reflection.md` | `EARLY_WARNING` | 경고 제목과 횟수·줄 수 |
 | `flow-plan` | `TOPIC_SELECT`, 계획 승인 | 토픽 목록, planner 결과와 계획 파일 경로 |
 | `flow-impl` | `START` | 작업 브리핑. `currentStory` 불일치 안내가 있었으면 맨 앞에 반복한다 |
@@ -84,7 +85,7 @@
 |---|---|---|
 | `wf-brainstorming` | 아이디어를 이해하는 질문 | 배경을 질문과 선택지에 넣는다 |
 | `flow-spec` | `TOPIC_NAME`, `RESEARCH_ASK` | 이슈 제목과 추천 근거가 질문 안에 있다 |
-| `flow-spec` | `RESEARCH_QUERY`와 재질문 | 검색어 전체가 질문 안에 있다 |
+| `flow-spec` | 첫 `RESEARCH_QUERY` | 검색어 전체가 질문 안에 있다 |
 | `flow-spec` `references/review-reflection.md` | `REJECT_FIX` | 지적과 근거가 질문 안에 있다 |
 | `flow-plan` | `TOPIC_SWITCH` | 두 토픽 이름이 질문 안에 있다 |
 | `flow-impl` | `BATCH_RESUME`, `RECORD_CONFIRM`, `NO_COMMIT` | 토픽, Story, SHA, 처리 결과가 질문과 선택지 안에 있다 |
@@ -95,7 +96,7 @@
 | `flow-checkpoint` | `CHECKPOINT_SAVE` | 선택지 설명만으로 고를 수 있다 |
 | `flow-init` | `CLAUDE_BOUNDARY`, `AGENTS_BOUNDARY` | 원인, 처리 방법, 백업 경로가 질문과 선택지 안에 있다 |
 | `flow-init` | 프로젝트 정보, 언어 | 제안 값과 사유가 질문과 선택지 안에 있다 |
-| `flow-init` | `GRAPHIFY_RESET`, `GRAPHIFY_TARGETS` | 원인과 추천 배열이 질문과 선택지 안에 있다 |
+| `flow-init` | `GRAPHIFY_RESET`, `GRAPHIFY_TARGETS` | 원인과 추천 배열이 질문과 선택지 안에 있다. 재입력을 받을 때 이유를 덧붙이면 즉석 질문 기준을 따른다 |
 | `adapter-deep-research` | `CLARIFY` | 목적을 묻는 질문이라 읽을 본문이 없다 |
 | `stack-langchain` | 언어 선택 | 선택지만으로 고를 수 있다 |
 | `/add-language-rules` | `LANGUAGE`, `EXISTING_RULES` | 언어와 경로가 질문과 선택지 안에 있다 |
@@ -103,6 +104,7 @@
 
 ## Constraints
 
+- 사용자가 메시지를 보낸 시각은 모델이 알 수 없다. 본문이 출력되는 동안 보낸 말이라도 본문이 끝까지 출력됐으면 판정 표로 정한다.
 - 질문 도구가 없는 리뷰 엔진 스킬(`.agents/skills/`)에는 적용하지 않는다. 절차가 Claude Code의 백그라운드 완료 알림에 의존한다.
 - 질문이 아닌 진행 안내나 권한 확인 창 앞의 설명이 가려지는 것은 다루지 않는다.
 - 한 화면보다 긴 본문은 앞부분을 보려면 위로 스크롤해야 한다.

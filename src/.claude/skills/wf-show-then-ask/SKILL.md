@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 name: wf-show-then-ask
 description: Show content in full before asking about it, by ending the turn with the content and asking in the next turn. Use whenever the user must read something outside the question window (a section, list, report, draft, or briefing) to answer an AskUserQuestion. Loaded by the skills and commands that ask such questions.
 origin: harness
@@ -48,8 +48,8 @@ When the step shows content and asks again (for example after a revision), run t
 
 ## Exceptions
 
-- **The user writes before the content is printed**: the message is not an answer to this question, because the user has not seen the content. When it asks to stop, cancel, or hold off, follow the first row of the table below. Otherwise respond to it, then continue the procedure.
-- **The user writes after the content starts to print and before the question appears**: judge the message with the table below. When the notification of that earlier wait arrives later, do not ask again because of it.
+- **The user writes before the content is printed, or the output was cut off before the whole content was printed**: the message is not an answer to this question, because the user has not seen the whole content. When it asks to stop, cancel, or hold off, follow the first row of the table below. Otherwise respond to it, then continue the procedure; when the output was cut off, run the procedure again from "Before You Start" and print the whole content. When the notification of the cut-off wait arrives later, do not ask because of it.
+- **The user writes after the content starts to print and before the question appears, and the whole content was printed**: judge the message with the table below. When the notification of that earlier wait arrives later, do not ask again because of it.
 - **The background command cannot run** (for example it is denied or background execution is unavailable): print the content, write the question and its options as text at the end of the same message, and end the turn. Judge the next user message with the table below. This is the only case in which a question is asked as plain text.
 
 Apply the first matching row to a message judged under these exceptions:

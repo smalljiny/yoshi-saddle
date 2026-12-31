@@ -1,5 +1,5 @@
 ---
-version: 29
+version: 30
 name: flow-spec
 description: Write a spec for a new topic. Registers the topic in dev-context.json, writes a spec draft using the brainstorming skill, runs the review loop with the engine selected by config.review.engine, and confirms the spec before planning.
 origin: harness
@@ -207,7 +207,7 @@ Use `AskUserQuestion` with {{ask:RESEARCH_QUERY|USE|CANCEL}}. `{query}` is the g
 - `CANCEL` — set `RESEARCH_CONTEXT` empty and continue with "Exploring approaches" (Part 3)
 - (Other): user types a replacement query (`AskUserQuestion` provides a built-in free-text "Other" option). Replace each line break with a space, then check the text against the leave-out list in **Research Rules** > Search queries:
   - It contains nothing on the list → use the text as the query without rewording it; do not ask again
-  - It contains something on the list → do not send it. Replace only those parts with general terms, tell the user which kinds of content were replaced without repeating the values, and ask the same question again with the revised text as `{query}`. Handle the new answer by the same options
+  - It contains something on the list → do not send it. Replace only those parts with general terms and ask the same question again with the revised text as `{query}`: the content is a notice of which kinds of content were replaced, without repeating the values, and the question is the same `RESEARCH_QUERY` question. Load `.claude/skills/wf-show-then-ask/SKILL.md` and follow its process. Handle the new answer by the same options
 
 **4. Execute research**
 
