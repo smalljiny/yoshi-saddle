@@ -1,7 +1,7 @@
 # Contract: Implementation Plan Document
 
 - **Producer**: Claude planner agent (invoked by `/flow-plan`)
-- **Consumer**: Codex `plan-review` skill (validates against spec), Claude `/flow-impl` (executes Stories)
+- **Consumer**: the selected review engine running the `plan-review` skill (validates against spec), Claude `/flow-impl` (executes Stories)
 
 ## File Location
 
@@ -63,10 +63,22 @@ Each item in a Story's `**Tasks**:` list follows these rules.
 | Type | When to Use | Triggers |
 |------|-------------|----------|
 | `tdd` | Add new behavior (RED-GREEN-REFACTOR) | New function, class, or API behavior |
-| `config` | Change prompt, document, or configuration files (not executable code) | `.claude/`, `.agents/`, `.harness/`, `docs/`, README, spec relocation, adding/moving/merging skill/command/rule files. **Exception: improving LLM prompt content itself (agent, skill, command, or rule prompt text) is `prompt`; executable code under `scripts/` (`.js`/`.ts`/`.py`, etc.) is `infra`, `refactor`, or `tdd`** |
-| `infra` | Scripts and tooling (not business logic) | `scripts/`, CI workflows, deploy scripts |
+| `config` | Change prompt, document, or configuration files (not executable code) | `.claude/`, `.agents/`, `.harness/`, `docs/`, README, spec relocation, adding/moving/merging skill/command/rule files. **Exception: improving LLM prompt content itself (agent, skill, command, or rule prompt text) is `prompt`; executable code under `scripts/` (`.js`/`.ts`/`.py`/`.sh`, etc.) follows "Executable Code Under `scripts/`" below** |
+| `infra` | Scripts and tooling (not business logic) | CI workflows, deploy scripts, tooling under `scripts/` (see "Executable Code Under `scripts/`" below) |
 | `refactor` | Restructure **executable code files (`.ts`/`.js`/`.py`, etc.)** (test coverage exists) | Code file restructuring. **markdown, yaml, and json changes are `config`** |
 | `prompt` | Write or improve an LLM prompt + evaluate Eval Cases | Prompt content improvement that needs a PROPOSE→EVAL→REFINE cycle |
+
+### Executable Code Under `scripts/`
+
+A Story that changes executable code under `scripts/` is `tdd`, `refactor`, or `infra`. The planner picks the type by the kind of change, and `plan-review` checks the PASS condition of the stated type. This table is the only definition of these criteria.
+
+| Change to executable code under `scripts/` | Type the planner picks | PASS condition in review |
+|---|---|---|
+| Adds new behavior or changes behavior | `tdd` | The Story's Tasks include writing tests |
+| Restructures code and keeps its behavior | `refactor` | Tests for that code already exist |
+| CI, deploy, or other tooling work | `infra` | No additional condition |
+
+The review checks only the PASS condition of the type the Story states: condition not met → FAIL. Any other stated type for such a Story → FAIL. It does not judge which of the three types fits the change better.
 
 ## Prompt Task Eval Schema
 

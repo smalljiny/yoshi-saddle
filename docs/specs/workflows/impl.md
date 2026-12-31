@@ -140,7 +140,7 @@ Story가 완료되면 같은 Edit에서 헤더를 `### [x] Story N`으로 바꾸
 | `direct` Eval에 Expected 필드 존재 | NOT READY |
 | `rubric` Eval에 Criteria + Rubric + Pass 필드 존재 | NOT READY |
 | `judge` Eval에 Expected + Pass 필드 존재 | NOT READY |
-| `Acceptance: N/M` 형식 명시 | NOTE |
+| `Acceptance: N/M eval 통과` 줄 존재 | NOT READY |
 | N ≤ M 이고 N ≥ 1 | NOT READY |
 
 ### 배치 상태 필드

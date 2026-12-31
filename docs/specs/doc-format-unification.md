@@ -103,7 +103,7 @@ Codex 리뷰의 `references/checklist-template.md`는 항목 이름을 정의하
 ## 제약사항
 
 - 형식 원본을 고치는 위치는 `src/.harness/`다. 루트 `.harness/`·`.claude/`·`.agents/`는 `bash scripts/deploy-harness.sh`(인자 없음) self-sync로만 갱신한다.
-- 스킬 본문의 한국어 사용자 메시지(예: plan-review 경로 불일치 질문)와 그 밖의 한국어 지시문은 영어 고정 대상이 아니다. `plan-review.md` contract의 경로 불일치 인용 메시지도 Codex SKILL.md와 일치시키기 위해 한국어로 남는다.
+- 사용자에게 보여 주는 메시지는 영어 고정 대상이 아니며 스킬의 ko·en 카탈로그에 둔다([message-catalogs.md](message-catalogs.md)). `plan-review`의 지시문과 `plan-review.md` contract는 영어이고, 소비자가 찾는 고정 문자열만 한국어로 남는다.
 - `.harness/harness-guide.md`와 `AGENTS.md`의 체크 항목 설명 목록은 사람용 설명이며 항목 이름의 원본이 아니다. 원본은 contract다.
 - `planner.md`의 일반 계획 모드(Phase 형식)는 하네스 산출물이 아니므로 contract 복제본으로 보지 않는다.
 - 구 제목 별칭은 spec에만 있다. plan은 제목이 이미 영어이고, 리뷰 보고서·PR 본문은 제목을 파싱하는 소비자가 없다.

@@ -1,5 +1,5 @@
 ---
-version: 21
+version: 22
 name: planner
 description: Implementation planning expert for complex features and refactoring. Use proactively when implementing features, making architecture changes, or handling complex refactoring requests. Automatically invoked by the /flow-plan command.
 tools: Read, Grep, Glob, TaskCreate, TaskUpdate, Write
@@ -156,7 +156,12 @@ Write Eval inputs, expectations, and criteria in the `docs` language. Keep the s
 
 #### 4.5.5. Story Type 결정 안내
 
-Story Type 결정 시 `.harness/contracts/implementation-plan.md`의 Story Type Definitions 표 Triggers 컬럼을 1차 단서로 사용한다. Path 트리거가 확장자 트리거보다 우선한다 — `scripts/` 하위 실행 코드는 확장자와 무관하게 `infra`이며, 이는 contract `config` 행 carve-out과 일치한다. 자연어 표현이 `restructure`/`rewrite`/`재배치`여도 변경 파일 확장자가 최종 결정 기준이다 (`.md`/`.yml`/`.json` → `config`, `.ts`/`.js`/`.py` → `refactor` 또는 `tdd`). Eval Case가 명시적으로 존재할 때만 `prompt`. .md 파일 변경이라도 Eval Case가 없으면 `config`.
+Pick each Story's Type from the Story Type Definitions section of `.harness/contracts/implementation-plan.md`, using the Triggers column first.
+
+- **Executable code under `scripts/`**: pick `tdd`, `refactor`, or `infra` from that section's "Executable Code Under `scripts/`" table, and write the Story so that it meets the PASS condition of the picked type.
+- **CI workflows and build/deploy tooling outside `scripts/`**: `infra`, whatever the extension.
+- **Every other file**: the extension of the changed files decides, even when the request says `restructure`, `rewrite`, or `재배치`: `.md`/`.yml`/`.json` → `config`; `.ts`/`.js`/`.py` → `refactor` or `tdd`.
+- **`prompt`**: only when the Story explicitly has an Eval Case. A `.md` change without an Eval Case is `config`.
 
 ### 4.6. Component Authoring — load prompt-authoring rule
 

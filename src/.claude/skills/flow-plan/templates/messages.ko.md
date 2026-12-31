@@ -83,8 +83,8 @@ spec:confirmed 상태여야 합니다.
 ## SWITCH_DECLINED
 
 ```text
-plan-review는 current_topic 기준으로 spec을 해석합니다.
-{topic}을 plan-review하려면 먼저 current_topic을 전환해야 합니다:
+토픽을 전환하지 않아 {topic}의 계획을 세우지 않았습니다.
+계획을 세우려면 먼저 토픽을 전환하세요:
   /flow-topic switch {topic}
 전환 후 다시 /flow-plan을 실행하세요.
 ```
