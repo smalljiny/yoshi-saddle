@@ -80,6 +80,37 @@ A Story that changes executable code under `scripts/` is `tdd`, `refactor`, or `
 
 The review checks only the PASS condition of the type the Story states: condition not met → FAIL. Any other stated type for such a Story → FAIL. It does not judge which of the three types fits the change better.
 
+## Tracked Change per Story
+
+Every Story changes at least one file that git tracks. A Story without such a change cannot be committed, and `story-check.js verify` stops it with `no-change`.
+
+- **Tracked path in a Task**: at least one Task of each Story creates, edits, or deletes a file that git tracks. Write that path in the Task subject or a sub-bullet.
+- **Paths that do not count**: paths that `.gitignore` ignores, and the topic folder `docs/topics/<topic>/` (`story-check` does not count it as a Story change).
+- **Work without a tracked change**: do not make a separate Story for work that only syncs, smoke-checks, measures, or verifies. Add it as a Task of the last implementation Story that needs its result.
+- **Recorded measurements**: a Story that records measurement results in a tracked document changes that document, so it can be a Story of its own.
+
+## Standard Checks
+
+When the purpose of a Completion Criterion is in this table, use its standard form. The comparison base is `HEAD` because the criteria are checked before the Story is committed.
+
+`/flow-impl` does not run a criterion command that contains a token its Bash policy refuses, even inside quotes. The standard forms contain none of these tokens, and a command in a plan must still contain none after its values are filled in. The source of the token list is the Bash policy in `.claude/skills/flow-impl/SKILL.md` Step 7 (a).
+
+| Purpose | Standard form | Do not use |
+|---|---|---|
+| No deleted lines | `git diff --numstat HEAD -- <path>` prints one line and its second column is `0`. An edited line counts as one deleted line, so when the Story edits existing lines (for example `version`), state that number instead of `0` | Searching `git diff` output with a pattern for lines that start with `-` |
+| Phrase absent from added lines | Existing file: `git diff --numstat -G'<phrase>' HEAD -- <path>` prints nothing, and the path check below prints one line. New file: `grep '<phrase>' <path>` exits with 1 | Searching the whole existing file, or filtering `git diff` output through a pipe |
+| Phrase present in added lines | Existing file: the added lines of `git diff -U0 HEAD -- <path>` contain the phrase (read the output to judge). New file: `grep '<phrase>' <path>` exits with 0 | Searching the whole existing file, or filtering `git diff` output through a pipe |
+| Only the listed files changed | The paths printed by `git status --porcelain --untracked-files=all -- <scope>` equal the list. Git prints a path with non-ASCII characters quoted and escaped; compare the path it stands for | `git diff --name-only HEAD`, which omits untracked new files |
+| Small change scope | State the parts that must not change or the parts that must change | An upper limit on changed lines that the spec does not support |
+| Field or key added or removed | While writing the plan, search the tests for the existing key names, and add updating every test that compares the whole key list to the Tasks of the same Story | Listing only the new tests |
+
+- **Path check**: a wrong path also gives an empty result. When a criterion checks that a phrase is absent from an existing file, also state that `git diff --numstat HEAD -- <path>` prints one line for the same path. A new file does not need this check, because `grep` exits with 2 when the file does not exist.
+- **Limit of `-G`**: it also prints a line when a line containing the phrase is deleted or moved. For a Story with such a change, state that the added lines of `git diff -U0 HEAD -- <path>` are read to judge.
+- **Regular expression characters in the phrase**: `-G` reads the phrase as an extended regular expression, so an unescaped `foo(bar)` or `a+b` misses the added phrase and the check passes wrongly. `grep` reads it as a basic regular expression, so an unescaped `[ ]` misses the phrase in the same way. In both commands, wrap each special character in brackets, for example `foo[(]bar[)]`, `a[+]b`, and `[[] []]` for `[ ]`.
+- **Phrases that cannot go in a command**: do not put a phrase in a command when it contains a token from the Bash policy, `^` or `\` (brackets do not escape them reliably), or `'` (it ends the quoting of the phrase). State that the output of `git diff -U0 HEAD -- <path>` (for a new file, the file content) is read to judge.
+- **Whole-file search**: it is the right check when the goal is to remove every occurrence of a phrase from the repository.
+- **Other purposes**: write a check whose purpose is not in the table in any verifiable form.
+
 ## Prompt Task Eval Schema
 
 Completion Criteria format for `prompt` type Stories. A contract shared by planner, plan-review, and prompt-engineer.
@@ -200,3 +231,5 @@ Optional multi-line body (indented under the backtick line):
 - Story ordering must respect dependency relationships
 - Stories must not implement anything outside the spec scope
 - `**Commit**` field is expected (not enforced); `plan-review` validates it at warning level only
+- Each Story must change at least one file that git tracks (see "Tracked Change per Story")
+- A Completion Criterion whose purpose is in the "Standard Checks" table must use its standard form
