@@ -40,7 +40,7 @@ function readSection() {
   return end === -1 ? rest : rest.slice(0, end)
 }
 
-const commandsIn = text => [...text.matchAll(/`([^`]+)`/g)].map(m => m[1]).filter(c => /^(git|grep) /.test(c))
+const commandsIn = text => [...text.matchAll(/`([^`]+)`/g)].map(m => m[1]).filter(c => /^(git (diff|status)|grep) /.test(c))
 
 // 표의 행: { purpose, commands }. Do not use 칸의 명령은 읽지 않는다
 function readRows() {
@@ -97,6 +97,15 @@ const hasToken = (command, token) => (
   /^[a-z]+$/.test(token) ? new RegExp(`\\b${token}\\b`).test(command) : command.includes(token)
 )
 
+function assertNoForbiddenToken(command) {
+  const tokens = readForbiddenTokens()
+  // 문장이 바뀌어 목록이 비면 아래 비교가 그냥 통과하므로 먼저 확인한다
+  for (const token of ['|', '>', '<', ';', '&', 'rm']) {
+    assert.ok(tokens.includes(token), `금지 토큰 목록에서 ${token}을 읽지 못했다`)
+  }
+  assert.deepEqual(tokens.filter(t => hasToken(command, t)), [], `금지 토큰이 있다: ${command}`)
+}
+
 // --- 임시 저장소 ---
 
 const repoEnv = () => cleanEnv({
@@ -118,7 +127,9 @@ describe('계획 계약의 Standard Checks', () => {
     assert.equal(r.status, 0, `git ${args.join(' ')} 실패: ${r.stderr}`)
   }
 
+  // 계약은 문서이므로, 읽은 명령이 다른 명령을 잇지 않는지 확인한 뒤에만 셸에 넘긴다
   const shell = command => {
+    assertNoForbiddenToken(command)
     const r = spawnSync(command, { cwd: repo, encoding: 'utf8', env: repoEnv(), shell: true })
     assert.equal(r.error, undefined, `명령을 실행하지 못했다: ${command}`)
     return { status: r.status, lines: r.stdout.split('\n').filter(Boolean) }
@@ -218,6 +229,22 @@ describe('계획 계약의 Standard Checks', () => {
     assert.equal(status('[[] []] T1'), 0)
   })
 
+  test('-로 시작하는 문구는 첫 글자를 감싸야 grep이 찾는다', () => {
+    write(NEW_FILE, 'run --quiet now\n')
+    const status = phrase => shell(standard(PURPOSE.absent, 'grep', { path: NEW_FILE, phrase })).status
+
+    assert.equal(status('--quiet'), 1, '그대로 넣으면 옵션으로 읽혀 문구를 놓친다')
+    assert.equal(status('[-]-quiet'), 0)
+  })
+
+  test('잘못된 정규식은 출력이 비어도 종료 코드로 드러난다', () => {
+    write(EXISTING, `${INITIAL}eval(x)\n`)
+    const { status, lines } = shell(standard(PURPOSE.absent, 'git', { phrase: 'eval(' }))
+
+    assert.deepEqual(lines, [])
+    assert.equal(status, 128)
+  })
+
   test('추적되지 않은 새 파일은 잘못된 형태에 없고 표준 형태에 나온다', () => {
     write(EXISTING, `${INITIAL}- new item\n`)
     write(NEW_FILE, 'x\n')
@@ -250,14 +277,12 @@ describe('계획 계약의 Standard Checks', () => {
 })
 
 test('값을 채운 표준 명령에 flow-impl이 금지하는 토큰이 없다', () => {
-  const tokens = readForbiddenTokens()
-  // 문장이 바뀌어 목록이 비면 아래 비교가 그냥 통과하므로 먼저 확인한다
-  for (const token of ['|', '>', '<', ';', '&', 'rm']) {
-    assert.ok(tokens.includes(token), `금지 토큰 목록에서 ${token}을 읽지 못했다`)
-  }
-
   const commands = [...readRows().flatMap(r => r.commands), pathCheckCommand()].map(c => fill(c))
-  for (const command of commands) {
-    assert.deepEqual(tokens.filter(t => hasToken(command, t)), [], `금지 토큰이 있다: ${command}`)
-  }
+  commands.forEach(assertNoForbiddenToken)
+})
+
+test('섹션의 경로 지정 git diff 명령은 모두 HEAD와 비교한다', () => {
+  const commands = commandsIn(readSection().join('\n')).filter(c => c.startsWith('git diff') && c.includes(' -- '))
+  assert.ok(commands.length > 0, '경로를 지정한 git diff 명령을 찾지 못했다')
+  assert.deepEqual(commands.filter(c => !c.includes(' HEAD -- ')), [])
 })

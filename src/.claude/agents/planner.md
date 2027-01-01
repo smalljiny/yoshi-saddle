@@ -133,8 +133,8 @@ Quote every glob pattern that a command passes to a tool (`--include='*.ts'`, `f
 Before you divide the work into Stories, Read `.harness/contracts/implementation-plan.md` and the repository's `.gitignore`.
 
 - **Tracked change**: make every Story meet the contract's "Tracked Change per Story" section. Use `.gitignore` to decide whether a path counts. Move work that does not meet the section into the Story that the section names.
-- **Standard form**: when the purpose of a Completion Criterion is in the contract's "Standard Checks" table, write the criterion in that row's standard form and follow the other rules of that section. A standard form judged by empty output needs no exit code.
-- **Refused tokens**: keep every command in the Completion Criteria free of the tokens that the "Standard Checks" section refers to, whatever the purpose of the check.
+- **Standard form**: when the purpose of a Completion Criterion is in the contract's "Standard Checks" table, write the criterion in that row's standard form and follow the other rules of that section.
+- **Refused tokens**: Read the Bash policy in `.claude/skills/flow-impl/SKILL.md` Step 7 (a) for the token list. Keep every command in the Completion Criteria free of these tokens, whatever the purpose of the check.
 - **Field or key changes**: when a Story adds or removes a field or key, search the tests with Grep for the existing key names, and follow the "Field or key added or removed" row for every test you find. When no test compares the whole key list, state that in the Story.
 
 ### 4.5. `prompt` 타입 Story 작성 지침

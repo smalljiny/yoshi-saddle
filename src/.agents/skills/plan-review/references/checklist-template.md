@@ -48,7 +48,7 @@ Final decision rules:
   - Subject must be 80 characters or fewer → warn if exceeded.
   - Subject must be a single-line imperative phrase (TaskCreate-compatible) → warn if it wraps or contains markup.
 
-  Standard checks (row names and the `Do not use` column below refer to the "Standard Checks" table of `.harness/contracts/implementation-plan.md`). Apply the refused-token line to every Completion Criteria command, the field or key line to every Story that adds or removes a field or key, and the other lines to every Completion Criterion whose purpose is in the table. Judge from the plan text; do not run the commands in the Completion Criteria. The exit-code line above does not apply to a standard form that is judged by empty output.
+  Standard checks (row names and the `Do not use` column below refer to the "Standard Checks" table of `.harness/contracts/implementation-plan.md`). Apply the refused-token line to every Completion Criteria command, the field or key line to every Story that adds or removes a field or key, and the other lines to every Completion Criterion whose purpose is in the table. Judge from the plan text; do not run the commands in the Completion Criteria.
   - "No deleted lines" or "Only the listed files changed" checked with the form in its `Do not use` column → FAIL.
   - "Phrase absent from added lines" judged from `git diff` output on an existing file without the path check → FAIL. The next line judges a whole-file search instead.
   - A phrase searched in a whole existing file when only the added lines matter → NOTE when the criterion checks that the phrase is absent, FAIL when it checks that the phrase is present.
