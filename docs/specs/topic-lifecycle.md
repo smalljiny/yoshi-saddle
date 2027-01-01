@@ -194,7 +194,7 @@
 
 **spec-review** (v5): spec 초안 8점 평가. 결과를 `specReview` 필드에 기록 (Codex 소유). 명시 경로와 `current_topic` 등록 경로 불일치 시 사용자에게 확인 요청 후 기록.
 
-**plan-review**: 구현 계획 8점 평가. plan + spec 두 경로를 별도로 해석. READY/READY WITH NOTE → `plan:confirmed` 전환, NOT READY → `plan:ready` 복귀. 수동 실행은 리뷰한 계획이 속한 토픽에만 `planReview`와 상태를 기록하고, 자동 실행은 리뷰 어댑터가 기록한다.
+**plan-review**: 구현 계획 8점 평가. plan + spec 두 경로를 별도로 해석. READY/READY WITH NOTE → `plan:confirmed` 전환, NOT READY → `plan:ready` 복귀. 수동 실행은 리뷰한 계획이 속한 토픽이 `plan:reviewing`일 때만 리뷰하고, 그 토픽에만 `planReview`와 상태를 기록한다. 자동 실행은 리뷰 어댑터가 기록한다. 멈추는 조건은 [review-engine.md](review-engine.md)의 "리뷰 스킬의 호출자 기록 모드"를 따른다.
 
 ### 계약 파일
 
@@ -215,5 +215,5 @@
 - `force-state` 순방향 점프는 `--allow-unsafe-force` 플래그 필요 — 워크플로우 게이트를 우회하지 않기 위해
 - `/flow-done`은 `pr:created` 상태에서만 실행 가능 — 로컬 토픽 폴더(`localDir`이 `docs/_local/topics/<topic>`과 정확히 같을 때)를 지우고 `remove-topic`으로 토픽 제거. 아카이브는 없다
 - `docs/specs/` 참조 문서는 항상 git-tracked; `docs/topics/<topic>/`는 `/flow-docs`가 지울 때까지 tracked; `docs/_local/`은 git-ignored
-- 수동 plan-review는 계획 경로를 주면 `current_topic`이 아닌 토픽의 계획도 리뷰한다 — 그 토픽이 같은 경로로 등록돼 있어야 하고, 아니면 보고서와 상태를 쓰지 않고 멈춘다. 자동 리뷰는 `current_topic`의 계획만 리뷰한다
+- 수동 plan-review는 계획 경로를 주면 `current_topic`이 아닌 토픽의 계획도 리뷰한다 — 그 토픽이 같은 경로로 등록돼 있어야 하고, 아니면 보고서와 상태를 쓰지 않고 멈춘다. 경로를 주었는지와 관계없이 대상 토픽이 `plan:reviewing`이 아닐 때도 같은 방식으로 멈춘다. 자동 리뷰는 `current_topic`의 계획만 리뷰한다
 - `/flow-review`는 모든 Story가 완료된 경우에만 실행 가능 (`currentStory=null` + Story 헤더 `### [ ]` 0건 + nested Task `- [ ] T<storyN>.<taskM>` 0건). `grep -nE "^### \[ \]|^- \[ \] T"`로 두 조건을 동시 검사한다.

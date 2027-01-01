@@ -44,7 +44,7 @@ codex "spec-review 스킬로 <등록된 spec 경로>를 리뷰해줘"
 codex "plan-review 스킬로 <등록된 plan 경로>를 리뷰해줘"
 ```
 
-수동 실행에서는 리뷰 스킬이 보고서 이름 계산과 상태 전이를 직접 한다. 경로 없이 `codex "spec-review 스킬을 실행해줘"`로 부르면 스킬이 `dev-context.json`에서 경로를 해결하며, 명시 경로가 있으면 그 경로를 쓴다. `plan-review`는 명시 경로의 폴더 이름을 대상 토픽으로 삼고, 그 토픽에 등록된 경로와 다르면 아무것도 쓰지 않고 멈춘다(`docs/specs/review-engine.md`의 "리뷰 스킬의 호출자 기록 모드").
+수동 실행에서는 리뷰 스킬이 보고서 이름 계산과 상태 전이를 직접 한다. 경로 없이 `codex "spec-review 스킬을 실행해줘"`로 부르면 스킬이 `dev-context.json`에서 경로를 해결하며, 명시 경로가 있으면 그 경로를 쓴다. `plan-review`는 명시 경로의 폴더 이름을 대상 토픽으로 삼고, 그 토픽에 등록된 경로와 다르면 아무것도 쓰지 않고 멈춘다. 대상 토픽이 `plan:reviewing`이 아닐 때도 경로를 주었는지와 관계없이 멈춘다(`docs/specs/review-engine.md`의 "리뷰 스킬의 호출자 기록 모드").
 
 ### 가용성 게이트
 
