@@ -1,15 +1,17 @@
 ---
-version: 17
+version: 18
 name: plan-review
 description: >-
   Review an implementation plan against an 8-point quality gate. Resolves plan
   path from: (1) explicit argument, (2) dev-context.js read --field=plan, or
   (3) user prompt. In manual mode an explicit path is reviewed for the topic
   whose folder holds the plan, and the review stops when that topic is not
-  registered with that path. Always reads spec separately via dev-context.js
-  read --field=spec. Returns READY only when all 8 checks pass; READY WITH NOTE when
-  non-blocking observations exist; otherwise NOT READY with concrete fixes
-  required. In manual mode, on READY/READY WITH NOTE transitions topic to
+  registered with that path. Manual mode reviews only a topic in plan:reviewing:
+  it checks the state at the start and again right before writing the report, and
+  in any other state it stops without writing anything. Always reads spec
+  separately via dev-context.js read --field=spec. Returns READY only when all
+  8 checks pass; READY WITH NOTE when non-blocking observations exist; otherwise
+  NOT READY with concrete fixes required. In manual mode, on READY/READY WITH NOTE transitions topic to
   plan:confirmed and on NOT READY reverts to plan:ready. In caller-record mode
   (the prompt names a report path and says the caller records the state) it
   writes only the report to that path and changes no state.
@@ -31,6 +33,7 @@ In **caller-record** mode, apply all of the following; every other step runs as 
 - Write the report to exactly the given path (for example a path ending in `.md.pending`). Use that path as given: do not compute a name, rename it, or create any other file.
 - Skip every `dev-context.js` command except `read`: run no `update-state`, `set-field`, `force-state`, or any other writing subcommand. This covers the whole state table in step 4.
 - `<topic>` is `current_topic`; skip "Target topic". When the explicit plan path differs from `topics[current_topic].plan` (string comparison, including when `current_topic` or its `plan` is empty), state the mismatch with both paths and stop without reviewing or writing a report. The spec path comes from `current_topic`, so a review of another topic's plan would cite the wrong spec.
+- Skip both state checks: "State check (manual mode)" at the start and the recheck before writing in step 4. Do not run their `read` commands, even though `read` is allowed in this mode. The caller checks and records the state.
 - Ask no question to the user. When the plan path is missing from the prompt, resolve it with Plan path resolution source 2; if that yields no path, state that the plan path is missing and stop without writing a report.
 
 In **manual** mode, run every step as written, including "Report naming" and the step 4 state table.
@@ -100,6 +103,38 @@ When the check fails, output the message for the first failing condition and sto
 - Topic not registered: {{msg:REVIEW_TOPIC_NOT_REGISTERED}} (`{topic}`: the folder name, or `-` when the path has no folder; `{explicit_path}`: the given path).
 - Registered path differs: {{msg:REVIEW_PLAN_PATH_MISMATCH}} (`{topic}`: the folder name; `{explicit_path}`: the given path; `{registered_path}`: the registered path, or `-` when it is empty).
 
+#### State check (manual mode)
+
+Manual mode reviews a plan only while the target topic is in `plan:reviewing`. Run this check after the path check above passes and before reading the plan or the spec. It also applies when no plan path was given.
+
+Run these two commands, one call each:
+
+```bash
+node .harness/scripts/dev-context.js read --topic=<topic> --field=phase
+node .harness/scripts/dev-context.js read --topic=<topic> --field=status
+```
+
+When either command exits non-zero, show its stderr as it is and stop, without the messages below.
+
+| `phase:status` | Action |
+|---|---|
+| `plan:reviewing` | Continue with the review |
+| `plan:confirmed` | Follow "Stop for `plan:confirmed`" below, then stop |
+| `plan:ready` | Output {{msg:REVIEW_STATE_READY}} and stop |
+| `impl:*`, `review:*`, `docs:*`, `pr:*` (any status) | Output {{msg:REVIEW_STATE_STARTED}} and stop |
+| Anything else, including an empty phase or status | Output {{msg:REVIEW_STATE_OTHER}} and stop |
+
+In these messages, `{topic}` is `<topic>` and `{state}` is `<phase>:<status>`, with `-` in place of an empty value.
+
+In every stop of this check, ask no question, and do not review the plan, write a report, or change `planReview` or the state.
+
+Stop for `plan:confirmed`, in this order:
+
+1. Run the `localDir` read command from "Derived values" now. When it exits non-zero or prints an empty line, output only {{msg:REVIEW_NO_LOCAL_DIR}} (`{topic}` is `<topic>`) and stop.
+2. Collect the names directly in `<localDir>` with the `grep -R -c` command and the collection rules in "Report naming" item 2.
+3. Keep only names that match `^(spec|plan)-review-\d{12}\.md$`. Do not use `.pending` or `.rejected` files or the topic's pointer values. Sort the kept names by their 12-digit timestamp, then by file name; `{baseline}` is the last one. When no name is kept, `{baseline}` is `''` (two single quotes).
+4. Output {{msg:REVIEW_STATE_CONFIRMED}} (`{topic}` is `<topic>`) and stop. The two commands in this message are for the user: do not run them.
+
 ### Spec path resolution (always separate from plan)
 
 Always read the spec path independently, from the target topic:
@@ -149,6 +184,7 @@ In manual mode, apply the rule immediately before writing the report in step 4. 
 
 - Determine plan path (see Required Inputs above)
 - Determine the target topic (see "Target topic"); when it stops, end here
+- Check the topic's state (manual mode only, see "State check (manual mode)"); when it stops, end here
 - Determine spec path (always via `dev-context.js read --field=spec`)
 - Read both documents in full
 - Read `.harness/rules/git-workflow.md` for commit convention rules (type allowlist, scope warning level)
@@ -183,7 +219,15 @@ For each Story block that contains a `**Commit**:` field:
 
 - Read `.harness/contracts/plan-review.md` and follow its format exactly.
 - Caller-record mode: write the review report to the path given in the prompt. Skip the state table below; run no `update-state` and no `set-field`.
-- Manual mode: compute the report path with "Report naming", then write the review report to it.
+- Manual mode, in this order:
+  1. Compute the report path with "Report naming".
+  2. Recheck the state immediately before writing: run the two `read` commands of "State check (manual mode)" again.
+     - `plan:reviewing`: continue with item 3.
+     - Any other state: output {{msg:REVIEW_RESULT_NOT_RECORDED}} and stop.
+     - Either command exits non-zero: show its stderr as it is, then output {{msg:REVIEW_RESULT_NOT_RECORDED}} and stop.
+     - `{topic}` is `<topic>`, `{decision}` is the decision from step 3, and `{state}` is `<phase>:<status>` with `-` in place of an empty value, or `-` when a read failed.
+     - In both stops, write no report file (including a temporary file), and do not change `planReview` or the state.
+  3. Write the review report to the computed path.
 - Update dev-context.json state (manual mode only):
 
 | Decision | State Transition | Field Update |
@@ -191,7 +235,7 @@ For each Story block that contains a `**Commit**:` field:
 | READY / READY WITH NOTE | `node .harness/scripts/dev-context.js update-state --topic=<topic> --phase=plan --status=confirmed` | `set-field --topic=<topic> --field=planReview --value=<path>` |
 | NOT READY | `node .harness/scripts/dev-context.js update-state --topic=<topic> --phase=plan --status=ready` | `set-field --topic=<topic> --field=planReview --value=<path>` |
 
-In manual mode, always write `planReview` regardless of decision. Run the field update first and the state transition second: `node .harness/scripts/dev-context.js set-field --topic=<topic> --field=planReview --value=<path>`, then the row's `update-state`. When the `set-field` exits non-zero, do not run `update-state`; the state stays `plan:reviewing`.
+In manual mode, once the report is written, always write `planReview` regardless of decision. Run the field update first and the state transition second: `node .harness/scripts/dev-context.js set-field --topic=<topic> --field=planReview --value=<path>`, then the row's `update-state`. When the `set-field` exits non-zero, do not run `update-state`; the state stays `plan:reviewing`.
 
 ## Output Format
 
