@@ -1,5 +1,5 @@
 ---
-version: 18
+version: 19
 name: plan-review
 description: >-
   Review an implementation plan against an 8-point quality gate. Resolves plan

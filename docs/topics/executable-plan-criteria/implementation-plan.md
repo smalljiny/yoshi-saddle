@@ -30,11 +30,11 @@
 
 ## Story List
 
-### [ ] Story 1: 계획 계약에 커밋할 변경과 표준 검사 정의
+### [x] Story 1: 계획 계약에 커밋할 변경과 표준 검사 정의
 - **Type**: tdd
 - **Goal**: 계획 계약이 커밋할 변경의 조건과 검사의 표준 형태를 정의하고, 계약의 명령을 실제로 실행하는 테스트가 이를 확인한다.
 - **Tasks**:
-  - [ ] T1.1 — 계약의 표준 명령을 실행하는 실패 테스트를 작성한다
+  - [x] T1.1 — 계약의 표준 명령을 실행하는 실패 테스트를 작성한다
     - 새 파일: `src/.harness/scripts/plan-standard-checks.test.js` (`node:test`, `node:assert/strict`)
     - 계약과 `/flow-impl` 스킬은 테스트 파일 위치를 기준으로 찾는다: `../contracts/implementation-plan.md`, `../../.claude/skills/flow-impl/SKILL.md`. 원본 트리와 배포 사본에서 모두 실행된다.
     - 계약의 `## Standard Checks`부터 다음 `## ` 제목 앞까지 읽는다. 표의 행은 `Purpose` 칸으로 찾고, `Standard form` 칸에서 `git `이나 `grep `으로 시작하는 인라인 코드를 명령으로 읽는다. 표 아래 `Path check` 항목의 명령도 읽는다. `Do not use` 칸은 읽지 않는다.
@@ -57,30 +57,31 @@
     - 섹션에서 읽은 모든 표준 명령에 값을 채운 뒤 금지 토큰이 없는지 확인한다. 금지 토큰은 `/flow-impl` Step 7 (a)의 "for these tokens and refuse the Bash call" 문장에서 읽고, 글로 적힌 백틱과 줄바꿈을 더한다. `rm`, `mv`, `cp` 같은 단어 토큰은 단어 단위로, 기호 토큰은 부분 문자열로 비교한다.
     - 금지 토큰을 읽은 결과에 `|`, `>`, `<`, `;`, `&`가 있는지 먼저 확인해, 문장이 바뀌어 목록이 비었을 때 통과하지 않게 한다.
     - 계약을 고치기 전에 실행해 `Standard Checks` 섹션이 없어서 실패하는지 확인하고, 그 결과를 보고서의 T1.1 `evidence`에 적는다.
-  - [ ] T1.2 — 계약에 Tracked Change per Story 섹션을 추가한다
+  - [x] T1.2 — 계약에 Tracked Change per Story 섹션을 추가한다
     - 파일: `src/.harness/contracts/implementation-plan.md`. 위치는 `### Executable Code Under` 섹션 뒤, `## Prompt Task Eval Schema` 앞이다.
     - 스펙 3.2의 네 항목을 영어로 적는다: 추적하는 파일을 바꾸는 Task와 그 경로, 조건을 채우지 못하는 두 경로(무시되는 경로, `docs/topics/<topic>/`), 동기화·스모크 확인·측정·검증만 하는 일을 그 결과가 필요한 마지막 구현 Story의 Task로 넣는 규칙, 측정 결과를 추적하는 문서에 기록하는 예외.
-  - [ ] T1.3 — 계약에 Standard Checks 섹션을 추가해 테스트를 통과시킨다
+  - [x] T1.3 — 계약에 Standard Checks 섹션을 추가해 테스트를 통과시킨다
     - 파일: `src/.harness/contracts/implementation-plan.md`. 위치는 `## Tracked Change per Story` 바로 뒤다.
     - 표의 열은 `Purpose`, `Standard form`, `Do not use`이고, 행은 스펙 3.3의 여섯 가지 목적이다.
     - 비교 기준이 `HEAD`인 이유(커밋 전에 확인한다)와, 값을 채운 명령도 금지 문자를 쓰지 않는다는 조건을 적는다. 금지 목록의 원본으로 `.claude/skills/flow-impl/SKILL.md` Step 7 (a)의 Bash policy를 가리킨다.
     - 표 아래에 스펙 3.3의 나머지 항목을 적는다: `Path check`, `-G`의 한계, 문구에 정규식 특수 문자가 있을 때, 문구에 금지 문자가 있을 때, 파일 전체 검색을 쓸 수 있는 경우, 표에 없는 목적.
     - 정규식 특수 문자 항목은 스펙 3.3에 없는 세부 규칙이며 G2(맞는 결과를 낸다)를 지키려고 더한다. `git diff -G`는 확장 정규식을 쓰므로 `foo(bar)`나 `a+b`를 그대로 넣으면 추가한 문구를 찾지 못한다(임시 저장소에서 확인). 특수 문자를 한 글자씩 대괄호로 감싸고(`foo[(]bar[)]`), `^`나 `\`가 든 문구는 명령에 넣지 않고 `git diff -U0 HEAD -- <path>`의 출력이나 새 파일의 내용을 읽어 판정한다고 적는다.
-  - [ ] T1.4 — Key Constraints에서 두 섹션을 가리키고 기존 줄은 그대로 둔다
+  - [x] T1.4 — Key Constraints에서 두 섹션을 가리키고 기존 줄은 그대로 둔다
     - 새 항목 두 개를 추가한다. 기존 항목은 고치지 않는다.
-  - [ ] T1.5 — 새 테스트와 harness 그룹 테스트를 실행한다
+  - [x] T1.5 — 새 테스트와 harness 그룹 테스트를 실행한다
     - 두 명령의 결과를 보고서의 `testRuns`에 적는다.
 - **Completion Criteria**:
-  - [ ] `node --test src/.harness/scripts/plan-standard-checks.test.js`가 종료 코드 0으로 끝난다 (보고서의 결과를 인용한다)
-  - [ ] `bash scripts/run-tests.sh harness`가 종료 코드 0으로 끝난다 (보고서의 결과를 인용한다)
-  - [ ] 보고서의 T1.1 `evidence`에 계약을 고치기 전 새 테스트가 `Standard Checks` 섹션이 없어 실패한 결과가 있다
-  - [ ] 새 테스트 파일을 읽으면 T1.1 표의 여덟 경우와 금지 토큰 확인이 모두 있고, 사례 1·2·3은 잘못된 형태도 실행한다
-  - [ ] 테스트가 표준 명령을 복사하지 않는다: `grep 'numstat' src/.harness/scripts/plan-standard-checks.test.js`의 종료 코드가 1이다
-  - [ ] `git diff -U0 HEAD -- src/.harness/contracts/implementation-plan.md`의 추가된 줄에 `## Tracked Change per Story`와 스펙 3.2의 네 항목이 있다
-  - [ ] 같은 출력의 추가된 줄에 `## Standard Checks`, 여섯 행의 표, `HEAD` 기준, 금지 목록의 원본, T1.3의 표 아래 여섯 항목이 있다
-  - [ ] 같은 출력의 추가된 줄에 Key Constraints에서 두 섹션을 가리키는 항목이 있다
-  - [ ] 계약의 기존 줄을 지우거나 고치지 않았다: `git diff --numstat HEAD -- src/.harness/contracts/implementation-plan.md`가 한 줄을 출력하고 둘째 열이 `0`이다
-  - [ ] `git status --porcelain --untracked-files=all -- src scripts CLAUDE.md`의 경로가 `src/.harness/contracts/implementation-plan.md`와 `src/.harness/scripts/plan-standard-checks.test.js`뿐이다
+  - [x] `node --test src/.harness/scripts/plan-standard-checks.test.js`가 종료 코드 0으로 끝난다 (보고서의 결과를 인용한다)
+  - [x] `bash scripts/run-tests.sh harness`가 종료 코드 0으로 끝난다 (보고서의 결과를 인용한다)
+  - [x] 보고서의 T1.1 `evidence`에 계약을 고치기 전 새 테스트가 `Standard Checks` 섹션이 없어 실패한 결과가 있다
+  - [x] 새 테스트 파일을 읽으면 T1.1 표의 여덟 경우와 금지 토큰 확인이 모두 있고, 사례 1·2·3은 잘못된 형태도 실행한다
+  - [x] 테스트가 표준 명령을 복사하지 않는다: `grep 'numstat' src/.harness/scripts/plan-standard-checks.test.js`의 종료 코드가 1이다
+  - [x] `git diff -U0 HEAD -- src/.harness/contracts/implementation-plan.md`의 추가된 줄에 `## Tracked Change per Story`와 스펙 3.2의 네 항목이 있다
+  - [x] 같은 출력의 추가된 줄에 `## Standard Checks`, 여섯 행의 표, `HEAD` 기준, 금지 목록의 원본, T1.3의 표 아래 여섯 항목이 있다
+  - [x] 같은 출력의 추가된 줄에 Key Constraints에서 두 섹션을 가리키는 항목이 있다
+  - [x] 계약의 기존 줄을 지우거나 고치지 않았다: `git diff --numstat HEAD -- src/.harness/contracts/implementation-plan.md`가 한 줄을 출력하고 둘째 열이 `0`이다
+  - [x] `git status --porcelain --untracked-files=all -- src scripts CLAUDE.md`의 경로가 `src/.harness/contracts/implementation-plan.md`와 `src/.harness/scripts/plan-standard-checks.test.js`뿐이다
+- **Done**: c73148bc2fc83deb21081c3e751b969beb48256a
 - **Commit**: `feat(contract): 계획의 커밋할 변경 조건과 표준 검사 형태를 정의한다`
   ```
   커밋할 변경이 없는 Story와 결과를 잘못 판정하는 완료 기준을 계획 단계에서 막는다.

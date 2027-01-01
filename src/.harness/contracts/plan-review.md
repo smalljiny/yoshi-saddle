@@ -85,8 +85,8 @@ A published report produced by the review adapter has this line directly after `
 |---|------|---------------------|
 | 1 | Goal Coverage | Every goal in the spec is addressed by at least one Story, and no Story contradicts the spec's `## 3.` section or Decisions (contradiction → FAIL, with the spec sentence and the Story number in the evidence). A detail the spec does not state is not a contradiction; report it as NOTE when worth reporting |
 | 2 | Non-goals Respected | The plan does not implement items the spec marks out of scope |
-| 3 | Story Independence | Each Story can be executed independently |
-| 4 | Completion Criteria Verifiable | Completion Criteria are verifiable conditions |
+| 3 | Story Independence | Each Story can be executed independently, and every Story satisfies "Tracked Change per Story" in `.harness/contracts/implementation-plan.md` |
+| 4 | Completion Criteria Verifiable | Completion Criteria are verifiable conditions, and a check whose purpose is in the "Standard Checks" table of `.harness/contracts/implementation-plan.md` follows that section |
 | 5 | Story Type Accuracy | Each Story's Type matches its Tasks |
 | 6 | Story Size Appropriate | Each Story fits a single commit unit |
 | 7 | Implementation Order Valid | Story execution order is consistent with dependencies |
