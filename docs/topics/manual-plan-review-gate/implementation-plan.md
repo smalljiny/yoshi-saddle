@@ -22,11 +22,11 @@
 
 ## Story List
 
-### [ ] Story 1: 수동 plan-review에 상태 확인을 넣는다
+### [x] Story 1: 수동 plan-review에 상태 확인을 넣는다
 - **Type**: config
 - **Goal**: 수동 plan-review가 시작할 때와 기록하기 직전에 상태를 확인하고, `plan:reviewing`이 아니면 이유와 다음 행동을 알리며 아무것도 쓰지 않는다.
 - **Tasks**:
-  - [ ] T1.1 — Add the stop messages to the en and ko catalogs
+  - [x] T1.1 — Add the stop messages to the en and ko catalogs
     - 파일: `src/.agents/skills/plan-review/templates/messages.en.md`, `messages.ko.md`. en에 먼저 추가하고 ko는 같은 ID와 플레이스홀더를 쓴다.
     - 추가할 ID와 내용:
 
@@ -44,7 +44,7 @@
       node .harness/scripts/dev-context.js set-field --topic={topic} --field=reviewBaseline --value={baseline}
       node .harness/scripts/dev-context.js force-state --topic={topic} --phase=plan --status=reviewing
       ```
-  - [ ] T1.2 — Add the start state check to the plan-review skill
+  - [x] T1.2 — Add the start state check to the plan-review skill
     - 파일: `src/.agents/skills/plan-review/SKILL.md`. 본문은 영어로 쓰고 `.claude/rules/common/prompt-authoring.md`를 따른다.
     - 위치: "### Target topic" 안의 마지막에 `#### State check (manual mode)`로 둔다. `doc-reviewer`는 "Target topic"을 통째로 건너뛰므로, 이 안에 두면 그 에이전트를 고칠 필요가 없다.
     - 시점: 경로 확인을 통과한 뒤, 계획과 스펙을 읽기 전. 경로를 주지 않은 실행에도 적용한다.
@@ -71,18 +71,18 @@
       3. `^(spec|plan)-review-\d{12}\.md$`에 맞는 이름만 남긴다. `.pending`·`.rejected` 파일과 토픽의 포인터 값은 쓰지 않는다. 12자리 시각, 그다음 파일 이름 순으로 정렬해 마지막 이름을 `{baseline}`으로 쓴다. 없으면 `{baseline}`은 `''`(작은따옴표 두 개)이다.
       4. 메시지를 낸다. 스킬은 메시지 속 두 명령을 실행하지 않는다.
     - 멈출 때는 질문하지 않고 보고서·`planReview`·상태를 쓰지 않는다.
-  - [ ] T1.3 — Add the recheck right before the report is written
+  - [x] T1.3 — Add the recheck right before the report is written
     - "### 4. Persist review artifacts"의 수동 모드 항목에서, 보고서 경로를 계산한 뒤 보고서를 쓰기 바로 전에 같은 두 `read` 명령을 다시 실행한다.
     - 결과가 `plan:reviewing`이면 지금과 같은 순서로 기록한다.
     - 아니면 `REVIEW_RESULT_NOT_RECORDED`를 내고 멈춘다. 읽기가 실패하면 stderr를 먼저 그대로 보여 주고 `{state}`는 `-`로 쓴다. 보고서 파일(임시 파일 포함)·`planReview`·상태를 쓰지 않는다.
-  - [ ] T1.4 — Preserve caller-record mode and update the skill metadata
+  - [x] T1.4 — Preserve caller-record mode and update the skill metadata
     - "Run mode"의 caller-record 목록에 시작할 때의 확인과 기록 직전의 확인을 모두 건너뛴다고 적는다. `read`는 이 모드에서도 허용되므로 명시해야 한다.
     - "Load context"의 대상 토픽 항목에 상태 확인을 잇고, frontmatter `description`에 수동 모드의 상태 조건을 적고, `version`을 17에서 18로 올린다.
-  - [ ] T1.5 — Document the state condition in the plan-review contract
+  - [x] T1.5 — Document the state condition in the plan-review contract
     - 파일: `src/.harness/contracts/plan-review.md` (version 필드 없음).
     - "Target topic"에 수동 모드의 상태 조건을 적는다: `plan:reviewing`만 리뷰하고, 시작할 때와 보고서를 쓰기 직전에 확인하며, 아니면 이유를 알리고 아무것도 쓰지 않는다. caller-record 모드는 확인하지 않는다.
     - "State Transition Responsibility" 표 아래에 수동 모드의 두 행은 기록 직전 확인을 통과했을 때만 적용된다고 적는다.
-  - [ ] T1.6 — Verify the scenarios with a real review engine in temporary copies
+  - [x] T1.6 — Verify the scenarios with a real review engine in temporary copies
     - 준비: `mktemp -d`로 만든 폴더 안의 새 git 저장소에 `bash scripts/deploy-harness.sh <임시 저장소>`로 `src/`를 배포한다. 작은 스펙·계획, `localDir`가 있는 토픽 하나, 그 사본만의 `docs/_local/dev-context.json`을 만들고 커밋한다. 원격은 두지 않고 `DEV_CONTEXT_PATH`는 해제한다. 이 폴더를 시나리오마다 복사한다.
     - 실행: 각 사본의 루트에서 수동 명령을 쓴다. 엔진은 `agy`이고, 시간 초과를 막으려고 `--print-timeout 600s`를 더한다. `agy`를 쓸 수 없으면 `codex`로 실행하고 보고서에 적는다.
 
@@ -106,21 +106,22 @@
     - E가 READY로 끝나면 통과로 치지 않고, 계획의 결함을 더 분명하게 만들어 다시 실행한다.
     - 시나리오별로 명령, 종료 코드, 출력한 메시지, 전후 비교 결과를 완료 보고서의 이 Task `evidence`에 적는다. 끝나면 임시 폴더를 지운다.
 - **Completion Criteria**:
-  - [ ] `grep -c -e '^## REVIEW_STATE_CONFIRMED$' -e '^## REVIEW_STATE_READY$' -e '^## REVIEW_STATE_STARTED$' -e '^## REVIEW_STATE_OTHER$' -e '^## REVIEW_RESULT_NOT_RECORDED$' src/.agents/skills/plan-review/templates/messages.en.md src/.agents/skills/plan-review/templates/messages.ko.md`가 두 파일 모두 5를 출력한다
-  - [ ] 두 카탈로그의 다섯 메시지가 T1.1 표의 내용을 모두 담고, `REVIEW_STATE_CONFIRMED`의 두 명령은 `set-field`, `force-state` 순서다
-  - [ ] `grep -n 'force-state' src/.agents/skills/plan-review/templates/messages.en.md src/.agents/skills/plan-review/templates/messages.ko.md`의 결과가 `REVIEW_STATE_CONFIRMED` 블록 안의 줄뿐이다
-  - [ ] `SKILL.md`의 "Target topic" 안에 T1.2의 다섯 행을 가진 상태 표가 있고, 계획·스펙을 읽기 전에 경로를 주지 않은 실행에도 적용한다고 적혀 있다
-  - [ ] `SKILL.md`에 상태를 읽지 못하면 stderr를 그대로 보여 주고 아무것도 쓰지 않고 멈춘다는 규칙이 시작할 때와 기록 직전에 모두 있다
-  - [ ] `SKILL.md`의 `plan:confirmed` 처리가 `localDir` 확인 → 보고서 이름 선택 → 메시지 순서이고, 발행된 보고서가 없을 때 `{baseline}`이 `''`라고 적혀 있다
-  - [ ] `SKILL.md` 4단계에서 기록 직전의 확인이 보고서 쓰기보다 앞에 있다
-  - [ ] caller-record 모드 보존: `SKILL.md`의 caller-record 목록이 두 확인을 모두 건너뛴다고 적고, 시나리오 H가 기대 결과와 같다 (완료 보고서 T1.6 `evidence`)
-  - [ ] `grep -n '^version: 18$' src/.agents/skills/plan-review/SKILL.md`가 한 줄을 출력한다
-  - [ ] `src/.harness/contracts/plan-review.md`에 수동 모드의 상태 조건, 확인하는 두 시점, caller-record 모드 예외가 있다
-  - [ ] `node src/.harness/scripts/i18n-check.js`가 종료 코드 0으로 끝나고 `i18n-check: OK`로 시작하는 줄을 출력한다 (이 스크립트는 자기 위치를 기준으로 `src/`를 검사한다)
-  - [ ] 시나리오 A, B, C, G가 기대한 메시지를 내고 멈추며, `dev-context.json` 해시와 로컬 폴더의 파일 목록이 실행 전과 같다 (완료 보고서 T1.6 `evidence`)
-  - [ ] 시나리오 D가 보고서를 쓰고 `planReview`와 상태를 판정에 맞게 기록한다 (완료 보고서 T1.6 `evidence`)
-  - [ ] 시나리오 E가 NOT READY 뒤 `plan:ready`가 되고 `impl:in-progress` 전이가 거부된다 (완료 보고서 T1.6 `evidence`)
-  - [ ] 시나리오 F가 판정과 현재 상태를 보여 주고 아무것도 기록하지 않는다 (완료 보고서 T1.6 `evidence`)
+  - [x] `grep -c -e '^## REVIEW_STATE_CONFIRMED$' -e '^## REVIEW_STATE_READY$' -e '^## REVIEW_STATE_STARTED$' -e '^## REVIEW_STATE_OTHER$' -e '^## REVIEW_RESULT_NOT_RECORDED$' src/.agents/skills/plan-review/templates/messages.en.md src/.agents/skills/plan-review/templates/messages.ko.md`가 두 파일 모두 5를 출력한다
+  - [x] 두 카탈로그의 다섯 메시지가 T1.1 표의 내용을 모두 담고, `REVIEW_STATE_CONFIRMED`의 두 명령은 `set-field`, `force-state` 순서다
+  - [x] `grep -n 'force-state' src/.agents/skills/plan-review/templates/messages.en.md src/.agents/skills/plan-review/templates/messages.ko.md`의 결과가 `REVIEW_STATE_CONFIRMED` 블록 안의 줄뿐이다
+  - [x] `SKILL.md`의 "Target topic" 안에 T1.2의 다섯 행을 가진 상태 표가 있고, 계획·스펙을 읽기 전에 경로를 주지 않은 실행에도 적용한다고 적혀 있다
+  - [x] `SKILL.md`에 상태를 읽지 못하면 stderr를 그대로 보여 주고 아무것도 쓰지 않고 멈춘다는 규칙이 시작할 때와 기록 직전에 모두 있다
+  - [x] `SKILL.md`의 `plan:confirmed` 처리가 `localDir` 확인 → 보고서 이름 선택 → 메시지 순서이고, 발행된 보고서가 없을 때 `{baseline}`이 `''`라고 적혀 있다
+  - [x] `SKILL.md` 4단계에서 기록 직전의 확인이 보고서 쓰기보다 앞에 있다
+  - [x] caller-record 모드 보존: `SKILL.md`의 caller-record 목록이 두 확인을 모두 건너뛴다고 적고, 시나리오 H가 기대 결과와 같다 (완료 보고서 T1.6 `evidence`)
+  - [x] `grep -n '^version: 18$' src/.agents/skills/plan-review/SKILL.md`가 한 줄을 출력한다
+  - [x] `src/.harness/contracts/plan-review.md`에 수동 모드의 상태 조건, 확인하는 두 시점, caller-record 모드 예외가 있다
+  - [x] `node src/.harness/scripts/i18n-check.js`가 종료 코드 0으로 끝나고 `i18n-check: OK`로 시작하는 줄을 출력한다 (이 스크립트는 자기 위치를 기준으로 `src/`를 검사한다)
+  - [x] 시나리오 A, B, C, G가 기대한 메시지를 내고 멈추며, `dev-context.json` 해시와 로컬 폴더의 파일 목록이 실행 전과 같다 (완료 보고서 T1.6 `evidence`)
+  - [x] 시나리오 D가 보고서를 쓰고 `planReview`와 상태를 판정에 맞게 기록한다 (완료 보고서 T1.6 `evidence`)
+  - [x] 시나리오 E가 NOT READY 뒤 `plan:ready`가 되고 `impl:in-progress` 전이가 거부된다 (완료 보고서 T1.6 `evidence`)
+  - [x] 시나리오 F가 판정과 현재 상태를 보여 주고 아무것도 기록하지 않는다 (완료 보고서 T1.6 `evidence`)
+- **Done**: 1b10fe1a68ce5e3f6d421d979954a1d9fe2524b1
 - **Commit**: `fix(skill): 기록할 수 없는 상태에서는 수동 plan-review를 멈춘다`
   ```
   확정된 계획을 다시 리뷰해 NOT READY가 나와도 상태는 승인된 채로 남아
