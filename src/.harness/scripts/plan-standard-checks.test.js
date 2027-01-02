@@ -26,6 +26,7 @@ const EXISTING = 'doc.md'
 const NEW_FILE = 'new.md'
 const NESTED_FILE = 'sub/new.md'
 const MISSING = 'missing.md'
+const TOPIC = 'my-topic'
 const PHRASE = 'banned phrase'
 const INITIAL = '# Title\n\n- old item\n- keep item\n'
 
@@ -74,7 +75,7 @@ function fill(command, { path = EXISTING, phrase = PHRASE } = {}) {
   const filled = command
     .replaceAll('<path>', () => path)
     .replaceAll('<phrase>', () => phrase)
-    .replaceAll('<scope>', '.')
+    .replaceAll('<topic>', TOPIC)
   assert.doesNotMatch(filled, /<[^<>]*>/, `값을 채우지 못한 자리가 있다: ${filled}`)
   return filled
 }
@@ -192,6 +193,7 @@ describe('계획 계약의 Standard Checks', () => {
 
     assert.deepEqual(gitLines(standard(PURPOSE.absent, 'git')), [])
     assert.equal(gitLines(fill(pathCheckCommand())).length, 1)
+    assert.deepEqual(addedLines(standard(PURPOSE.present, 'git')), ['+unrelated line'])
   })
 
   test('기존 파일에 추가한 문구를 두 표준 형태가 모두 찾는다', () => {
@@ -254,6 +256,23 @@ describe('계획 계약의 Standard Checks', () => {
 
     const listed = gitLines(standard(PURPOSE.changedFiles, 'git'))
     assert.deepEqual(listed.map(l => l.slice(3)).sort(), [EXISTING, NEW_FILE, NESTED_FILE].sort())
+  })
+
+  test('바뀐 파일 목록은 이 토픽 폴더만 빼고 저장소 전체에서 찾는다', () => {
+    const progress = `docs/topics/${TOPIC}/implementation-plan.md`
+    const otherTopic = 'docs/topics/other/spec.md'
+    write(progress, '- [ ] T1.1\n')
+    git('add', progress)
+    git('commit', '-qm', 'plan')
+    write(progress, '- [x] T1.1\n')
+    write(NESTED_FILE, 'x\n')
+    write(NEW_FILE, 'x\n')
+    write(otherTopic, 'x\n')
+
+    const paths = command => gitLines(command).map(l => l.slice(3)).sort()
+    const narrow = 'git status --porcelain --untracked-files=all -- sub'
+    assert.deepEqual(paths(narrow), [NESTED_FILE], '좁은 범위는 범위 밖의 변경을 놓친다')
+    assert.deepEqual(paths(standard(PURPOSE.changedFiles, 'git')), [NEW_FILE, NESTED_FILE, otherTopic].sort())
   })
 
   test('스테이징한 변경도 기존 파일용 표준 명령이 모두 찾는다', () => {
