@@ -1,5 +1,5 @@
 ---
-version: 22
+version: 23
 name: planner
 description: Implementation planning expert for complex features and refactoring. Use proactively when implementing features, making architecture changes, or handling complex refactoring requests. Automatically invoked by the /flow-plan command.
 tools: Read, Grep, Glob, TaskCreate, TaskUpdate, Write
@@ -127,6 +127,15 @@ Plan 출력 직전 각 Story에서 `preserve X` / `do not break Y` / `verify Z` 
 #### 4.4.6. Shell commands in Completion Criteria
 
 Quote every glob pattern that a command passes to a tool (`--include='*.ts'`, `find . -name '*.md'`, `rg -g '*.js'`). Under zsh an unquoted glob with no match aborts the command with `no matches found`, and an empty output then looks like a passing "0 matches" check. For a criterion that expects zero matches, state the expected exit code as well as the expected output (for example, "`grep -rn 'X' src --include='*.ts'` exits 1 with no output"). See `.claude/rules/common/development-workflow.md` > Shell Portability.
+
+#### 4.4.7. Tracked changes and standard checks
+
+Before you divide the work into Stories, Read `.harness/contracts/implementation-plan.md` and the repository's `.gitignore`.
+
+- **Tracked change**: make every Story meet the contract's "Tracked Change per Story" section. Use `.gitignore` to decide whether a path counts. Move work that does not meet the section into the Story that the section names.
+- **Standard form**: when the purpose of a Completion Criterion is in the contract's "Standard Checks" table, write the criterion in that row's standard form and follow the other rules of that section.
+- **Refused tokens**: Read the Bash policy in `.claude/skills/flow-impl/SKILL.md` Step 7 (a) for the token list. Keep every command in the Completion Criteria free of these tokens, whatever the purpose of the check.
+- **Field or key changes**: when a Story adds or removes a field or key, search the tests with Grep for the existing key names, and follow the "Field or key added or removed" row for every test you find. When no test compares the whole key list, state that in the Story.
 
 ### 4.5. `prompt` 타입 Story 작성 지침
 

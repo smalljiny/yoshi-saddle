@@ -33,6 +33,7 @@ harness 구성 요소의 설계 계약과 동작 명세. 각 파일은 단일 �
 | [wf-task-tracking.md](wf-task-tracking.md) | implementation 에이전트(tdd-specialist·refactor-cleaner·prompt-engineer)의 Task 도구 진행 표시 패턴. Task 완료는 완료 보고서로 판정 |
 | [agent-command-safety.md](agent-command-safety.md) | Bash를 쓰는 에이전트의 명령 안전 기준 — 리뷰·그 밖의 에이전트별 허용 명령, 공용 캐시 예외, 임시 폴더 격리 방법, 격리할 수 없을 때의 보고, 누락 검사 시험 |
 | [story-completion-check.md](story-completion-check.md) | `/flow-impl`의 Story 완료 확인 — 완료 보고서 계약, `story-check.js` 서브커맨드와 문제 코드, 커밋 전 재시험과 명령 승인, 확인된 커밋, `- **Done**: <sha>` 기록과 재개 판정 |
+| [executable-plan-criteria.md](executable-plan-criteria.md) | 구현 계획의 커밋할 변경 조건과 완료 기준의 표준 검사 형태 — 계획 리뷰 Check 3·4의 판정, 계약의 명령을 실행하는 재현 테스트 |
 | [skill-source-check.md](skill-source-check.md) | `stack-*` 스킬의 `## Sources` 출처 표 형식과, 낡은 스킬을 알리는 `check-skill-versions.mjs`의 판정·종료 코드 |
 | [topic-docs.md](topic-docs.md) | 토픽 문서 git 추적 — 추적 폴더 `docs/topics/<topic>/`와 로컬 폴더 `docs/_local/topics/<topic>/`(`localDir`), 단계별 커밋·삭제 동작, `topic-docs.js`(`commit`·`check`·`retire`), `story-check --tracked-dir`, `migrate-layout`, teardown 가드, 설계 결정 |
 | [worktree-provisioning.md](worktree-provisioning.md) | 토픽 sibling worktree 프로비저닝 — 하네스 원본 저장소의 1b self-sync, base 결정(`resolve-base`: 토픽 기록→`--base`→`config.git.baseBranch`, 기본값 없음, 생성 시 토픽에 고정), `current_topic` 고정과 `DEV_CONTEXT_PATH`, 배포 프로젝트의 하네스 복사·링크와 제외 목록 등록, 입력 검증, `flow-worktree` S3 판정과 T3 머지 확인, `provision.test.sh` 케이스 |
@@ -108,6 +109,7 @@ topic-lifecycle                          ← 상태 기계 중앙 참조
   └─ workflows/spec                      ← spec:* 상태
        └─ review-engine                  ← spec-review 1회 실행·검증·발행
   └─ workflows/plan                      ← plan:* 상태
+       ├─ executable-plan-criteria       ← 커밋할 변경 조건·표준 검사·계획 리뷰 판정
        └─ review-engine                  ← plan-review 1회 실행·검증·발행
             └─ codex/codex-review        ← Codex 엔진 개별 사항
   └─ workflows/impl                      ← impl:* 상태 (커밋 계약 + 배치 모드)

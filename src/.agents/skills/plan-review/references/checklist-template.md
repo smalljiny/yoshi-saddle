@@ -29,6 +29,8 @@ Final decision rules:
   Evidence: (verify each Story can be executed and committed independently.
   Check: does completing Story N require partially-complete state from Story M where M > N?
   Hidden shared state, build-breaking intermediate steps → FAIL.
+  Tracked change: read the repository's `.gitignore` with the file-reading tool and compare the paths in each Story's Tasks with "Tracked Change per Story" in `.harness/contracts/implementation-plan.md`.
+  A Story with no Task that satisfies that section → FAIL, and a documented dependency does not excuse it. Name the Story number and its paths in the evidence.
   Documented sequential dependencies with clear rationale → acceptable.)
 
 - [ ] Check 4
@@ -45,6 +47,15 @@ Final decision rules:
   - Each Task line `- [ ] T<storyN>.<taskM> — <subject>` must have a non-empty subject → warn if missing.
   - Subject must be 80 characters or fewer → warn if exceeded.
   - Subject must be a single-line imperative phrase (TaskCreate-compatible) → warn if it wraps or contains markup.
+
+  Standard checks (row names and the `Do not use` column below refer to the "Standard Checks" table of `.harness/contracts/implementation-plan.md`). Apply the refused-token line to every Completion Criteria command, the field or key line to every Story that adds or removes a field or key, and the other lines to every Completion Criterion whose purpose is in the table. Judge from the plan text; do not run the commands in the Completion Criteria.
+  - "No deleted lines" or "Only the listed files changed" checked with the form in its `Do not use` column → FAIL.
+  - "Phrase absent from added lines" judged from `git diff` output on an existing file without the path check → FAIL. The next line judges a whole-file search instead.
+  - A phrase searched in a whole existing file when only the added lines matter → NOTE when the criterion checks that the phrase is absent, FAIL when it checks that the phrase is present.
+  - "Small change scope" checked with an upper limit on changed lines that the spec does not support → NOTE.
+  - A Completion Criteria command that contains a token refused by the Bash policy in `.claude/skills/flow-impl/SKILL.md` Step 7 (a) → NOTE.
+  - "Field or key added or removed" without a Task for the tests that compare the whole key list, and without a statement that no such test exists → NOTE.
+  - Any other departure from the "Standard Checks" section → FAIL when the check can pass wrongly, NOTE when it can only fail wrongly.
 
   Preserve/verify obligations in Tasks ↔ Completion Criteria, mapped 1:1: for each Tasks item of the form `preserve X`, `do not break Y`, or `verify Z`, check that the same Story's Completion Criteria has a matching item. 1 missing item → NOTE; 2 or more → FAIL.)
 
